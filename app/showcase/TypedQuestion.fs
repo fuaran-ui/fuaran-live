@@ -39,6 +39,7 @@ open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -271,6 +272,7 @@ let private renderLive (node: Node<obj>) : ReactElement =
           { RenderPolicy.defaults with
               Egress = Sanitize.denyNonLocalEgress } }
     node
+  |> Rendered.toReact
 
 // ─── The presenting host's answer capture ────────────────────────────────────
 //  Committed state → one canonical answer object. Classification is by VALUE

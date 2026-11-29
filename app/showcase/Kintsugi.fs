@@ -23,6 +23,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.StyleObserver
 open Fuaran.UI.LayoutObserver
 
@@ -374,8 +375,9 @@ let private KintsugiView () : ReactElement =
     Html.div
       [ prop.className "k-stage"
         prop.children
-          [ Render.themeStyleElement (themeFor fault)
-            Render.renderWithSources BindingResolver.empty ignore (appTree fault) ] ]
+          [ Render.themeStyleElement (themeFor fault) |> Rendered.toReact
+            Render.renderWithSources BindingResolver.empty ignore (appTree fault)
+            |> Rendered.toReact ] ]
 
   let sensePanel =
     Html.div

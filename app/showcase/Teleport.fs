@@ -32,6 +32,7 @@ open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 // ─── The exemplar wizard state ──────────────────────────────────────────────
@@ -671,8 +672,10 @@ let private TeleportView (bare: bool) : ReactElement =
   // exemplar this page's own wizard drives.
   let mountedRender =
     match arrived with
-    | Some(m, _) -> Render.renderWithSources BindingResolver.empty ignore m.Tree
-    | None -> Render.renderWithSources BindingResolver.empty ignore (exemplarTree wizard)
+    | Some(m, _) -> Render.renderWithSources BindingResolver.empty ignore m.Tree |> Rendered.toReact
+    | None ->
+      Render.renderWithSources BindingResolver.empty ignore (exemplarTree wizard)
+      |> Rendered.toReact
 
   let foreignMount =
     match arrived with

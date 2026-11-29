@@ -45,6 +45,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.Ops
 open Fuaran.UI.Ops.Types
 
@@ -78,6 +79,7 @@ let private LiveTree (node: Node<obj>) : ReactElement =
   )
 
   Render.renderWithSourcesInScope liveScope BindingResolver.empty liveRuntime ignore node
+  |> Rendered.toReact
 
 // Phase 293 – the client-only KaTeX math pass. The F# (Fable) host reuses the
 // SAME canonical, unit-tested enhancer the TS host ships (`@fuaran-ui/renderer`),
@@ -173,11 +175,11 @@ let private view (model: Model) (_: Msg -> unit) : ReactElement =
     Html.div
       [ prop.className "fuaran-root"
         prop.children
-          [ Render.themeStyleElement Defaults.theme
+          [ Render.themeStyleElement Defaults.theme |> Rendered.toReact
             if isLive then
               LiveTree node
             else
-              Render.renderWithSources BindingResolver.empty ignore node ] ]
+              Render.renderWithSources BindingResolver.empty ignore node |> Rendered.toReact ] ]
   | Some(Error err) ->
     Html.pre
       [ prop.className "fl-fable-host-error"

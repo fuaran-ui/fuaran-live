@@ -24,6 +24,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.StyleObserver
 open Fuaran.UI.StyleObserver.Flags
@@ -299,8 +300,9 @@ let private SkinsView () : ReactElement =
       [ prop.className "sk-stage"
         prop.style [ style.backgroundColor skin.Backdrop ]
         prop.children
-          [ Render.themeStyleElement effectiveTheme
-            Render.renderWithSources BindingResolver.empty ignore appTree ] ]
+          [ Render.themeStyleElement effectiveTheme |> Rendered.toReact
+            Render.renderWithSources BindingResolver.empty ignore appTree
+            |> Rendered.toReact ] ]
 
   let auditor =
     let bad =

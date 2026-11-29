@@ -16,6 +16,8 @@ module Fuaran.Showcase.Testing.UndoGridProbes
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI.Types
+// GridEdit (the payload codec) lives in the renderer tier since 0.110.0 (Phase 2750).
+open Fuaran.UI.Renderer
 open Fuaran.UI.ServerDriven
 
 module UG = Fuaran.Showcase.UndoGrid

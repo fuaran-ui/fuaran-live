@@ -30,6 +30,7 @@ open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Abstractions
 
@@ -249,7 +250,9 @@ let private NotarisedView () : ReactElement =
 
           if not (isNull (box id)) then
             setSelected (Some id))
-        prop.children [ Render.renderWithSources BindingResolver.empty ignore finalTree ] ]
+        prop.children
+          [ Render.renderWithSources BindingResolver.empty ignore finalTree
+            |> Rendered.toReact ] ]
 
   // The audit strip – one link per op.
   let strip =

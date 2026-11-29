@@ -37,6 +37,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.Live.Interop
 
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -265,7 +266,7 @@ let private renderResolved (resolvedJson: string) (states: Map<string, obj>) : R
 
     Html.div
       [ prop.className "gs-stage"
-        prop.children [ Render.renderWithSources sources ignore node ] ]
+        prop.children [ Render.renderWithSources sources ignore node |> Rendered.toReact ] ]
 
 // ─── mode toggle ──────────────────────────────────────────────────────────────
 

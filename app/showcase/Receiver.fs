@@ -19,6 +19,7 @@ open Elmish.React
 open Feliz
 open Fuaran.UI
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.Showcase
 
 // Same stylesheet pair as the site shell: the canonical F# reference CSS (the
@@ -33,7 +34,7 @@ importSideEffects "../icon-glyphs.css"
 
 let private view () (_: unit -> unit) : ReactElement =
   React.Fragment
-    [ Render.themeStyleElement Defaults.theme
+    [ Render.themeStyleElement Defaults.theme |> Rendered.toReact
       Html.div [ prop.className "rcv-shell"; prop.children [ Teleport.receiverPage ] ] ]
 
 Program.mkSimple (fun () -> ()) (fun () () -> ()) view

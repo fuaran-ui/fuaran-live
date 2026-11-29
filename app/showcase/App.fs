@@ -25,6 +25,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.Showcase
 
 module Brand = Fuaran.Live.Brand
@@ -148,7 +149,7 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
   Html.div
     [ prop.className "ds-shell"
       prop.children
-        [ Render.themeStyleElement (Brand.theme model.Dark)
+        [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
           Html.div
             [ prop.className "ds-topbar"
               prop.children

@@ -68,6 +68,7 @@ open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.Renderer.Affordances
 
 // ─── The toy application: a library-catalogue hold request ───────────────────
@@ -478,6 +479,7 @@ let private renderLive (node: Node<obj>) : ReactElement =
           { RenderPolicy.defaults with
               Egress = Sanitize.denyNonLocalEgress } }
     node
+  |> Rendered.toReact
 
 let private seedStore () : unit =
   StateStore.set kTitle (box "The Dispossessed")

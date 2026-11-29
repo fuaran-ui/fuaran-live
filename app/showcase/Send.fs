@@ -34,6 +34,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
@@ -274,6 +275,7 @@ let private renderTree (n: Node<unit>) : ReactElement =
           { RenderPolicy.defaults with
               Egress = Sanitize.denyNonLocalEgress } }
     n
+  |> Rendered.toReact
 
 [<ReactComponent>]
 let private SendView () : ReactElement =

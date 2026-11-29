@@ -24,6 +24,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.LayoutObserver
 
 module LFlags = Fuaran.UI.LayoutObserver.Flags
@@ -162,7 +163,9 @@ let private BlindSurveyorView () : ReactElement =
           [ Html.div
               [ prop.className "bs-stage"
                 prop.style [ style.width (length.px rigWidth) ]
-                prop.children [ Render.renderWithSources BindingResolver.empty ignore (appTree patched) ] ]
+                prop.children
+                  [ Render.renderWithSources BindingResolver.empty ignore (appTree patched)
+                    |> Rendered.toReact ] ]
             (if blackout then
                Html.div
                  [ prop.className "bs-shutter"

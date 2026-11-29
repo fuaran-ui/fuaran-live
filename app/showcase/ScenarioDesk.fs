@@ -37,6 +37,7 @@ open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Fragments
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -460,6 +461,7 @@ let private renderDesk (sources: BindingSources) (tree: Node<obj>) : ReactElemen
     { Render.RenderContext.create sources ignore tree with
         Runtime = Exhibit.runtime }
     tree
+  |> Rendered.toReact
 
 [<ReactComponent>]
 let private ScenarioDeskView (tree: Node<obj>) : ReactElement =

@@ -377,6 +377,33 @@ the contract compiled against did not move at the switch.
   values (`Sanitize.fs`, no public surface) and the reference stylesheet, which
   no page here loads (see v0.109.0). No source outside the new page moved, and
   the 0.109.1 nuspecs declare the same floors as 0.109.0.
+- **v0.110.0** (2026-11-29, Phase 2903) — a minor step over v0.109.1, and the
+  first raise since Phase 2079 that is a source migration and not a pin change.
+  It is taken for Phase 2750 (a declared grid edit is committed as the
+  grid-edit op), which the undo-grid and drag-the-curve pages need. The release
+  is in the breaking class because of Phase 2514: the client renderer leaves
+  Feliz, and every public signature that named Feliz's `ReactElement` now names
+  the renderer's own opaque `RenderedElement`. The converter moved to a new
+  package, `Fuaran.UI.Renderer.Feliz`, and `Rendered.toReact` is identity at
+  runtime. With the pin alone raised, the playground and showcase compile failed
+  at 68 sites and the parity host at 3. All three projects now reference
+  `Fuaran.UI.Renderer.Feliz` at `FuaranUIVersion`, and each site pipes the
+  renderer's result through `Rendered.toReact` where it becomes a Feliz child or
+  a page's `ReactElement` return. That conversion is the page-frame seam (for
+  example `Exhibit.renderStatic`), never page logic. Two smaller moves rode the
+  same release. Phase 2880 gave `Node` a `KeptMembers` field, so the two
+  hand-written record literals (the Relay and Rosetta metric nodes) set it to
+  `KeptMembers.empty`, which is what every tier constructor writes. Phase 2750
+  moved the `GridEdit` codec from `Fuaran.UI.ServerDriven` to
+  `Fuaran.UI.Renderer`, so the undo-grid probe opens that namespace. The runtime
+  wrappers (the typed question's, the playground's panel runtime and the
+  console's) forward `TryRenderCustom` without a type annotation, so they took
+  the new element type by inference and needed nothing. Phase 2887's
+  registration form is a member on the registry, not on `IFuaranRuntime`, and
+  no project here registers a Custom renderer. No wire byte, class or element
+  the renderer emits moves (the release notes for Phase 2514 say so), and the
+  0.110.0 nuspecs declare `Fuaran.Core.*` 0.46.0, `Fuaran.Program.Runtime` 0.17.0
+  and `Fuaran.Compute.*` 0.47.0, the floors already pinned.
 
 ## The package pins — the same release, by package
 
@@ -510,6 +537,17 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   (point 1); the `fable_modules` paths moved with the version (point 4), no
   declared tier lag closed (point 5), and the registry-evidence block was
   re-checked against the flat-container index (point 6).
+- **0.109.1 → 0.110.0** (Phase 2903) — the same release, by package, and the
+  second to admit a new family member: `Fuaran.UI.Renderer.Feliz`, new at this
+  release (Phase 2514), which carries its `fable/` sources. It joins all three
+  Fable projects at `FuaranUIVersion` and the restore-graph lock's id set, and
+  its nuspec declares Feliz 3.3.3, the version `FelizVersion` already pins.
+  Read from the 0.110.0 nuspecs on the registry, the Core floor is the 0.46.0
+  already pinned, and Program 0.17.0 and Compute 0.47.0 are unchanged, so only
+  `FuaranUIVersion` moved (point 1). The `fable_modules` paths moved with the
+  version (point 4), no declared tier lag closed (point 5), and the
+  registry-evidence block was re-checked against the flat-container index
+  (point 6).
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

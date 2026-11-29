@@ -30,6 +30,7 @@ open Fable.Core.JsInterop
 open Feliz
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.Ops.Types
 
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -178,7 +179,7 @@ let private PandasView () : ReactElement =
               [ prop.className "pn-stage"
                 prop.children
                   [ match tree with
-                    | Some node -> Render.renderWithSources BindingResolver.empty ignore node
+                    | Some node -> Render.renderWithSources BindingResolver.empty ignore node |> Rendered.toReact
                     | None ->
                       Html.div
                         [ prop.className "pn-empty"

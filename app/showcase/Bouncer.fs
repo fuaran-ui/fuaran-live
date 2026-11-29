@@ -27,6 +27,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module Decode = Fuaran.UI.Ops.JsonDecode
 
@@ -155,7 +156,8 @@ let private BouncerView () : ReactElement =
       [ prop.className "bnc-sandbox"
         prop.children
           [ Html.span [ prop.className "bnc-sandbox-tag"; prop.text "sandbox render" ]
-            Render.renderWithSources BindingResolver.empty ignore xssHeading ] ]
+            Render.renderWithSources BindingResolver.empty ignore xssHeading
+            |> Rendered.toReact ] ]
 
   let scoreboard =
     Html.div

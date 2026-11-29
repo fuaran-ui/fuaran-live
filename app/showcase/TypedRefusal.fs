@@ -26,6 +26,7 @@ open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -253,7 +254,7 @@ let private TypedRefusalView () : ReactElement =
               | PreEmitValidate.BindingGrade.Checked, [] when b.Source = Source.Inline ->
                 Html.div
                   [ prop.className "tr-chart"
-                    prop.children [ Render.renderWithSources BindingResolver.empty ignore tree ] ]
+                    prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
               | PreEmitValidate.BindingGrade.Checked, [] ->
                 // A group-by fixes the column set whatever the named table holds,
                 // so the names are judged; the ROWS still need a host.

@@ -128,6 +128,11 @@
          below shipped its fable/ sources - docs/tier-pin.md has the history). -->
     <PackageReference Include="Fuaran.UI" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Renderer" Version="$(FuaranUIVersion)" />
+    <!-- Feliz interop for the renderer (Phase 2903): since 0.110.0 (Phase 2514)
+         the renderer returns its own opaque RenderedElement, and this package's
+         Rendered.toReact turns it into a Feliz ReactElement at the boundary
+         where a Feliz child is needed. Identity at runtime. -->
+    <PackageReference Include="Fuaran.UI.Renderer.Feliz" Version="$(FuaranUIVersion)" />
     <!-- Rosetta's F# host: the canonical encoder + the Fable-safe SHA-256. -->
     <PackageReference Include="Fuaran.UI.OpStream.Abstractions" Version="$(FuaranUIVersion)" />
     <!-- Infinite Skins' contrast auditor (the manifest-free WCAG derivation). -->

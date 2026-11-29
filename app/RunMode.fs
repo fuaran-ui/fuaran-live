@@ -43,6 +43,7 @@ open Feliz
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.Program.Bounded
@@ -259,7 +260,9 @@ let runningApp (state: State) (onInteract: string -> unit) : ReactElement =
         match nodeIdFromEvent (box ev) with
         | Some nodeId -> onInteract nodeId
         | None -> ())
-      prop.children [ Render.renderWithSources sources ignore state.Program.Resolved ] ]
+      prop.children
+        [ Render.renderWithSources sources ignore state.Program.Resolved
+          |> Rendered.toReact ] ]
 
 /// The live `$state` map — the bounded algebra's whole memory, on screen.
 let statePanel (state: State) : ReactElement =

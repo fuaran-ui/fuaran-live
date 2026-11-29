@@ -29,6 +29,7 @@ open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 module Budget = BindingResolver.TransformBudget
@@ -320,7 +321,7 @@ let private PivotSandboxView () : ReactElement =
       "Rendered by the shipped DataGrid from the Transform binding below. When the renderer refuses the source, the grid's own error slot says why."
       [ Html.div
           [ prop.className "ps-stage"
-            prop.children [ Render.renderWithSources BindingResolver.empty ignore grid ] ]
+            prop.children [ Render.renderWithSources BindingResolver.empty ignore grid |> Rendered.toReact ] ]
         Exhibit.wireDrawer (sprintf "The grid's wire: sixteen rows and a %d-step pipeline, as data" steps) wire ]
 
   Exhibit.shell

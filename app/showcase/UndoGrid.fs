@@ -22,6 +22,7 @@ open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.ServerDriven
 
 // ─── the inline table ────────────────────────────────────────────────────────
@@ -285,7 +286,9 @@ let private UndoGridView () : ReactElement =
         | None -> Html.none
         Html.div
           [ prop.className "ug-stage"
-            prop.children [ Render.renderWithSources BindingResolver.empty dispatch (editGrid live) ] ]
+            prop.children
+              [ Render.renderWithSources BindingResolver.empty dispatch (editGrid live)
+                |> Rendered.toReact ] ]
         match model.Last with
         | Some edit -> Exhibit.wireDrawer "The last gesture, as the payload a host would send" (GridEdit.encode edit)
         | None -> Html.none ]
@@ -352,7 +355,9 @@ let private UndoGridView () : ReactElement =
         | Ok t ->
           Html.div
             [ prop.className "ug-stage"
-              prop.children [ Render.renderWithSources BindingResolver.empty ignore (replayGrid t) ] ]
+              prop.children
+                [ Render.renderWithSources BindingResolver.empty ignore (replayGrid t)
+                  |> Rendered.toReact ] ]
         | Error _ -> Html.none ]
 
   Exhibit.shell

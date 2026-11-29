@@ -24,6 +24,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.LayoutObserver
 
 module LFlags = Fuaran.UI.LayoutObserver.Flags
@@ -335,17 +336,17 @@ let private UnitTestView () : ReactElement =
   let probe =
     Html.div
       [ prop.className "ut-probe"
-        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree ] ]
+        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
 
   let stage =
     Html.div
       [ prop.className "ut-stage"
         prop.children
           [ (if themed then
-               Render.themeStyleElement altTheme
+               Render.themeStyleElement altTheme |> Rendered.toReact
              else
                Html.none)
-            Render.renderWithSources BindingResolver.empty ignore tree ] ]
+            Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
 
   let latencyBadge =
     Html.span

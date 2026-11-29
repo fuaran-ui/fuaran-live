@@ -27,6 +27,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 /// The dispatch runtime the exhibit pages render under. Permissive, because the
 /// trees here are HAND-AUTHORED by this page rather than decoded from an
@@ -37,7 +38,7 @@ let runtime: Runtime.IFuaranRuntime = BrowserRuntime.createPermissive ()
 
 /// Render a tree that binds no state — the ordinary leg.
 let renderStatic (n: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty ignore n
+  Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
 
 /// Render a tree against the live `StateStore`, under a caller-supplied egress
 /// policy. The caller subscribes with `StateStore.useStateKeys` so a write
@@ -54,6 +55,7 @@ let renderLiveWith (egress: Sanitize.EgressPolicy) (node: Node<obj>) : ReactElem
           { RenderPolicy.defaults with
               Egress = egress } }
     node
+  |> Rendered.toReact
 
 /// The common case: a hand-authored tree whose destinations are this origin's
 /// own assets. `denyNonLocalEgress` permits same-origin references and refuses

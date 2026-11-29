@@ -25,6 +25,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
@@ -176,7 +177,7 @@ let private ResponsiveView () : ReactElement =
       [ prop.id "rw-offscreen"
         prop.className "rw-offscreen"
         prop.ariaHidden true
-        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree ] ]
+        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
 
   let notWritten =
     Html.div

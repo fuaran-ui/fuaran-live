@@ -40,6 +40,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 // ─── The six typed holes (the edit-points) ──────────────────────────────────
@@ -90,6 +91,7 @@ let private metricNode (nid: string) (label: string) (value: float) : Node<unit>
     Accessibility = None
     Motion = None
     ExtraAttributes = None
+    KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
     Fallback = None
     Tooltip = None
     Visible = None }
@@ -430,7 +432,9 @@ let private RosettaView () : ReactElement =
   let renderedApp =
     Html.div
       [ prop.className "rosetta-render"
-        prop.children [ Render.renderWithSources BindingResolver.empty ignore (exemplarTree holes) ] ]
+        prop.children
+          [ Render.renderWithSources BindingResolver.empty ignore (exemplarTree holes)
+            |> Rendered.toReact ] ]
 
   // The idiomatic authorings as a tab group – pick your language and edit a
   // hole; the code re-projects here while the render + parity strip below (both

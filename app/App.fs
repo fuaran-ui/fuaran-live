@@ -30,6 +30,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.Live.Ports
 
@@ -1622,7 +1623,8 @@ let private PanelRow (panel: Panels.Panel) : ReactElement =
                     BindingResolver.empty
                     panelRuntime
                     ignore
-                    panel.Tree ] ] ] ]
+                    panel.Tree
+                  |> Rendered.toReact ] ] ] ]
 
 let private timelineEntryView
   (panels: Panels.PanelStore)
@@ -1917,7 +1919,8 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Rea
   match model.Session.Tree with
   | None -> Html.div [ prop.className "fl-empty"; prop.text "Your generated UI renders here." ]
   | Some tree ->
-    let staticRender = Render.renderWithSources BindingResolver.empty ignore tree
+    let staticRender =
+      Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact
 
     let children =
       match runControls with
@@ -2544,7 +2547,7 @@ let private audienceView (model: Model) : ReactElement =
           "fl-shell fl-audience"
       )
       prop.children
-        [ Render.themeStyleElement (Brand.theme model.Dark)
+        [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
           Html.div
             [ prop.className "fl-audience-banner"
               prop.text
@@ -2679,11 +2682,13 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
             "fl-shell pg-shell"
         )
         prop.children
-          [ Render.themeStyleElement (Brand.theme model.Dark)
+          [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
             topbar model dispatch
             Html.div
               [ prop.className "pg-hero"
-                prop.children [ Render.renderWithSources BindingResolver.empty ignore heroIntro ] ]
+                prop.children
+                  [ Render.renderWithSources BindingResolver.empty ignore heroIntro
+                    |> Rendered.toReact ] ]
             connectRow model dispatch
             trustPanel model
             // Cross-device live-drive (Phase 295 Stage 2) – lifted to the top so a

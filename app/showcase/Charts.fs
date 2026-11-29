@@ -35,6 +35,7 @@ open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.Ops.Types
 
@@ -320,7 +321,9 @@ let private ChartsView () : ReactElement =
   let dataPane =
     Html.div
       [ prop.className "ch-source"
-        prop.children [ Render.renderWithSources BindingResolver.empty dispatch (sourceGrid rows) ] ]
+        prop.children
+          [ Render.renderWithSources BindingResolver.empty dispatch (sourceGrid rows)
+            |> Rendered.toReact ] ]
 
   let chartStage =
     if hasSeries then
@@ -328,7 +331,7 @@ let private ChartsView () : ReactElement =
       // dataframe pipeline in-browser), then lowers Chart → Drawing → SVG.
       Html.div
         [ prop.className "ch-stage"
-          prop.children [ Render.renderWithSources BindingResolver.empty ignore tree ] ]
+          prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
     else
       Html.div
         [ prop.className "ch-stage ch-stage-empty"

@@ -2633,6 +2633,11 @@ and private tsDataGridNode (depth: int) (id: string) (k: JsonValue) (nodeV: Json
       @ (match optStr "editStateKey" k with
          | Some s -> [ "editStateKey", qs s ]
          | None -> [])
+      // Phase 2750 (0.110.0) — the State key a committed cell edit's grid-edit
+      // record is written to, beside the edited rows; it rides the wire verbatim.
+      @ (match optStr "editOpKey" k with
+         | Some s -> [ "editOpKey", qs s ]
+         | None -> [])
       // Phase 1124 — the grid's print-pagination hints (`false`-by-default, so
       // omitted at their default) and the drag-transfer keys (optional strings
       // naming the transfer group a row may leave / join).
@@ -6257,6 +6262,7 @@ let private fsRecordTable: (string * string * string list) list =
        "PageStateKey|pageStateKey|?|s"
        "DefaultSort|defaultSort|?|R:DefaultSort"
        "EditStateKey|editStateKey|?|s"
+       "EditOpKey|editOpKey|?|s"
        "Reorderable|reorderable|=false|b"
        "TransferInKey|transferInKey|?|s"
        "TransferOutKey|transferOutKey|?|s"
@@ -8032,7 +8038,10 @@ and private fsNodeExprRaw (depth: int) (nodeV: JsonValue) : string =
         "Visible = " + opt "visible" (fsBinding Fd.Bool (depth + 1))
         "Fallback = " + opt "fallback" (fsNodeExpr (depth + 1))
         "Motion = Option.None"
-        "ExtraAttributes = Option.None" ]
+        "ExtraAttributes = Option.None"
+        // Phase 2880 (0.110.0): a member the kind does not declare, kept for
+        // re-encode. A decoded wire node carries none here, so it is the empty set.
+        "KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty" ]
 
 /// The bare projected F# expression (no header) – the input of the
 /// `gates/projection-conformance/` F# arm, which compiles it against the pinned

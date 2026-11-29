@@ -26,21 +26,22 @@
 //  would have pinned a name that merely looked right, and nothing in this repo
 //  would have objected. See the `## Dependencies` section of `CLAUDE.md`.
 //
-//  REGISTRY EVIDENCE (re-checked 2026-11-28, Phase 2759, against the public flat-container
+//  REGISTRY EVIDENCE (re-checked 2026-11-29, Phase 2903, against the public flat-container
 //  index; recorded here rather than fetched by the test, which stays offline
 //  and deterministic). Every id+version below was served:
-//    Fuaran.UI 0.109.1 · Fuaran.UI.Renderer 0.109.1 · Fuaran.UI.Ops 0.109.1
-//    Fuaran.UI.OpStream.Abstractions 0.109.1 · Fuaran.UI.OpStream.Replay 0.109.1
-//    Fuaran.UI.ServerDriven 0.109.1 · Fuaran.UI.Program 0.109.1
-//    Fuaran.UI.AiWire 0.109.1 (one version with the family since Phase 2079)
+//    Fuaran.UI 0.110.0 · Fuaran.UI.Renderer 0.110.0 · Fuaran.UI.Ops 0.110.0
+//    Fuaran.UI.Renderer.Feliz 0.110.0 (new at this release, Phase 2514: Rendered.toReact)
+//    Fuaran.UI.OpStream.Abstractions 0.110.0 · Fuaran.UI.OpStream.Replay 0.110.0
+//    Fuaran.UI.ServerDriven 0.110.0 · Fuaran.UI.Program 0.110.0
+//    Fuaran.UI.AiWire 0.110.0 (one version with the family since Phase 2079)
 //    Fuaran.UI.StyleObserver.Abstractions · Fuaran.UI.LayoutObserver.Abstractions
-//    · Fuaran.UI.OpStream.Dag.Merge 0.109.1 (each still carries its fable/
+//    · Fuaran.UI.OpStream.Dag.Merge 0.110.0 (each still carries its fable/
 //    sources: the showcase's Fable compile reads them from the restore)
-//    Fuaran.UI.Fragments 0.109.1 (served with fable/Fuaran.UI.Fragments.fsproj and
-//    fable/Stdlib.fs since this release, Phase 2874)
-//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.45.0 (a floor; the 0.109.1
-//    tier declares 0.45.0 too — see Directory.Build.props)
-//    Fuaran.Program.Runtime 0.17.0 (the floor Fuaran.UI.Program 0.109.1 declares)
+//    Fuaran.UI.Fragments 0.110.0 (served with fable/Fuaran.UI.Fragments.fsproj and
+//    fable/Stdlib.fs since 0.109.1, Phase 2874)
+//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.46.0 (a floor; the 0.110.0
+//    tier declares 0.46.0 too — see Directory.Build.props)
+//    Fuaran.Program.Runtime 0.17.0 (the floor Fuaran.UI.Program 0.110.0 declares)
 //    Fuaran.Compute.GeometricAlgebra 0.47.0 (re-checked 2026-11-25, Phase 2851: served,
 //    carries its fable/ sources, and pins no Fuaran.Core.* — its chain is
 //    Fuaran.Compute.Elementary 0.47.0 -> Fuaran.Compute.Solvers 0.47.0, both served)
@@ -50,7 +51,7 @@
 //  pinned with the family and its old id leaves the allowed set.
 //  The `Fuaran.Core.*` line moves WITH the tier family and not on its own
 //  account: those are direct pins on packages the tier also depends on, and
-//  each tier release declares its own Core floor (0.109.1 declares 0.45.0) —
+//  each tier release declares its own Core floor (0.110.0 declares 0.46.0) —
 //  a direct pin beats a transitive floor, so leaving them behind downgrades the
 //  tier's own dependency (NU1605) rather than holding Core back. The reasoning
 //  is at the pins themselves in `app/FuaranLive.fsproj`.
@@ -95,6 +96,10 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // The Fuaran UI language tier + renderer (public, nuget.org).
   'Fuaran.UI',
   'Fuaran.UI.Renderer',
+  // The renderer's Feliz interop (Rendered.toReact): since 0.110.0 the renderer
+  // returns its own RenderedElement and carries no Feliz (Phase 2514); the
+  // three Fable projects convert at their Feliz boundary (Phase 2903).
+  'Fuaran.UI.Renderer.Feliz',
   'Fuaran.UI.Ops',
   'Fuaran.UI.OpStream.Abstractions',
   'Fuaran.UI.OpStream.Replay',

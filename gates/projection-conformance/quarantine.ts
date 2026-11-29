@@ -311,8 +311,8 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
       },
     ],
   ],
-  // 2 — the TypeScript host predates the tier this repo compiles (0.109.1 since
-  // Phase 2759). Each entry clears when an @fuaran-ui/ui release that models the
+  // 2 — the TypeScript host predates the tier this repo compiles (0.110.0 since
+  // Phase 2903). Each entry clears when an @fuaran-ui/ui release that models the
   // construct is on npm and pinned here. The guard and selection actions
   // (action-choose, action-require) cleared at @fuaran-ui/ui 0.29.0.
   [
@@ -340,6 +340,37 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
         phase: 'fuaran#2536',
         reason:
           'the plain Text node is specified from the 0.107.0 tier (its Phase 2536); @fuaran-ui/ui 0.29.0, the newest npm release this repo can pin, exports no fuaran.text',
+      },
+    ],
+  ],
+  // 3 — the declared grid edit record (Phase 2750, the 0.110.0 tier). The F#
+  // arm round-trips it on the tier this repo compiles; neither published host
+  // models the slot yet. The TypeScript projector already emits `editOpKey`, so
+  // that entry clears the day an @fuaran-ui/* release models it and is pinned
+  // here. fuaran-py 0.12.0's manifest leaves `kindFields` uncovered, so the
+  // Python entry stands as a declared residual rather than a computed one; its
+  // projector learns the keyword with the host release that accepts it.
+  [
+    'grid-edit-record',
+    [
+      {
+        arm: 'typescript',
+        construct: 'DataGrid.editOpKey',
+        class: 'host',
+        owner: 'fuaran-ts',
+        phase: 'fuaran#2750',
+        reason:
+          'DataGrid.editOpKey is specified from the 0.110.0 tier (its Phase 2750); the @fuaran-ui/* v0.33.6 set this repo pins (ops 0.34.0, ui 0.29.0) does not model it, so the encoder drops the member',
+      },
+      {
+        arm: 'python',
+        construct: 'DataGrid.edit_op_key',
+        class: 'host',
+        owner: 'fuaran-py',
+        phase: 'fuaran#2750',
+        reason:
+          'DataGrid.editOpKey is specified from the 0.110.0 tier (its Phase 2750); fuaran-ui 0.12.0 on PyPI, the pinned Python host, has no edit_op_key field',
+        residual: { family: 'kindFields', scopeKey: 'DataGrid' },
       },
     ],
   ],
@@ -374,8 +405,8 @@ const emptyTally = (): ArmTally => ({ host: 0, projector: 0, both: 0 });
  * each carried their own counts; prose cannot be wrong out loud.
  */
 export const QUARANTINE_CENSUS: Readonly<Record<Arm, ArmTally>> = {
-  typescript: { host: 2, projector: 0, both: 0 },
-  python: { host: 4, projector: 0, both: 0 },
+  typescript: { host: 3, projector: 0, both: 0 },
+  python: { host: 5, projector: 0, both: 0 },
   // The F# arm holds NONE, and its emptiness is an assertion of its own
   // (fuaran#1657) — every node fixture is required to compile, execute and
   // re-encode byte-identically there. See `fsharp.test.ts`.

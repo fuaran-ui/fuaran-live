@@ -50,6 +50,7 @@ open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.Ops.Types
 
 module Introspect = Fuaran.UI.Ops.Introspect
@@ -301,7 +302,7 @@ let private projectionPane (target: Projection.Target) (label: string) (wire: st
 // ─── the page ────────────────────────────────────────────────────────────────
 
 let private renderTree (n: Node<unit>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty ignore n
+  Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
 
 [<ReactComponent>]
 let private NavigatorView () : ReactElement =

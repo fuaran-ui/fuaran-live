@@ -63,6 +63,7 @@ let private metricNode (nid: string) (label: string) (value: float) : Node<unit>
     Accessibility = None
     Motion = None
     ExtraAttributes = None
+    KeptMembers = Fuaran.UI.HostPrelude.KeptMembers.empty
     Fallback = None
     Tooltip = None
     Visible = None }

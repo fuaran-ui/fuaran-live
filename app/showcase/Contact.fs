@@ -15,6 +15,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -152,7 +153,7 @@ let private ContactView () : ReactElement =
                 [ prop.className "ct-preview"
                   prop.children
                     [ Html.span [ prop.className "ct-preview-tag"; prop.text "Your note, as a Fuaran tree" ]
-                      Render.renderWithSources BindingResolver.empty ignore tree
+                      Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact
                       Html.button
                         [ prop.className "ct-wire-toggle"
                           prop.text (

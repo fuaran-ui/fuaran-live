@@ -31,6 +31,7 @@ open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -304,6 +305,7 @@ let private renderHeadline (figure: Figure) : ReactElement =
         Runtime = Exhibit.runtime
         Policy = disclosurePolicy }
     n
+  |> Rendered.toReact
 
 [<ReactComponent>]
 let private ShowYourWorkingView () : ReactElement =

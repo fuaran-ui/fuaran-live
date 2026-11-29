@@ -28,6 +28,7 @@ open Feliz
 open Fuaran.Core
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -285,7 +286,8 @@ let AskRow (record: AskRecord) (onResolve: ElicitationOutcome -> unit) : ReactEl
           Html.div
             [ prop.className "fl-ask-body"
               prop.children
-                [ Render.renderWithSourcesInScope scope BindingResolver.empty askRuntime.Value ignore env.Tree ] ]
+                [ Render.renderWithSourcesInScope scope BindingResolver.empty askRuntime.Value ignore env.Tree
+                  |> Rendered.toReact ] ]
           refusal
           chrome
           contractDrawer ] ]

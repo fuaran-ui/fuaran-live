@@ -25,6 +25,7 @@ open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 // ─── Corpus authoring helpers ────────────────────────────────────────────────
 
@@ -294,7 +295,7 @@ let private applyGlow (ids: string[]) : unit = jsNative
 // ─── The page ────────────────────────────────────────────────────────────────
 
 let private renderTree (n: Node<unit>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty ignore n
+  Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
 
 [<ReactComponent>]
 let private GrepAppsView () : ReactElement =

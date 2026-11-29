@@ -33,6 +33,7 @@ open Fable.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 // ─── Time interop (page chrome only – the tree itself stores plain numbers) ──
@@ -179,6 +180,7 @@ let private renderThroughLens (tag: string) (n: Node<unit>) : ReactElement =
         Locale = tag }
     ignore
     n
+  |> Rendered.toReact
 
 // ─── The page ────────────────────────────────────────────────────────────────
 

@@ -56,6 +56,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module Introspect = Fuaran.UI.Ops.Introspect
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -653,6 +654,7 @@ let HostPreviewPane (tree: Node<obj> option) : ReactElement =
                 [ for d in preview.Degraded -> wrapperId d.Id, sprintf "%s (%s): %s" d.Id d.Kind (describe d.Fidelity) ]
                 renderedAttr,
               Render.renderWithSources BindingResolver.empty ignore (dress manifest hostId root)
+              |> Rendered.toReact
             )
 
       match body with

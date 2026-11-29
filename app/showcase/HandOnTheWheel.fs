@@ -32,6 +32,7 @@ open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 // ─── The declared control surface (what the agent is allowed to drive) ───────
 
@@ -153,7 +154,7 @@ let private turns: Turn list =
 // ─── Rendering a Fuaran node (exhibit zero – the live module is real data) ───
 
 let private renderStatic (n: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty ignore n
+  Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
 
 // ─── The page ────────────────────────────────────────────────────────────────
 

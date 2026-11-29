@@ -27,6 +27,7 @@ open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -248,7 +249,9 @@ let private LinkedBrushingView () : ReactElement =
             prop.children [ chip "Region" region RegionChartId; chip "Product" product ProductChartId ] ]
         Html.div
           [ prop.className "lb-stage"
-            prop.children [ Render.renderStateReactive BindingResolver.empty ignore dashboard ] ] ]
+            prop.children
+              [ Render.renderStateReactive BindingResolver.empty ignore dashboard
+                |> Rendered.toReact ] ] ]
 
   let point (text: string) = Html.li [ prop.text text ]
 

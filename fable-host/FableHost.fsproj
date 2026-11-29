@@ -48,6 +48,11 @@
          the canonical encoder (Fuaran.UI.OpStream.Abstractions). -->
     <PackageReference Include="Fuaran.UI" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Renderer" Version="$(FuaranUIVersion)" />
+    <!-- Feliz interop for the renderer (Phase 2903): since 0.110.0 (Phase 2514)
+         the renderer returns its own opaque RenderedElement, and this package's
+         Rendered.toReact turns it into a Feliz ReactElement at the boundary
+         where a Feliz child is needed. Identity at runtime. -->
+    <PackageReference Include="Fuaran.UI.Renderer.Feliz" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Ops" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.OpStream.Abstractions" Version="$(FuaranUIVersion)" />
     <!-- The tier's FSharp.Core floor, pinned directly (see FSharpCoreVersion in

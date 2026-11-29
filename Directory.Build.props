@@ -39,7 +39,7 @@
          the floor is that release's declared Core version (0.45.0 at 0.109.1),
          read from its nuspec at each raise; docs/tier-pin.md has why it is a
          floor and not derived. -->
-    <FuaranCoreVersion>0.45.0</FuaranCoreVersion>
+    <FuaranCoreVersion>0.46.0</FuaranCoreVersion>
     <!-- The program/logic domain's domain-generic runtime
          (Fuaran.Program.Runtime). Its floor is set by the UI adapter above:
          Fuaran.UI.Program 0.109.1 declares Fuaran.Program.Runtime 0.17.0, so a

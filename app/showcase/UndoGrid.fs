@@ -1,16 +1,23 @@
 module Fuaran.Showcase.UndoGrid
 
 // ============================================================================
-//  The Undo Grid — edit a grid, undo, redo, and replay the history (Phase 2395).
+//  The Undo Grid — edit a grid, undo, redo, and replay the history (Phases
+//  2395, 2757).
 //
 //  The claim is that an edit is DATA. Each cell edit becomes one columnar op
 //  (`ColumnOp.SetCell`, Phase 1891), and the published edit log
 //  (`GridEditLog`) does the rest: undo applies the op's inverse, redo applies
 //  the op again, and every op, undos included, is appended to a hash-chained
-//  record that replays from the starting table to the live one. This page
-//  writes no undo code, no history code and no replay code. Its one act of its
-//  own is the translation of a cell gesture into the op that names that cell
-//  (`opOf`, a few lines below).
+//  record that replays from the starting table to the live one.
+//
+//  Since Phase 2757 the grid is DECLARED (Phase 2750's `editOpKey`): field-named
+//  columns, the edit log's live table under the grid's own State key, and an
+//  edit-record key the renderer writes each committed cell edit to as its
+//  `GridEdit` payload. The tree the page renders is the one decoded from the
+//  wire it shows, so it carries no code. The renderer types each edit by the
+//  column it lands in and refuses one the column cannot hold before either
+//  write. The page writes no edit handler: it reads the record, hands the op to
+//  the log, and puts the log's live table back under the grid's key.
 //
 //  Data is deterministic and inline: five rows of a seed stall's stock, in
 //  integer units and integer pence. Nothing is fetched.
@@ -22,8 +29,10 @@ open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.ServerDriven
+
+module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
+module Decode = Fuaran.UI.Ops.JsonDecode
 
 // ─── the inline table ────────────────────────────────────────────────────────
 
@@ -50,19 +59,75 @@ let stock: Table =
         col Fuaran.Core.Column.ofInts "qty" [ for _, _, q, _ in stockRows -> q ]
         col Fuaran.Core.Column.ofInts "price" [ for _, _, _, p in stockRows -> p ] ] }
 
-/// The State key the edits commit to, and the grid's declared row identity:
-/// both travel in every edit payload.
+/// The grid's own State source: it holds the edit log's live version.
 [<Literal>]
 let StockKey = "undo-grid.stock"
 
+/// The grid's `editOpKey`: the renderer writes each committed edit here.
+[<Literal>]
+let RecordKey = "undo-grid.edit"
+
+/// The grid's declared row identity, carried in every edit payload.
 [<Literal>]
 let RowKeyField = "sku"
 
+// ─── the declared grid ───────────────────────────────────────────────────────
+
+let private column (label: string) (field: string) (numeric: bool) (editable: bool) : ColumnErased<obj> =
+  { Defaults.columnErased<obj> with
+      Label = label
+      Field = Some field
+      Editable = Some editable
+      Kind =
+        if numeric then
+          CellKindErased.Numeric
+        else
+          CellKindErased.Text
+      Format =
+        if numeric then
+          CellFormat.Number(Some 0, None)
+        else
+          CellFormat.None }
+
+/// The four columns, named by field. Quantity and price are editable.
+let private columns (editable: bool) : ColumnErased<obj> list =
+  [ column "SKU" "sku" false false
+    column "Item" "item" false false
+    column "Qty" "qty" true editable
+    column "Price (p)" "price" true editable ]
+
+let private withGrid (f: DataGridSpec<obj> -> DataGridSpec<obj>) (node: Node<obj>) : Node<obj> =
+  match node.Kind with
+  | NodeKind.DataGrid spec ->
+    { node with
+        Kind = NodeKind.DataGrid(f spec) }
+  | _ -> node
+
+/// The live grid, as data: its source is the State key the log's live table is
+/// written to, and every committed cell edit is recorded under `RecordKey`.
+let declaredGrid: Node<obj> =
+  Fuaran.UI.Generated.mkDataGrid "undo-grid-live" (columns true) (Binding.State(StockKey, None))
+  |> withGrid (fun spec ->
+    { spec with
+        Editable = true
+        RowKeyField = Some RowKeyField
+        EditOpKey = Some RecordKey })
+
+/// The declaration as canonical wire bytes: what the page shows and decodes.
+let declaredWire: string = CJson.encodeNode declaredGrid
+
+/// The tree the page renders: the declaration decoded back from its wire, so
+/// nothing in it was written in this page's code.
+let decodedGrid: Result<Node<obj>, string> =
+  match Decode.decodeNode declaredWire with
+  | Ok wire -> Ok(Fuaran.UI.Ops.Types.WireTree.reify wire)
+  | Error e -> Error e.Message
+
 // ─── the model: a log, the last payload, the last refusal ────────────────────
 
-/// One reader gesture. `Edit` names the row by its key, as the grid does.
+/// One step the log takes: an edit record the grid wrote, or an undo or a redo.
 type Gesture =
-  | Edit of sku: string * column: string * value: Cell
+  | Received of GridEdit
   | Undo
   | Redo
 
@@ -74,7 +139,7 @@ type Model =
     /// The wire payload of the last gesture that applied (an undo's payload
     /// carries the inverse op: an undo is an edit).
     Last: GridEdit option
-    /// Why the last gesture did not apply, in the substrate's own terms.
+    /// Why the last record did not apply, in the substrate's own terms.
     Refusal: string option
   }
 
@@ -95,56 +160,25 @@ let cellText (c: Cell) : string =
   | Cell.Decimal d -> d
   | Cell.Null -> "null"
 
-/// The substrate's refusal, worded for the reader.
-let private rejectionText (r: ColumnRejection) : string =
-  match r with
-  | NoSuchColumn(name, available) ->
-    "there is no column '"
-    + name
-    + "' (the table has "
-    + String.concat ", " available
-    + ")"
-  | DuplicateColumn name -> "a column named '" + name + "' already exists"
-  | RowOutOfRange(row, count) -> "row " + string row + " is outside the table's " + string count + " rows"
-  | CellTypeMismatch(column, expected, got) ->
-    "column '" + column + "' holds " + expected + ", and the edit carried " + got
-  | ColumnLengthMismatch(column, expected, got) ->
-    "column '"
-    + column
-    + "' needs "
-    + string expected
-    + " values and the edit carried "
-    + string got
-  | RowShapeUnknownColumn(name, _) -> "a row names an unknown column '" + name + "'"
-  | TransformRejected detail -> "the pipeline was refused: " + detail
-  | NotInvertible op -> "the op " + op + " has no inverse"
-
 let private refusalText (r: EditRefusal) : string =
   match r with
-  | Refused rejection -> "Refused: " + rejectionText rejection + "."
+  | Refused rejection -> "Refused: " + ColumnOps.rejectionString rejection + "."
   | NothingToUndo -> "Nothing to undo."
   | NothingToRedo -> "Nothing to redo."
 
-/// The row a key names in the live table.
-let private rowOf (sku: string) (t: Table) : int option =
-  Table.tryColumn RowKeyField t
-  |> Option.bind (fun keys ->
-    List.init (Table.rowCount t) id
-    |> List.tryFind (fun i -> Fuaran.Core.Column.cell i keys = Cell.Str sku))
-
-/// THE page's own code: the gesture names one cell, so it IS one `SetCell`.
-let opOf (sku: string) (column: string) (value: Cell) (t: Table) : Result<ColumnOp, string> =
-  match rowOf sku t with
-  | Some row -> Ok(SetCell(column, row, value))
-  | None -> Error("Refused: no row has " + RowKeyField + " '" + sku + "'.")
-
-/// Apply one gesture. Undo and redo are the log's, not this page's.
+/// Apply one gesture. The op is the record's; undo and redo are the log's.
 let step (gesture: Gesture) (model: Model) : Model =
   let applied =
     match gesture with
-    | Edit(sku, column, value) ->
-      opOf sku column value (GridEditLog.table model.Log)
-      |> Result.bind (fun op -> GridEditLog.apply op model.Log |> Result.mapError refusalText)
+    | Received edit when edit.Key <> StockKey ->
+      Error(
+        "Refused: the record names the State key '"
+        + edit.Key
+        + "', and this grid edits '"
+        + StockKey
+        + "'."
+      )
+    | Received edit -> GridEditLog.apply edit.Op model.Log |> Result.mapError refusalText
     | Undo -> GridEditLog.undo model.Log |> Result.mapError refusalText
     | Redo -> GridEditLog.redo model.Log |> Result.mapError refusalText
 
@@ -159,25 +193,46 @@ let step (gesture: Gesture) (model: Model) : Model =
       Refusal = None }
   | Error why -> { model with Refusal = Some why }
 
+/// Put the log's live version under the grid's own key, which is where the
+/// renderer reads the rows and types the next edit from.
+let publish (model: Model) : unit =
+  StateStore.set StockKey (box (GridEditLog.current model.Log))
+
+/// The store as a fresh page finds it: the starting table, and no record.
+let seed () : Model =
+  publish initial
+  StateStore.remove RecordKey
+  initial
+
+/// Apply one gesture and publish the table it leaves.
+let commit (gesture: Gesture) (model: Model) : Model =
+  let next = step gesture model
+  publish next
+  next
+
+/// Take the record the grid wrote, if there is one: decode it strictly, hand
+/// its op to the log, and publish the result. `None` when there is no record.
+let receive (model: Model) : Model option =
+  match StateStore.get RecordKey with
+  | None -> None
+  | Some raw ->
+    StateStore.remove RecordKey
+
+    match GridEdit.decodeJson (Runtime.JsonBridge.jsToJVal raw) with
+    | Ok edit -> Some(commit (Received edit) model)
+    | Error why ->
+      publish model
+
+      Some
+        { model with
+            Refusal = Some("Refused: " + why + ".") }
+
 /// The record replayed from the log's base through its first `count` ops.
 let replayTo (count: int) (model: Model) : Result<Table, string> =
   GridEditLog.records model.Log
   |> List.truncate count
   |> OpStream.replay ColumnOps.streamWitness (GridEditLog.baseTable model.Log)
-  |> Result.mapError (fun (i, r) -> "record " + string i + ": " + rejectionText r)
-
-/// A grid value as the editor delivers it, as a cell. A whole number is an `Int`;
-/// anything else goes to the log as it came, so a wrong type is refused by the
-/// substrate rather than coerced here.
-let cellOfValue (v: CellValue) : Cell =
-  match v with
-  | CellValue.Numeric n when n = floor n && abs n < 2147483647.0 -> Cell.Int(int n)
-  | CellValue.Numeric n -> Cell.Float n
-  | CellValue.Text s -> Cell.Str s
-  | CellValue.Bool b -> Cell.Bool b
-  | CellValue.Date d -> Cell.Str(string d)
-  | CellValue.Decimal d -> Cell.Decimal d
-  | CellValue.Empty -> Cell.Null
+  |> Result.mapError (fun (i, r) -> "record " + string i + ": " + ColumnOps.rejectionString r)
 
 /// One history line: what the op did, in words.
 let describe (op: ColumnOp) : string =
@@ -185,9 +240,9 @@ let describe (op: ColumnOp) : string =
   | SetCell(column, row, value) -> "set " + column + " of row " + string row + " to " + cellText value
   | other -> ColumnOps.encode other
 
-// ─── the grids ───────────────────────────────────────────────────────────────
+// ─── the replay grid ─────────────────────────────────────────────────────────
 
-/// The table's rows as the grid reads them: numbers as floats, text as text.
+/// A table's rows as plain values: numbers as floats, text as text.
 let rowsOf (t: Table) : Row list =
   [ for i in 0 .. Table.rowCount t - 1 ->
       t.Columns
@@ -201,54 +256,12 @@ let rowsOf (t: Table) : Row list =
         c.Name, value)
       |> Map.ofList ]
 
-let private rowText (field: string) (r: Row) : string =
-  Map.tryFind field r |> Option.map string |> Option.defaultValue ""
-
-let private rowNumber (field: string) (r: Row) : float =
-  match Map.tryFind field r with
-  | Some(:? float as f) -> f
-  | _ -> nan
-
-let private numberColumn (label: string) (field: string) : Column<'Msg> =
-  { Column.numeric label (rowNumber field) with
-      Format = CellFormat.Number(Some 0, None) }
-
-let private stockGrid (id: string) (editable: bool) (columns: Column<'Msg> list) (t: Table) : Node<'Msg> =
-  Fuaran.grid
-    id
-    (fun (r: Row) -> r)
-    { Defaults.grid<Row, 'Msg> with
-        Source = Binding.Static(Some(Seq.ofList (rowsOf t)))
-        RowKey = rowText RowKeyField
-        RowKeyField = Some RowKeyField
-        Editable = editable
-        Columns = columns }
-
-/// The live grid: quantity and price are editable, and an edit dispatches the gesture.
-let editGrid (t: Table) : Node<Gesture> =
-  let editable (field: string) (col: Column<Gesture>) =
-    col
-    |> Column.editable (fun r v -> Action.dispatch (Edit(rowText RowKeyField r, field, cellOfValue v)))
-
-  stockGrid
-    "undo-grid-live"
-    true
-    [ Column.text "SKU" (rowText "sku")
-      Column.text "Item" (rowText "item")
-      numberColumn "Qty" "qty" |> editable "qty"
-      numberColumn "Price (p)" "price" |> editable "price" ]
-    t
-
-/// The replayed table, read-only.
+/// The replayed table, read-only, over the same declared columns.
 let replayGrid (t: Table) : Node<obj> =
-  stockGrid
-    "undo-grid-replay"
-    false
-    [ Column.text "SKU" (rowText "sku")
-      Column.text "Item" (rowText "item")
-      numberColumn "Qty" "qty"
-      numberColumn "Price (p)" "price" ]
-    t
+  Fuaran.UI.Generated.mkDataGrid "undo-grid-replay" (columns false) (Binding.Static(Some(Seq.ofList (rowsOf t))))
+  |> withGrid (fun spec ->
+    { spec with
+        RowKeyField = Some RowKeyField })
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
@@ -257,8 +270,18 @@ let private shortHash (h: string) : string =
 
 [<ReactComponent>]
 let private UndoGridView () : ReactElement =
-  let model, dispatch = React.useReducer ((fun m g -> step g m), initial)
+  StateStore.useStateKeys (Set.ofList [ StockKey; RecordKey ]) |> ignore
+  let model, setModel = React.useState (fun () -> seed ())
   let scrub, setScrub = React.useState (None: int option)
+  let record = StateStore.get RecordKey
+
+  React.useEffect (
+    (fun () ->
+      match receive model with
+      | Some next -> setModel next
+      | None -> ()),
+    [| box record |]
+  )
 
   let records = GridEditLog.records model.Log
   let count = List.length records
@@ -270,12 +293,12 @@ let private UndoGridView () : ReactElement =
       [ prop.className "ug-action"
         prop.disabled (not enabled)
         prop.text label
-        prop.onClick (fun _ -> dispatch gesture) ]
+        prop.onClick (fun _ -> setModel (commit gesture model)) ]
 
   let editPanel =
     Exhibit.panel
       "Edit, then undo"
-      "Change a quantity or a price. Each change is recorded as one op that names the cell. Undo applies that op's inverse; redo applies the op again. Try a fractional quantity to see the table refuse it."
+      "Change a quantity or a price. Each change is recorded as one op that names the cell. Undo applies that op's inverse; redo applies the op again. A fractional quantity never reaches the record: the renderer types each edit by its column and refuses one the column cannot hold."
       [ Html.div
           [ prop.className "ug-actions"
             prop.children
@@ -287,11 +310,21 @@ let private UndoGridView () : ReactElement =
         Html.div
           [ prop.className "ug-stage"
             prop.children
-              [ Render.renderWithSources BindingResolver.empty dispatch (editGrid live)
-                |> Rendered.toReact ] ]
+              [ match decodedGrid with
+                | Ok grid -> Exhibit.renderLive grid
+                | Error why ->
+                  Html.p
+                    [ prop.className "ug-refusal"
+                      prop.text ("The declaration did not decode: " + why) ] ] ]
         match model.Last with
         | Some edit -> Exhibit.wireDrawer "The last gesture, as the payload a host would send" (GridEdit.encode edit)
         | None -> Html.none ]
+
+  let declarationPanel =
+    Exhibit.panel
+      "The grid, as data"
+      "The grid above is this declaration, decoded from these bytes. Its columns are named by field, its rows are read from a State key, and editOpKey names the key each committed edit is recorded under. The page supplies no edit handler: the renderer writes the record, and the page hands the record's op to the edit log."
+      [ Exhibit.wireDrawer "The grid's declaration, as wire" declaredWire ]
 
   let historyPanel =
     let line (r: OpRecord<ColumnOp>) =
@@ -355,24 +388,24 @@ let private UndoGridView () : ReactElement =
         | Ok t ->
           Html.div
             [ prop.className "ug-stage"
-              prop.children
-                [ Render.renderWithSources BindingResolver.empty ignore (replayGrid t)
-                  |> Rendered.toReact ] ]
+              prop.children [ Exhibit.renderStatic (replayGrid t) ] ]
         | Error _ -> Html.none ]
 
   Exhibit.shell
     "undo-grid"
     "The Undo Grid"
-    "Edit a grid, undo it and replay the history. The page has no undo code: every edit is an op, and undo, redo and the replayable record come from the published edit log."
-    [ editPanel; historyPanel; replayPanel ]
+    "Edit a grid, undo it and replay the history. The grid is a declaration with no code in it, and the page has no undo code: every edit is an op, and undo, redo and the replayable record come from the published edit log."
+    [ editPanel; declarationPanel; historyPanel; replayPanel ]
     [ Exhibit.Claim.Verified
-        "Undo, redo, the hashed record and the replay are the published edit log's. The page's own code turns a cell gesture into the op that names that cell, and nothing else."
+        "The grid is rendered from its own wire bytes, shown above. It declares editOpKey, so the renderer records each committed cell edit as the op that names that cell; the page supplies no edit handler."
+      Exhibit.Claim.Verified
+        "Undo, redo, the hashed record and the replay are the published edit log's. The page hands each recorded op to the log and puts the log's live table back under the grid's State key."
       Exhibit.Claim.Verified
         "The last gesture is shown as the edit payload a host would send: the State key, the grid's row-identity column and the op. An undo's payload carries the inverse op."
       Exhibit.Claim.Limit
         "The grid commits on every keystroke, so typing 120 over 40 records three edits (1, 12, 120). The record shows exactly what the grid sent."
       Exhibit.Claim.Limit
-        "The edit cells are handlers in this page, so this grid does not survive the wire. The renderer commits a declared grid edit as whole rows, not as an op; turning that into an op would mean diffing rows, which is what this design avoids."
+        "An entry the column cannot hold, such as a fractional quantity, is refused by the renderer before it writes anything, so it never reaches the page or the record, and the page does not say why."
       Exhibit.Claim.Limit
         "The record is bounded at the log's default depth. Past it the oldest op folds into the starting table, which stays replayable from where the fold left it." ]
 

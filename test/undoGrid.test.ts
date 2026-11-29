@@ -1,20 +1,24 @@
-// Phase 2395 – the Undo Grid showcase page, exercised headlessly over the Fable output.
+// Phases 2395 and 2757 – the Undo Grid showcase page, exercised headlessly over the Fable output.
 //
 // The page lives in app/showcase/UndoGrid.fs and its headless surface in
-// app/showcase/testing/UndoGridProbes.fs. A session is a list of gestures run through
-// the page's own `step` from its own `initial`, so every claim below is about the model
-// the page renders, not a restatement of it.
+// app/showcase/testing/UndoGridProbes.fs. A session is a list of gestures run from the
+// page's own seeded store. An edit drives the RENDERER's own cell commit over the page's
+// decoded grid, and the page reads the record the renderer wrote, so every claim below is
+// about the model the page renders, not a restatement of it.
 //
-// Four legs, one per claim the page makes:
+// Six legs, one per claim the page makes:
 //   1. An edit is one op naming the cell; undo appends the inverse, redo the op again,
 //      and a new edit clears what could be redone.
 //   2. The record replays: the first k records rebuild the table the first k gestures
 //      left, and all of them rebuild the live table, past the log's bound too.
-//   3. A gesture the table cannot take is refused in the substrate's terms and leaves
-//      the table and the record untouched.
+//   3. An entry the column cannot hold is refused by the renderer and never reaches the
+//      page; a record the table cannot take is refused in the substrate's terms. Neither
+//      changes the table or the record.
 //   4. The payload the page shows is the published codec's canonical form, and the
 //      strict decoder takes it back byte for byte.
-// Then the publication-boundary sweep over the files this phase added.
+//   5. The grid is a declaration: it survives its wire, it names the edit-record key,
+//      the grid reads the log's live table, and the page holds no edit closure.
+//   6. The publication-boundary sweep over the files these phases added.
 //
 // Requires `pnpm run fable:app` to have produced app/showcase/output/.
 
@@ -57,6 +61,9 @@ type SetCell = { $type: string; col: string; row: number; value: { $type: string
 
 const table = (g: string[]): string => P.ugTable(g);
 const ops = (g: string[]): SetCell[] => (P.ugRecordOps(g) as string[]).map((o) => JSON.parse(o));
+
+const record = (op: object, key = 'undo-grid.stock'): string =>
+  'record:' + JSON.stringify({ $type: 'GridEdit', key, op, rowKeyField: 'sku' });
 
 describe('Phase 2395 – an edit is one op, and undo and redo come from the log', () => {
   it('starts from the inline table with an empty record', () => {
@@ -103,6 +110,14 @@ describe('Phase 2395 – an edit is one op, and undo and redo come from the log'
     expect(P.ugRefusal([...session, 'redo'])).toBe('Nothing to redo.');
     expect(table(session)).toBe(flat(edited('S-03', 'qty', 20)));
   });
+
+  it('the same entry made again after an undo is recorded again', () => {
+    // The renderer writes a fresh record for every commit, so two identical records in a
+    // row are two edits, not one.
+    const session = ['edit:S-02:qty:12', 'undo', 'edit:S-02:qty:12'];
+    expect(P.ugRecordCount(session)).toBe(3);
+    expect(table(session)).toBe(flat(edited('S-02', 'qty', 12)));
+  });
 });
 
 describe('Phase 2395 – the record replays', () => {
@@ -139,31 +154,69 @@ describe('Phase 2395 – the record replays', () => {
   });
 });
 
-describe('Phase 2395 – a gesture the table cannot take is refused, and changes nothing', () => {
+describe('Phase 2757 – what the table cannot take changes nothing', () => {
   const before = ['edit:S-02:qty:12'];
 
   it.each([
-    [
-      'a fractional quantity',
-      'edit:S-02:qty:2.5',
-      "Refused: column 'qty' holds int, and the edit carried float.",
-    ],
-    [
-      'text in a number column',
-      'edit:S-02:qty:"lots"',
-      "Refused: column 'qty' holds int, and the edit carried string.",
-    ],
-    ['a key no row has', 'edit:S-99:qty:1', "Refused: no row has sku 'S-99'."],
-  ])('%s', (_label, gesture, why) => {
+    ['a fractional quantity', 'edit:S-02:qty:2.5'],
+    ['text in a number column', 'edit:S-02:qty:"lots"'],
+  ])('%s is refused by the renderer and never reaches the page', (_label, gesture) => {
     const session = [...before, gesture];
-    expect(P.ugRefusal(session)).toBe(why);
+    expect(P.ugRecordPending(session)).toBe(false);
+    expect(P.ugRefusal(session)).toBe('');
     expect(table(session)).toBe(table(before));
     expect(P.ugRecordCount(session)).toBe(1);
     expect(P.ugFlags(session)).toBe('undo=true,redo=false');
   });
 
+  it.each([
+    [
+      'a row the table does not have',
+      record({ $type: 'setCell', col: 'qty', row: 9, value: { $type: 'Int', v: 1 } }),
+      /^Refused: .*\b9\b.*\b5\b.*\.$/,
+    ],
+    [
+      'a cell the column cannot hold',
+      record({ $type: 'setCell', col: 'qty', row: 1, value: { $type: 'Str', v: 'lots' } }),
+      /^Refused: .*qty.*\.$/,
+    ],
+    [
+      'another State key',
+      record({ $type: 'setCell', col: 'qty', row: 1, value: { $type: 'Int', v: 1 } }, 'elsewhere'),
+      /^Refused: the record names the State key 'elsewhere', and this grid edits 'undo-grid.stock'\.$/,
+    ],
+    [
+      'a payload carrying a member the codec would drop',
+      'record:' +
+        JSON.stringify({
+          $type: 'GridEdit',
+          key: 'undo-grid.stock',
+          note: 'extra',
+          op: { $type: 'setCell', col: 'qty', row: 1, value: { $type: 'Int', v: 1 } },
+        }),
+      /^Refused: GridEdit: unknown member 'note'\.$/,
+    ],
+  ])('a record naming %s is refused in the substrate’s terms', (_label, gesture, why) => {
+    const session = [...before, gesture];
+    expect(P.ugRefusal(session)).toMatch(why);
+    expect(P.ugRecordPending(session)).toBe(false);
+    expect(table(session)).toBe(table(before));
+    expect(P.ugRecordCount(session)).toBe(1);
+    expect(P.ugFlags(session)).toBe('undo=true,redo=false');
+  });
+
+  it('a record from elsewhere that the table can take applies like an edit', () => {
+    const session = [
+      record({ $type: 'setCell', col: 'price', row: 4, value: { $type: 'Int', v: 210 } }),
+    ];
+    expect(P.ugRefusal(session)).toBe('');
+    expect(table(session)).toBe(flat(edited('S-05', 'price', 210)));
+  });
+
   it('the next gesture that applies clears the refusal', () => {
-    expect(P.ugRefusal([...before, 'edit:S-02:qty:2.5', 'undo'])).toBe('');
+    const refused = record({ $type: 'setCell', col: 'qty', row: 9, value: { $type: 'Int', v: 1 } });
+    expect(P.ugRefusal([...before, refused])).not.toBe('');
+    expect(P.ugRefusal([...before, refused, 'undo'])).toBe('');
   });
 });
 
@@ -202,15 +255,60 @@ describe('Phase 2395 – the payload is the published codec’s canonical form',
     const widened = JSON.stringify({ ...payload, note: 'extra' });
     expect(P.ugPayloadRoundTrip(widened)).toBe("error:GridEdit: unknown member 'note'");
   });
+});
 
-  it('the grid is handed the live table’s numbers as numbers', () => {
+describe('Phase 2757 – the grid is a declaration, and the page holds no edit closure', () => {
+  const declaration = JSON.parse(P.ugDeclaration());
+
+  it('survives its own wire: the decoded grid re-encodes to the declaration', () => {
+    expect(P.ugDeclarationRoundTrip()).toBe(P.ugDeclaration());
+    expect(P.ugDeclaration()).not.toContain('<closure>');
+  });
+
+  it('reads the State key the log publishes, and records edits under its own key', () => {
+    const grid = declaration.kind;
+    expect(grid.$type).toBe('DataGrid');
+    expect(grid.source).toEqual({ $type: 'State', key: 'undo-grid.stock' });
+    expect(grid.editOpKey).toBe('undo-grid.edit');
+    expect(grid.editable).toBe(true);
+    expect(grid.rowKeyField).toBe('sku');
+    expect(grid.editStateKey).toBeUndefined();
+  });
+
+  it('names every column by field, and only quantity and price take an edit', () => {
+    const columns = declaration.kind.columns as { field: string; editable?: boolean }[];
+    expect(columns.map((c) => c.field)).toEqual(['sku', 'item', 'qty', 'price']);
+    expect(columns.filter((c) => c.editable !== false).map((c) => c.field)).toEqual([
+      'qty',
+      'price',
+    ]);
+  });
+
+  it('the grid reads the log’s live table, numbers as numbers', () => {
     expect(P.ugGridRows(['edit:S-02:qty:12']).split(';')[1]).toBe(
       'item=Basil seeds,price=180,qty=12,sku=S-02',
     );
   });
+
+  it('every record the renderer writes is taken, so none is left pending', () => {
+    expect(P.ugRecordPending(['edit:S-02:qty:12', 'edit:S-05:price:210'])).toBe(false);
+  });
+
+  it('the page source carries no edit handler', () => {
+    const source = readFileSync(join(repoRoot, 'app/showcase/UndoGrid.fs'), 'utf8');
+    for (const closure of [
+      /Column\.editable/,
+      /CellKind(Erased)?\.Editable/,
+      /Action\.dispatch/,
+      /\bopOf\b/,
+      /\bcellOfValue\b/,
+    ]) {
+      expect(source, String(closure)).not.toMatch(closure);
+    }
+  });
 });
 
-describe('Phase 2395 – the new files keep to the publication boundary', () => {
+describe('Phases 2395 and 2757 – the files keep to the publication boundary', () => {
   // The same two halves as the Phase 1887 sweep: a SHAPE check that needs no list (no
   // machine path, no off-machine URL), and the maintainers' deny-list read from
   // FUARAN_DENY_LIST, reported by index so no failure prints a pattern.

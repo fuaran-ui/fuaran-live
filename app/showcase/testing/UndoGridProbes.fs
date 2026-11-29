@@ -1,39 +1,88 @@
 module Fuaran.Showcase.Testing.UndoGridProbes
 
 // ============================================================================
-//  TEST-ONLY. The headless surface of the Undo Grid page (Phase 2395).
+//  TEST-ONLY. The headless surface of the Undo Grid page (Phases 2395, 2757).
 //
 //  Imported by test/undoGrid.test.ts from the Fable output and by nothing in
-//  the app. A session is a list of gesture strings run through the page's own
-//  `step` from its own `initial`, so the suite drives exactly the model the page
-//  renders:
+//  the app. A session is a list of gesture strings run from the page's own
+//  `seed`, so the suite drives exactly the model and the store the page
+//  renders. An edit drives the RENDERER's own cell commit
+//  (`Render.gridCellCommit`, the closure an editable cell carries) over the
+//  page's decoded grid and the store as the page left it; the page then reads
+//  the record the renderer wrote, through its own `receive`:
 //
-//    edit:<sku>:<column>:<number>   a cell edit, as the grid's editor delivers it
-//    edit:<sku>:<column>:"<text>"   a text value in a cell
+//    edit:<sku>:<column>:<number>   a cell entry, as the grid's editor delivers it
+//    edit:<sku>:<column>:"<text>"   a text entry in a cell
+//    record:<json>                  a record arriving under the edit-record key
+//                                   from elsewhere (a host, a server)
 //    undo / redo
 // ============================================================================
 
+open Fable.Core
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI.Types
-// GridEdit (the payload codec) lives in the renderer tier since 0.110.0 (Phase 2750).
 open Fuaran.UI.Renderer
 open Fuaran.UI.ServerDriven
 
 module UG = Fuaran.Showcase.UndoGrid
+module Exhibit = Fuaran.Showcase.Exhibit
 
-let private gestureOf (text: string) : UG.Gesture =
-  match text.Split(':') |> List.ofArray with
-  | [ "undo" ] -> UG.Undo
-  | [ "redo" ] -> UG.Redo
-  | [ "edit"; sku; column; value ] when value.StartsWith "\"" ->
-    UG.Edit(sku, column, UG.cellOfValue (CellValue.Text(value.Trim '"')))
-  | [ "edit"; sku; column; value ] -> UG.Edit(sku, column, UG.cellOfValue (CellValue.Numeric(float value)))
-  | _ -> failwith ("unknown gesture: " + text)
+let private decoded: Node<obj> =
+  match UG.decodedGrid with
+  | Ok node -> node
+  | Error why -> failwith ("the declaration did not decode: " + why)
 
-/// The model after a session, from the page's own initial state.
+let private spec: DataGridSpec<obj> =
+  match decoded.Kind with
+  | NodeKind.DataGrid spec -> spec
+  | _ -> failwith "the declaration decoded to something other than a grid"
+
+/// One cell entry through the renderer's own commit, then the page's `receive`.
+let private cellEntry (sku: string) (column: string) (entry: CellValue) (model: UG.Model) : UG.Model =
+  let sources =
+    { BindingResolver.empty with
+        State = StateStore.snapshot () }
+
+  let ctx =
+    { Render.RenderContext.create sources ignore decoded with
+        Runtime = Exhibit.runtime }
+
+  let rows =
+    match BindingResolver.resolve sources spec.Source with
+    | BindingResolver.Resolved rows -> List.ofSeq rows
+    | _ -> failwith "the grid's source did not resolve"
+
+  let index =
+    rows
+    |> List.findIndex (fun r -> Map.tryFind UG.RowKeyField r |> Option.map string = Some sku)
+
+  match GridModel.editDestination spec.Editable spec.EditStateKey spec.Source with
+  | Some dest -> Render.gridCellCommit ctx spec rows rows 0 dest index column entry
+  | None -> failwith "the declared grid has no edit destination"
+
+  defaultArg (UG.receive model) model
+
+/// A record arriving under the edit-record key, as a JS value.
+let private arrive (payload: string) (model: UG.Model) : UG.Model =
+  StateStore.set UG.RecordKey (JS.JSON.parse payload)
+  defaultArg (UG.receive model) model
+
+let private apply (model: UG.Model) (text: string) : UG.Model =
+  if text.StartsWith "record:" then
+    arrive (text.Substring 7) model
+  else
+    match text.Split(':') |> List.ofArray with
+    | [ "undo" ] -> UG.commit UG.Undo model
+    | [ "redo" ] -> UG.commit UG.Redo model
+    | [ "edit"; sku; column; value ] when value.StartsWith "\"" ->
+      cellEntry sku column (CellValue.Text(value.Trim '"')) model
+    | [ "edit"; sku; column; value ] -> cellEntry sku column (CellValue.Numeric(float value)) model
+    | _ -> failwith ("unknown gesture: " + text)
+
+/// The model after a session, from the page's own seeded store.
 let private run (gestures: string array) : UG.Model =
-  gestures |> Array.fold (fun m g -> UG.step (gestureOf g) m) UG.initial
+  gestures |> Array.fold apply (UG.seed ())
 
 /// A table as `k=v,…` rows in column order, joined by `;`.
 let private flat (t: Table) : string =
@@ -99,12 +148,37 @@ let ugPayloadRoundTrip (payload: string) : string =
   | Ok edit -> GridEdit.encode edit
   | Error why -> "error:" + why
 
-/// The grid's rows as the page hands them to the renderer, flat.
+/// The grid's rows as the renderer resolves them from the store after the
+/// session, flat: what the grid draws.
 let ugGridRows (gestures: string array) : string =
-  UG.rowsOf (GridEditLog.table (run gestures).Log)
-  |> List.map (fun r ->
-    r
-    |> Map.toList
-    |> List.map (fun (k, v) -> k + "=" + string v)
-    |> String.concat ",")
-  |> String.concat ";"
+  run gestures |> ignore
+
+  match
+    BindingResolver.resolve
+      { BindingResolver.empty with
+          State = StateStore.snapshot () }
+      spec.Source
+  with
+  | BindingResolver.Resolved rows ->
+    rows
+    |> List.ofSeq
+    |> List.map (fun r ->
+      r
+      |> Map.toList
+      |> List.map (fun (k, v) -> k + "=" + string v)
+      |> String.concat ",")
+    |> String.concat ";"
+  | _ -> "unresolved"
+
+/// Whether a record is left under the edit-record key after the session.
+let ugRecordPending (gestures: string array) : bool =
+  run gestures |> ignore
+  (StateStore.get UG.RecordKey).IsSome
+
+/// The grid's declaration on the wire, as the page shows it.
+let ugDeclaration () : string = UG.declaredWire
+
+/// The page's decoded grid re-encoded: equal to the declaration when the
+/// decode lost nothing.
+let ugDeclarationRoundTrip () : string =
+  Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeNode decoded

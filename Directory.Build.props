@@ -52,6 +52,18 @@
          above; the tier's own Compute dependencies (DataFrame, LinearAlgebra)
          stay at the version the tier declares and are not lifted by it. -->
     <FuaranComputeVersion>0.47.0</FuaranComputeVersion>
+    <!-- FSharp.Core, pinned EXPLICITLY by every Fable-compiled project. The
+         tier declares FSharp.Core 10.1.300 as its floor, and the SDK's implicit
+         reference follows the SDK band: the 10.0.203 that global.json allows
+         supplies 10.1.203, which is a downgrade of the tier's own dependency
+         (NU1605), and one NU160x line kills the Fable project cracker. A direct
+         pin selects the version whatever SDK band restores, so it must be at or
+         above the FSharp.Core every tier package declares (read from the
+         nuspecs at each raise, as the Core floor is). The implicit reference is
+         switched off here, before the SDK's props add it: left on, it is a
+         second FSharp.Core reference at the band's version, and it wins. -->
+    <FSharpCoreVersion>10.1.300</FSharpCoreVersion>
+    <DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference>
     <!-- The Fable / Elmish / Feliz toolchain, one producer each. -->
     <FableCoreVersion>5.0</FableCoreVersion>
     <FableElmishVersion>5.0.2</FableElmishVersion>

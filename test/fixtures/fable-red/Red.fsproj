@@ -10,4 +10,9 @@
     <Compile Include="Types.fs" />
     <Compile Include="Parse.fs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Directory.Build.props switches the SDK's implicit FSharp.Core off, so
+         every project here names it (FSharpCoreVersion). -->
+    <PackageReference Include="FSharp.Core" Version="$(FSharpCoreVersion)" />
+  </ItemGroup>
 </Project>

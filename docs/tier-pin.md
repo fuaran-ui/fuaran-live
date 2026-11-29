@@ -338,7 +338,9 @@ the contract compiled against did not move at the switch.
   `Fuaran.Program.Runtime` 0.13.0 → 0.17.0. The tier now declares FSharp.Core
   10.1.300, which an SDK of the 10.0.3xx band or later supplies implicitly (CI's
   `10.0.x` does; a 10.0.2xx SDK reports NU1605 and the Fable cracker stops on
-  it). The `@fuaran-ui/*` v0.33.1 set did not move: no newer npm release carries
+  it). Every Fable-compiled project therefore pins FSharp.Core directly at
+  `FSharpCoreVersion` (10.1.300), so the restore no longer depends on the SDK
+  band. The `@fuaran-ui/*` v0.33.1 set did not move: no newer npm release carries
   anything the raise or the page needs.
 - **v0.109.0** (2026-11-27, Phase 2868) — a one-release step over v0.108.0,
   taken for its Phase 2867 (a declared `style.direction` keeps the node's

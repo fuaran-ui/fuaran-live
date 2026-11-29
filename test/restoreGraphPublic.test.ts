@@ -128,6 +128,9 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // The pinned conformal geometric algebra package (public, nuget.org): the
   // showcase's geometry page (Phase 2851), compiled from its fable/ sources.
   'Fuaran.Compute.GeometricAlgebra',
+  // FSharp.Core, pinned directly at the tier's declared floor so the SDK
+  // band's implicit (lower) version cannot downgrade it (NU1605).
+  'FSharp.Core',
   // Fable / Feliz toolchain (public, nuget.org).
   'Fable.Core',
   'Fable.Elmish',

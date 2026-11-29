@@ -50,6 +50,10 @@
     <PackageReference Include="Fuaran.UI.Renderer" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Ops" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.OpStream.Abstractions" Version="$(FuaranUIVersion)" />
+    <!-- The tier's FSharp.Core floor, pinned directly (see FSharpCoreVersion in
+         Directory.Build.props): the SDK's implicit version follows its band
+         and can sit below it (NU1605). -->
+    <PackageReference Include="FSharp.Core" Version="$(FSharpCoreVersion)" />
     <PackageReference Include="Fable.Core" Version="$(FableCoreVersion)" />
     <PackageReference Include="Fable.Elmish" Version="$(FableElmishVersion)" />
     <PackageReference Include="Fable.Elmish.React" Version="$(FableElmishReactVersion)" />

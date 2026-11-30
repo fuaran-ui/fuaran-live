@@ -8348,3 +8348,96 @@ polygon.gi-dag-pending {
 .sd-refusal {
   color: var(--fuaran-color-critical, #b42318);
 }
+
+/* ── The curve you can drag (2761): the control, the method switch, the knots ──
+   The published reference stylesheet carries no rules for the Curve control
+   yet, so the page sizes and draws it here, scoped to this page. */
+.dc-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  border: var(--ds-border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  margin: 0 0 1rem;
+}
+.dc-methods legend {
+  padding: 0 0.3rem;
+  font-size: 0.85rem;
+}
+.dc-method {
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.dc-desk {
+  box-sizing: border-box;
+  min-width: 0;
+  border: var(--ds-border);
+  border-radius: 0.75rem;
+  padding: 0.8rem;
+  background: var(--fuaran-color-elevated, #fff);
+  color: var(--fuaran-color-text, #1a2026);
+  overflow-x: auto;
+}
+.px-drag-the-curve .fuaran-curve {
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+.px-drag-the-curve .fuaran-curve-drawing {
+  flex: 1 1 20rem;
+  min-width: min(100%, 18rem);
+  max-width: 32rem;
+}
+.px-drag-the-curve .fuaran-curve-plot {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+}
+.px-drag-the-curve .fuaran-curve-frame {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.25;
+}
+.px-drag-the-curve .fuaran-curve-line {
+  fill: none;
+  stroke: var(--fuaran-color-accent, #2f6f8f);
+  stroke-width: 2.5;
+}
+.px-drag-the-curve .fuaran-curve-knot {
+  fill: var(--fuaran-color-elevated, #fff);
+  stroke: var(--fuaran-color-accent, #2f6f8f);
+  stroke-width: 2.5;
+  cursor: grab;
+}
+.px-drag-the-curve .fuaran-curve-knot:focus-visible {
+  outline: none;
+  stroke-width: 4;
+  fill: var(--fuaran-color-accent, #2f6f8f);
+}
+.px-drag-the-curve .fuaran-curve-table input {
+  width: 6rem;
+}
+.dc-bytes {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--ds-font-mono);
+  font-size: 0.8rem;
+}
+.dc-keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 0.8rem;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.dc-keys dd {
+  margin: 0;
+}
+.dc-refusal {
+  margin-top: 0.8rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}

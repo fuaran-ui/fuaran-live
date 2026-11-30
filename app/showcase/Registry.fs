@@ -310,6 +310,13 @@ let pages: Page list =
       Wow =
         "Move a parameter and watch two scenarios of one plan diverge line by line, with the sites that read it named. Then sort and filter the table and copy the view as one pipeline: pasted back, it gives the same rows, byte for byte."
       Load = fun () -> importValueDynamic ScenarioDesk.page }
+    // Phase 2761 — a curve whose knots a pipeline reads by name.
+    { Id = "drag-the-curve"
+      Title = "The Curve You Can Drag"
+      Pillar = Pillar.Value
+      Wow =
+        "Drag the points of a response curve and watch a table, a chart and a total re-score as they move. The knots are one value the pipeline reads by name, exact at every knot and shown as the bytes the control wrote."
+      Load = fun () -> importValueDynamic DragTheCurve.page }
     { Id = "geometry"
       Title = "Drag the Points"
       Pillar = Pillar.Wire

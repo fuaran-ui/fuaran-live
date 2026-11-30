@@ -6,6 +6,10 @@
 //
 // Requires `pnpm run fable:app` (the app build) to have produced app/output/.
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, it, expect } from 'vitest';
 
 // Fable-generated JS – no .d.ts; vitest runs it via esbuild (no typecheck).
@@ -21,6 +25,11 @@ import {
   ingestResult,
   // @ts-expect-error untyped Fable output (no .d.ts for app/output/testing/SessionProbes.js)
 } from '../app/output/testing/SessionProbes.js';
+
+// The sibling conformance corpus, as the other corpus-reading suites resolve it.
+const corpusRoot =
+  process.env.FUARAN_WIRE_FIXTURES ||
+  join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'wire-format-fixtures');
 
 // A corpus-valid full-tree emission (wire-format-fixtures/nodes/metric-1 – the
 // canonical flat shape the F# decoder certifies against), fenced as a model emits it.
@@ -160,7 +169,28 @@ describe('the system prompt teaches the canonical flat wire format', () => {
         fullTrees += 1;
       } else if (isOp) {
         const applies = seenTrees.some((s) => ingestResult(s, block).Ok);
-        expect(applies, `op example applies against no earlier tree example:\n${block}`).toBe(true);
+        // A REPAIR example (from the 0.111.0 pack, its Phase 1886) targets a node the
+        // pack describes only through the finding it repairs: its target is no
+        // earlier tree's. The pack's op examples are corpus op fixtures, and the
+        // corpus holds the node such an op targets under the target's own id, so
+        // the op must apply against THAT node. Any other op keeps the rule above.
+        const target = (JSON.parse(block) as { target?: unknown }).target;
+        const shown = seenTrees.some(
+          (s) => typeof target === 'string' && treeJson(s).includes(`"${target}"`),
+        );
+        if (!applies && !shown && typeof target === 'string') {
+          const corpusNode = readFileSync(join(corpusRoot, 'nodes', `${target}.json`), 'utf8');
+          const seeded = ingestResult(empty, '```json\n' + corpusNode + '\n```');
+          expect(seeded.Ok, `the corpus node ${target} does not decode`).toBe(true);
+          expect(
+            ingestResult(seeded.Next, block).Ok,
+            `repair example applies against neither an earlier tree example nor the corpus node it targets:\n${block}`,
+          ).toBe(true);
+        } else {
+          expect(applies, `op example applies against no earlier tree example:\n${block}`).toBe(
+            true,
+          );
+        }
       }
     }
     expect(fullTrees).toBeGreaterThanOrEqual(4); // the teaching must stay example-driven

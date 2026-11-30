@@ -58,7 +58,9 @@ let private cellEntry (sku: string) (column: string) (entry: CellValue) (model: 
     |> List.findIndex (fun r -> Map.tryFind UG.RowKeyField r |> Option.map string = Some sku)
 
   match GridModel.editDestination spec.Editable spec.EditStateKey spec.Source with
-  | Some dest -> Render.gridCellCommit ctx spec rows rows 0 dest index column entry
+  // Since 0.111.0 (Phase 2900) the displayed rows carry their source index; the
+  // probe displays the rows in source order, unsorted and unpaged.
+  | Some dest -> Render.gridCellCommit ctx spec rows (List.indexed rows) 0 dest index column entry
   | None -> failwith "the declared grid has no edit destination"
 
   defaultArg (UG.receive model) model

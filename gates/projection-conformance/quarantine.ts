@@ -311,8 +311,8 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
       },
     ],
   ],
-  // 2 — the TypeScript host predates the tier this repo compiles (0.110.0 since
-  // Phase 2903). Each entry clears when an @fuaran-ui/ui release that models the
+  // 2 — the TypeScript host predates the tier this repo compiles (0.111.0 since
+  // Phase 2761). Each entry clears when an @fuaran-ui/ui release that models the
   // construct is on npm and pinned here. The guard and selection actions
   // (action-choose, action-require) cleared at @fuaran-ui/ui 0.29.0.
   [
@@ -374,6 +374,28 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
       },
     ],
   ],
+  // 4 — the Curve form field (Phase 2755, the 0.111.0 tier). The F# arm
+  // round-trips all four fixtures on the tier this repo compiles, and the Python
+  // arm's host manifest names the case unmodelled, so only the TypeScript arm
+  // lists them: the @fuaran-ui/* v0.33.6 set this repo pins has no Curve case,
+  // and each entry clears the day an @fuaran-ui/ui release that models it is on
+  // npm and pinned here.
+  ...['filters-curve', 'form-curve', 'form-curve-state', 'form-curve-static'].map(
+    (id): [string, readonly QuarantineEntry[]] => [
+      id,
+      [
+        {
+          arm: 'typescript',
+          construct: 'formFieldKind.curve',
+          class: 'host',
+          owner: 'fuaran-ts',
+          phase: 'fuaran#2755',
+          reason:
+            'the Curve form field is specified from the 0.111.0 tier (its Phase 2755); @fuaran-ui/ui 0.29.0, the newest npm release this repo can pin, has no Curve case, so the projected field falls back to Text',
+        },
+      ],
+    ],
+  ),
 ]);
 
 /** Every entry this arm owns, keyed by fixture id. */
@@ -405,7 +427,7 @@ const emptyTally = (): ArmTally => ({ host: 0, projector: 0, both: 0 });
  * each carried their own counts; prose cannot be wrong out loud.
  */
 export const QUARANTINE_CENSUS: Readonly<Record<Arm, ArmTally>> = {
-  typescript: { host: 3, projector: 0, both: 0 },
+  typescript: { host: 7, projector: 0, both: 0 },
   python: { host: 5, projector: 0, both: 0 },
   // The F# arm holds NONE, and its emptiness is an assertion of its own
   // (fuaran#1657) — every node fixture is required to compile, execute and

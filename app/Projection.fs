@@ -6483,6 +6483,8 @@ let private fsRecordTable: (string * string * string list) list =
        "Tone|tone|=ToneVariant.Default|E:ToneVariant"
        "Label|label|?|U:TextSource"
        "Caveat|caveat|?|U:TextSource" ])
+    // A Curve field's scales (Phase 2755, the 0.111.0 tier).
+    ("RangePair", "", [ "Min|min|!|f"; "Max|max|!|f" ])
     ("ScrollAreaSpec",
      "ScrollArea",
      [ "Children|children|!|L<n>"
@@ -6738,6 +6740,14 @@ let private fsUnionTable: (string * string * string list) list =
        "onChange|onChange|?|C"
        "suggestions|suggestions|?|B<L<R:SelectOption>>"
        "value|value|?|BS<j>" ])
+    // Phase 2755 (the 0.111.0 tier): the knot list an Interpolate reads.
+    ("FormFieldKind",
+     "Curve",
+     [ "method|method|=CurveMethod.Linear|E:CurveMethod"
+       "onChange|onChange|?|C"
+       "value|value|?|BS<j>"
+       "x|x|!|R:RangePair"
+       "y|y|!|R:RangePair" ])
     ("Format", "Number", [ "decimals|decimals|?|i" ])
     ("Format", "Currency", [ "isoCode|isoCode|!|s"; "decimals|decimals|?|i" ])
     ("Format", "Percent", [ "decimals|decimals|?|i" ])
@@ -6819,6 +6829,7 @@ let private fsEnumTable: string list =
     "ChartLegendPosition|Top,Right,Bottom,None"
     "ChartXScale|Category,Temporal"
     "CompareOp|Eq=eq,Neq=neq,Lt=lt,Lte=lte,Gt=gt,Gte=gte"
+    "CurveMethod|Linear=linear,Step=step,MonotoneCubic=monotoneCubic"
     "DateStyle|Short,Medium,Long,Full"
     "DateTimeVariant|Date,Time,DateTime"
     "DeterminismSource|Deterministic,Clock,Random,Network"
@@ -6929,12 +6940,12 @@ let private fsUnions: Map<string, (string * string list) list> =
       Map.add u (existing @ [ c, args ]) m)
     Map.empty
 
-/// `<enum>` → its declared cases, each with the wire token it encodes as. Six of
-/// the model's enums do NOT encode as their bare case name — `LiveRegionKind`,
-/// `TextDirection`, `SortDirection`, `TextFormat`, `CompareOp` and
-/// `LinkProtection` all emit lower-case tokens — so the token is carried per
+/// `<enum>` → its declared cases, each with the wire token it encodes as. Seven
+/// of the model's enums do NOT encode as their bare case name — `LiveRegionKind`,
+/// `TextDirection`, `SortDirection`, `TextFormat`, `CompareOp`, `LinkProtection`
+/// and `CurveMethod` all emit lower-case tokens — so the token is carried per
 /// case rather than derived. Deriving it would have been silently wrong on
-/// exactly those six, and wrong in the direction that still compiles.
+/// exactly those seven, and wrong in the direction that still compiles.
 let private fsEnums: Map<string, (string * string) list> =
   fsEnumTable
   |> List.map (fun row ->

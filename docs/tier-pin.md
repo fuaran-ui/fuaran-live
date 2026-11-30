@@ -404,6 +404,28 @@ the contract compiled against did not move at the switch.
   the renderer emits moves (the release notes for Phase 2514 say so), and the
   0.110.0 nuspecs declare `Fuaran.Core.*` 0.46.0, `Fuaran.Program.Runtime` 0.17.0
   and `Fuaran.Compute.*` 0.47.0, the floors already pinned.
+- **v0.111.0** (2026-11-30, Phase 2761) — a minor step over v0.110.0, taken for
+  Phase 2755's `Curve` form field, whose knot list the drag-the-curve page feeds
+  to a pipeline as a named parameter. The release is in the breaking class
+  through Phase 2858 (slot arguments validated in one id space), Phase 2900
+  (`Render.gridCellCommit` takes the displayed rows with their source index) and
+  the new `FormFieldKind` case, but here it cost one call site: the undo-grid
+  probe passes its unsorted, unpaged rows as `List.indexed rows`. Nothing here
+  builds a slot argument, and no project matches `FormFieldKind` exhaustively.
+  The source projector's F# arm learned the `Curve` case, its `RangePair` scales
+  and the `CurveMethod` tokens, so the four Curve corpus fixtures round-trip
+  there; the TypeScript arm quarantines them until an `@fuaran-ui/ui` release
+  models the case, and the Python host's manifest already names it unmodelled.
+  The v0.111.0 prompt pack teaches a repair op (Phase 1886) whose target appears
+  only in the finding it repairs, so the closed-loop suite applies such an op
+  against the corpus node it targets. The 0.111.0 nuspecs declare `Fuaran.Core.*`
+  0.46.0 and `Fuaran.Program.Runtime` 0.17.0, the floors already pinned, and
+  `Fuaran.Compute.*` 0.50.1. The geometric algebra pin (`FuaranComputeVersion`)
+  moved with it from 0.47.0: the tier's DataFrame reaches the same Elementary
+  and Solvers chain, so at 0.47.0 the restore resolved that chain at 0.50.1 and
+  compiled the 0.47.0 algebra against it. Its sources and its law file are
+  byte-identical between the two releases, and the geometry suite is green on
+  the raise.
 
 ## The package pins — the same release, by package
 
@@ -546,6 +568,15 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   already pinned, and Program 0.17.0 and Compute 0.47.0 are unchanged, so only
   `FuaranUIVersion` moved (point 1). The `fable_modules` paths moved with the
   version (point 4), no declared tier lag closed (point 5), and the
+  registry-evidence block was re-checked against the flat-container index
+  (point 6).
+- **0.110.0 → 0.111.0** (Phase 2761) — the same release, by package, and no new
+  family member. Read from the 0.111.0 nuspecs on the registry, the Core floor
+  is the 0.46.0 already pinned and Program 0.17.0 is unchanged; the tier's
+  Compute dependency moved to 0.50.1, and `FuaranComputeVersion` moved with it
+  (the history entry above has why). So `FuaranUIVersion` and
+  `FuaranComputeVersion` moved (point 1). The `fable_modules` paths moved with
+  the version (point 4), no declared tier lag closed (point 5), and the
   registry-evidence block was re-checked against the flat-container index
   (point 6).
 - **The ceiling that twice held the family back is gone.** Before the loop's

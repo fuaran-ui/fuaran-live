@@ -97,6 +97,27 @@ let rule (knots: string) : string =
 let deskWire (token: string) : string =
   CJson.encodeNode (DC.desk (methodOf token))
 
+/// The pipeline panel's three step lists, in words: `table`, `total` and
+/// `chart`, each a line per step.
+let pipelineWords (token: string) : string =
+  let m = methodOf token
+
+  [ "table", DC.scoring m; "total", DC.totalSteps m; "chart", DC.chartSteps m ]
+  |> List.collect (fun (name, steps) -> steps |> List.map (fun s -> name + ": " + DC.stepWords s))
+  |> String.concat "\n"
+
+/// The table's pipeline as the panel shows it, in canonical bytes.
+let pipelineBytes (token: string) : string =
+  DC.pipelineBytes (DC.scoring (methodOf token))
+
+/// Whether the shown bytes decode back to exactly the steps the table runs.
+let pipelineRoundTrips (token: string) : bool =
+  let m = methodOf token
+
+  match Fuaran.Compute.DataFrameCodec.decodePipeline (DC.pipelineBytes (DC.scoring m)) with
+  | Ok steps -> steps = DC.scoring m
+  | Error _ -> false
+
 /// The parameter names the scoring pipeline reads.
 let scoringParams (token: string) : string array =
   Fuaran.Compute.Transform.paramsOf (DC.scoring (methodOf token)) |> Array.ofList

@@ -165,24 +165,27 @@ let table (m: CurveMethod) : Node<obj> =
                     fieldColumn "kg" "kg" CellKindErased.Numeric (number 2) ] } }
   | _ -> node
 
+/// The total's pipeline: the scoring steps, then every bed's kg summed.
+let totalSteps (m: CurveMethod) : Transform list =
+  scoring m
+  @ [ GroupBy(
+        [],
+        [ { Name = "kg"
+            Fn = AggFn.Sum
+            Of = "kg" } ]
+      ) ]
+
+/// The chart's pipeline: the curve read at every sampled hour.
+let chartSteps (m: CurveMethod) : Transform list =
+  [ Derive("kg_per_m2", response m "sun") ]
+
 /// The season's total, from the same scored rows.
 let total (m: CurveMethod) : Node<obj> =
   Fuaran.metric
     "curve-total"
     { Defaults.metric with
         Label = TextSource.Literal "The season's harvest"
-        Value =
-          Binding.Transform(
-            TransformSource.Data(DataSource.Embedded beds),
-            scoring m
-            @ [ GroupBy(
-                  [],
-                  [ { Name = "kg"
-                      Fn = AggFn.Sum
-                      Of = "kg" } ]
-                ) ],
-            Some parameters
-          )
+        Value = Binding.Transform(TransformSource.Data(DataSource.Embedded beds), totalSteps m, Some parameters)
         Format = CellFormat.Number(Some 1, None) }
 
 /// The curve as the PIPELINE computes it, sampled every half hour.
@@ -191,12 +194,7 @@ let chart (m: CurveMethod) : Node<obj> =
     "curve-chart"
     { Defaults.chart<obj> with
         Kind = ChartKind.Line
-        Source =
-          Binding.Transform(
-            TransformSource.Data(DataSource.Embedded samples),
-            [ Derive("kg_per_m2", response m "sun") ],
-            Some parameters
-          )
+        Source = Binding.Transform(TransformSource.Data(DataSource.Embedded samples), chartSteps m, Some parameters)
         XField = "sun"
         YFields = [ "kg_per_m2" ]
         Title = Some(TextSource.Literal "The curve, as the pipeline computes it")
@@ -209,6 +207,43 @@ let desk (m: CurveMethod) : Node<obj> =
     "drag-the-curve"
     { Defaults.stack with
         Children = [ control m; total m; chart m; table m ] }
+
+// ─── the pipeline, shown ─────────────────────────────────────────────────────
+
+/// A step list as the wire carries it: the pipeline's canonical bytes.
+let pipelineBytes (steps: Transform list) : string = DataFrameCodec.encodePipeline steps
+
+let private exprBytes (e: ColExpr) : string =
+  Canonical.write Rendering.CrossHost (DataFrameCodec.encodeExpr e)
+
+let private outsideWords (o: InterpOutside) : string =
+  match o with
+  | InterpOutside.Clamp -> "clamped to the end knots outside them"
+  | InterpOutside.Null -> "empty outside the knots"
+
+let private kindName (k: InterpKind) : string =
+  methods |> List.pick (fun (_, kk, n) -> if kk = k then Some n else None)
+
+/// The expressions this page's pipelines use, in words. Anything else is shown
+/// as its own wire bytes rather than paraphrased.
+let rec private exprWords (e: ColExpr) : string =
+  match e with
+  | Col c -> c
+  | Binary(Mul, a, b) -> exprWords a + " × " + exprWords b
+  | InterpolateParam(x, name, kind, outside) ->
+    sprintf "interpolate(%s) through the knots in $%s, %s, %s" (exprWords x) name (kindName kind) (outsideWords outside)
+  | other -> exprBytes other
+
+/// One step, in words, read off the step itself.
+let stepWords (step: Transform) : string =
+  match step with
+  | Derive(name, e) -> sprintf "derive %s = %s" name (exprWords e)
+  | GroupBy([], aggs) ->
+    "over every row, "
+    + (aggs
+       |> List.map (fun a -> sprintf "%s = %s(%s)" a.Name ((string a.Fn).ToLowerInvariant()) a.Of)
+       |> String.concat ", ")
+  | other -> Canonical.write Rendering.CrossHost (DataFrameCodec.encodeTransform other)
 
 // ─── the knots, read back ────────────────────────────────────────────────────
 
@@ -372,6 +407,39 @@ let private DragTheCurveView () : ReactElement =
                               setMethod m) ]
                       Html.text (" " + name) ] ] ] ]
 
+  let pipeline =
+    let stepList (steps: Transform list) =
+      Html.ol
+        [ prop.className "dc-steps"
+          prop.children [ for s in steps -> Html.li [ Html.code [ prop.text (stepWords s) ] ] ] ]
+
+    Exhibit.panel
+      "The pipeline"
+      "What the table, the total and the chart are computed by. No knot is written into it: the interpolation reads them from the parameter $response, and that parameter is the control's value."
+      [ Html.dl
+          [ prop.className "dc-pipeline"
+            prop.children
+              [ Html.dt [ prop.text "Reads" ]
+                Html.dd [ prop.text "the beds: 10 rows of bed, sun (hours a day) and area (m²), embedded in the page" ]
+                Html.dt [ prop.text "Parameter" ]
+                Html.dd
+                  [ Html.code [ prop.text ("$" + ResponseKey) ]
+                    Html.text " = the curve control's knot list" ]
+                Html.dt [ prop.text "The table" ]
+                Html.dd [ stepList (scoring method) ]
+                Html.dt [ prop.text "The total" ]
+                Html.dd [ stepList (totalSteps method) ]
+                Html.dt [ prop.text "The chart" ]
+                Html.dd
+                  [ Html.text "the hours 0 to 12, every half hour, then"
+                    stepList (chartSteps method) ] ] ]
+        Html.p
+          [ prop.className "dc-pipeline-bytes-label"
+            prop.text "The table's pipeline, as the wire carries it:" ]
+        Html.pre
+          [ prop.className "dc-bytes"
+            prop.children [ Html.code [ prop.text (pipelineBytes (scoring method)) ] ] ] ]
+
   let atKnots =
     Exhibit.panel
       "The value at each knot"
@@ -437,6 +505,7 @@ let private DragTheCurveView () : ReactElement =
     lede
     [ methodSwitch
       Html.div [ prop.className "dc-desk"; prop.children [ renderTree sources tree ] ]
+      pipeline
       Html.div [ prop.className "sd-split"; prop.children [ atKnots; bytes ] ]
       Html.div [ prop.className "sd-split"; prop.children [ keyboard; refusal ] ]
       Exhibit.wireDrawer "The tree, as canonical bytes" (CJson.encodeNode tree) ]

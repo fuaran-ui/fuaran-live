@@ -128,6 +128,37 @@ describe('Phase 2761 – the pipeline reads the knots by name', () => {
   });
 });
 
+describe('Phase 2761 – the pipeline panel shows the steps the page runs', () => {
+  it('words each step off the step itself, naming the parameter and no knot', () => {
+    for (const m of methods) {
+      const lines = (P.pipelineWords(m) as string).split('\n');
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^table: derive kg_per_m2 = interpolate\(sun\) through the knots in \$response, /,
+        ),
+        'table: derive kg = kg_per_m2 × area',
+        expect.stringMatching(/^total: derive kg_per_m2 = interpolate\(sun\)/),
+        'total: derive kg = kg_per_m2 × area',
+        'total: over every row, kg = sum(kg)',
+        expect.stringMatching(/^chart: derive kg_per_m2 = interpolate\(sun\)/),
+      ]);
+      // The method named is the one the page runs, and no knot figure appears.
+      const name = { linear: 'Linear', step: 'Step', monotoneCubic: 'Monotone cubic' }[m];
+      expect(lines[0]).toContain(`, ${name}, `);
+      expect(lines.join('\n')).not.toMatch(/\b(1\.2|3\.6|4\.8)\b/);
+    }
+  });
+
+  it('shows bytes that decode back to exactly the table’s pipeline', () => {
+    for (const m of methods) {
+      expect(P.pipelineRoundTrips(m)).toBe(true);
+      const bytes = P.pipelineBytes(m) as string;
+      expect(bytes).toContain('"param":"response"');
+      expect(bytes).not.toContain('"knots":');
+    }
+  });
+});
+
 describe('Phase 2761 – the value at each knot is exact', () => {
   for (const m of methods) {
     it(`equals each knot's own y under ${m}`, () => {

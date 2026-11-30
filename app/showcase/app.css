@@ -8379,6 +8379,68 @@ polygon.gi-dag-pending {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
+/* The results must stay in view while a knot moves. The chart is the pipeline's
+   own evaluation and is drawn at a 640x400 view box, so at full width it is
+   taller than the screen: cap it. On a wide screen the control holds the left
+   column (sticky, so it stays put while the page scrolls) and the total, the
+   chart and the beds sit beside it. */
+.px-drag-the-curve [data-fuaran-node-id='curve-chart'] svg.fuaran-drawing {
+  display: block;
+  width: 100%;
+  max-height: 15rem;
+}
+@media (min-width: 62rem) {
+  /* Nothing overflows at this width, and a scroll container would pin the
+     sticky control to the desk rather than to the page. */
+  .px-drag-the-curve .dc-desk {
+    overflow: visible;
+  }
+  .px-drag-the-curve .dc-desk .fuaran-layout-stack {
+    display: grid;
+    grid-template-columns: minmax(18rem, 30rem) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    gap: 1rem 1.5rem;
+    align-items: start;
+  }
+  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-control'] {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    position: sticky;
+    top: 1rem;
+  }
+  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-total'],
+  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-chart'],
+  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-beds'] {
+    grid-column: 2;
+    min-width: 0;
+  }
+}
+.dc-pipeline {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+.dc-pipeline dt {
+  font-weight: 600;
+}
+.dc-pipeline dd {
+  margin: 0;
+}
+.dc-steps {
+  margin: 0.2rem 0 0;
+  padding-left: 1.4rem;
+}
+.dc-steps code {
+  font-family: var(--ds-font-mono);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.dc-pipeline-bytes-label {
+  margin: 1rem 0 0.3rem;
+  font-size: 0.85rem;
+}
 .px-drag-the-curve .fuaran-curve {
   flex-wrap: wrap;
   gap: 1rem;

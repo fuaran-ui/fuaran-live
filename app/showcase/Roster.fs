@@ -7,10 +7,13 @@ module Fuaran.Showcase.Roster
 //  TWO KEYS, NOT ONE SYMMETRIC SLOT. A grid may RELEASE rows onto a named State
 //  key (`transferOutKey`) and a grid may ACCEPT rows arriving on one
 //  (`transferInKey`). They are separate declarations because they are separate
-//  permissions: a backlog that hands work out is not thereby a backlog that
-//  takes work back, and a single symmetric flag would make every participating
-//  grid a destination the moment it became a source. A grid declaring both does
-//  each.
+//  permissions: a list that hands work out is not thereby a list that takes
+//  work back, and a single symmetric flag would make every participating grid a
+//  destination the moment it became a source. A grid declaring both does each,
+//  and both lists on the board do: a card moved into the sprint can come back.
+//
+//  REORDER IS A THIRD DECLARATION (`reorderable`), and it is the list's own:
+//  both lists declare it, so a card can be put in order where it sits.
 //
 //  The key is what pairs them. Two grids naming the same key are two ends of one
 //  channel; two grids naming different keys cannot exchange a row however
@@ -74,9 +77,9 @@ let private columns: Column<obj> list =
     Column.text "Owner" (rowText "owner")
     Column.numeric "Points" (rowFloat "points") ]
 
-/// The source grid. It declares `transferOutKey` and nothing else: it may hand
-/// a row out, and it may not take one back. That asymmetry is the design, not
-/// an omission — see the module header.
+/// The backlog. It declares BOTH transfer keys on the board's channel, so it
+/// hands a row out and takes one back, and it is `reorderable`, so its rows can
+/// be put in order in place.
 let private backlog: Node<obj> =
   Fuaran.grid
     "rs-backlog"
@@ -84,12 +87,14 @@ let private backlog: Node<obj> =
     { Defaults.grid<Row, obj> with
         Source = Binding.State(kBacklog, Some(Seq.ofList backlogSeed))
         RowKey = rowText "id"
+        TransferInKey = Some kChannel
         TransferOutKey = Some kChannel
+        Reorderable = true
         Columns = columns }
 
-/// The destination grid. It declares BOTH — it accepts rows from the backlog,
-/// and it can hand one back. Two declarations, because they are two decisions.
-/// It is also `exportable`: what is in this sprint is the team's to take away.
+/// The sprint. The same three declarations as the backlog — it accepts rows,
+/// hands them back, and can be put in order — each a separate decision. It is
+/// also `exportable`: what is in this sprint is the team's to take away.
 let private sprint: Node<obj> =
   Fuaran.grid
     "rs-sprint"
@@ -99,6 +104,7 @@ let private sprint: Node<obj> =
         RowKey = rowText "id"
         TransferInKey = Some kChannel
         TransferOutKey = Some kChannel
+        Reorderable = true
         Exportable = true
         Columns = columns }
 
@@ -150,7 +156,7 @@ let private RosterView () : ReactElement =
   let boardPanel =
     Exhibit.panel
       "Move a row between the two grids"
-      "Take the move handle on a backlog row and drop it into the sprint, or back again. Nothing here is a drag-and-drop library: both grids declare the same channel key, and the renderer draws the affordance because the declaration is there."
+      "Drag a row by its handle into the other list, or back again, or up and down within its own list to put it in order. Nothing here is a drag-and-drop library: both lists declare the same channel key and that they can be reordered, and the renderer draws the handle because the declarations are there."
       [ Html.div
           [ prop.className "rs-counts"
             prop.children
@@ -163,13 +169,24 @@ let private RosterView () : ReactElement =
               [ Html.div
                   [ prop.className "rs-pane"
                     prop.children
-                      [ Html.h4 [ prop.text "Backlog — releases rows only" ]
+                      [ Html.h4 [ prop.text "Backlog — accepts, releases, and reorders" ]
                         Exhibit.renderLive backlog ] ]
                 Html.div
                   [ prop.className "rs-pane"
                     prop.children
-                      [ Html.h4 [ prop.text "Sprint — accepts, releases, and exports" ]
+                      [ Html.h4 [ prop.text "Sprint — accepts, releases, reorders, and exports" ]
                         Exhibit.renderLive sprint ] ] ] ]
+        Html.dl
+          [ prop.className "rs-how"
+            prop.children
+              [ Html.dt [ prop.text "With a mouse" ]
+                Html.dd
+                  [ prop.text
+                      "Drag a row's handle (⣿) onto a row in either list: it lands at that row's place. Drop it on “Place here” to put it at the end of that list, which is also how a row reaches a list that is empty." ]
+                Html.dt [ prop.text "With a keyboard" ]
+                Html.dd
+                  [ prop.text
+                      "Tab to a handle. The up and down arrow keys move the row within its list. To move it to the other list, press Ctrl+X on the handle to pick the row up, tab to the other list's “Place here” and press Enter, then use the arrow keys to position it." ] ] ]
         Html.p
           [ prop.className "rs-note"
             prop.text
@@ -198,8 +215,8 @@ let private RosterView () : ReactElement =
                   "What is exported is what the CLIENT holds. On a grid whose rows arrive a page at a time that is the page in hand, and the control says so rather than pretending to a completeness it cannot have."
                 point
                   "There is no download-button slot in the vocabulary. A document that could author the control without the behaviour would be authoring a lie, so the affordance is the renderer's and the declaration is the document's." ] ]
-        Exhibit.wireDrawer "The backlog's wire — one key, out only" wireBacklog
-        Exhibit.wireDrawer "The sprint's wire — both keys, and exportable" wireSprint ]
+        Exhibit.wireDrawer "The backlog's wire — both keys, and reorderable" wireBacklog
+        Exhibit.wireDrawer "The sprint's wire — both keys, reorderable and exportable" wireSprint ]
 
   Exhibit.shell
     "roster"
@@ -207,7 +224,7 @@ let private RosterView () : ReactElement =
     "Two grids that exchange rows because they name the same channel, one that cannot because it names another, and a table whose rows the reader is allowed to take away. Three declarations on the wire; no drag library and no download button anywhere."
     [ boardPanel; refusalPanel; exportPanel ]
     [ Exhibit.Claim.Verified
-        "Both grids are the shipped renderer's own DataGrid rendering. The move affordance appears because a transfer key is declared, and it would disappear if you removed the declaration."
+        "Both lists are the shipped renderer's own DataGrid rendering. The move handle appears because a transfer key or reorderable is declared, and it would disappear if you removed the declarations."
       Exhibit.Claim.Verified
         "The counts and the committed points are resolved from the two State keys the grids write. They are the same values the grids render from, not a copy this page maintains."
       Exhibit.Claim.Verified

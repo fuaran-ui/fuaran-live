@@ -7559,6 +7559,19 @@ polygon.gi-dag-pending {
   font-size: 0.86rem;
   color: var(--fuaran-color-text-muted, #55606b);
 }
+.rs-how {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 0.9rem;
+  margin: 0.9rem 0 0;
+  font-size: 0.85rem;
+}
+.rs-how dt {
+  font-weight: 600;
+}
+.rs-how dd {
+  margin: 0;
+}
 .rs-note {
   margin: 0.6rem 0 0;
   font-size: 0.8rem;

@@ -426,6 +426,16 @@ the contract compiled against did not move at the switch.
   compiled the 0.47.0 algebra against it. Its sources and its law file are
   byte-identical between the two releases, and the geometry suite is green on
   the raise.
+- **v0.112.0** (2026-12-01, Phase 2918) — a minor step over v0.111.0, taken for
+  the transfer landing control: it reads "Drop here to add to the end" and is
+  shown only while a row that list can take is being dragged or has been lifted
+  by keyboard (an empty list always shows it). The roster page's how-to note
+  names the new label and no longer explains what the control is for. The
+  release is in the breaking class through Phase 2916
+  (`RenderParity.customStrictRefusalText` gains a parameter), which no project
+  here calls. The 0.112.0 packages declare the same `Fuaran.Core.*` 0.46.0,
+  `Fuaran.Program.Runtime` 0.17.0 and `Fuaran.Compute.*` 0.50.1 as 0.111.0, so
+  no floor moved.
 
 ## The package pins — the same release, by package
 
@@ -579,6 +589,12 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   the version (point 4), no declared tier lag closed (point 5), and the
   registry-evidence block was re-checked against the flat-container index
   (point 6).
+- **0.111.0 → 0.112.0** (Phase 2918) — the same release, by package, and no new
+  family member. Only `FuaranUIVersion` moved (point 1): the Core floor, Program
+  0.17.0 and Compute 0.50.1 are what the 0.112.0 nuspecs declare. The
+  `fable_modules` paths moved with the version (point 4), no declared tier lag
+  closed (point 5), and the registry-evidence block was re-checked against the
+  flat-container index (point 6).
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

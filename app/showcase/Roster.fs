@@ -182,11 +182,11 @@ let private RosterView () : ReactElement =
               [ Html.dt [ prop.text "With a mouse" ]
                 Html.dd
                   [ prop.text
-                      "Drag a row's handle (⣿) onto a row in either list: it lands at that row's place. Drop it on “Place here” to put it at the end of that list, which is also how a row reaches a list that is empty." ]
+                      "Drag a row's handle (⣿) onto a row in either list: it lands at that row's place. While you drag, each list shows “Drop here to add to the end”; an empty list shows it all the time." ]
                 Html.dt [ prop.text "With a keyboard" ]
                 Html.dd
                   [ prop.text
-                      "Tab to a handle. The up and down arrow keys move the row within its list. To move it to the other list, press Ctrl+X on the handle to pick the row up, tab to the other list's “Place here” and press Enter, then use the arrow keys to position it." ] ] ]
+                      "Tab to a handle. The up and down arrow keys move the row within its list. To move it to the other list, press Ctrl+X on the handle to pick the row up, tab to the other list's “Drop here to add to the end” and press Enter, then use the arrow keys to position it." ] ] ]
         Html.p
           [ prop.className "rs-note"
             prop.text

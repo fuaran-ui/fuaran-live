@@ -341,6 +341,7 @@ type private Msg =
   | InvertLast
   | ToggleInversions
   | Reset
+  | Stream of StreamMsg
 
 [<ReactComponent>]
 let private MethodOfImagesView () : ReactElement =
@@ -368,6 +369,7 @@ let private MethodOfImagesView () : ReactElement =
     | Msg.InvertLast -> setSession (invertLastOp session)
     | Msg.ToggleInversions -> setShowInversions (not showInversions)
     | Msg.Reset -> setSession (initialSession ())
+    | Msg.Stream sm -> setSession (applyStreamMsg sm session)
 
   let sideHeading, sideTone =
     match info.Side with
@@ -385,68 +387,37 @@ let private MethodOfImagesView () : ReactElement =
   let controlsAndVerdictTree: Node<Msg> =
     uiStack
       "mi-controls-root"
-      10
-      [ uiRow
-          "mi-actions-row-1"
-          8
-          [ uiButton
-              "mi-closer"
-              "Move charge closer (−x Translate)"
-              ButtonVariant.Primary
-              false
-              (Msg.NudgeCharge(-0.35, 0.0, 0.0))
-            uiButton
-              "mi-farther"
-              "Move charge farther (+x Translate)"
-              ButtonVariant.Primary
-              false
-              (Msg.NudgeCharge(0.35, 0.0, 0.0))
-            uiButton "mi-shift" "Shift charge (+y,+z)" ButtonVariant.Secondary false (Msg.NudgeCharge(0.0, 0.35, 0.15))
-            uiButton
-              "mi-grow"
-              "Grow sphere ×1.15 (Dilator Scale)"
-              ButtonVariant.Secondary
-              false
-              (Msg.ScaleConductor 1.15)
-            uiButton
-              "mi-shrink"
-              "Shrink sphere ×0.87 (Dilator Scale)"
-              ButtonVariant.Secondary
-              false
-              (Msg.ScaleConductor 0.87) ]
-        uiRow
-          "mi-actions-row-2"
-          8
-          [ uiButton
-              "mi-reflect"
-              "Reflect charge across x = 0 (Reflect)"
-              ButtonVariant.Secondary
-              false
-              Msg.ReflectCharge
-            uiButton
-              "mi-sheet"
-              (if tipInfo.HasSheet then
-                 "Remove plane (non-invertible)"
-               else
-                 "Re-add plane (Add)")
-              (if tipInfo.HasSheet then
-                 ButtonVariant.Destructive
-               else
-                 ButtonVariant.Secondary)
-              false
-              Msg.ToggleSheet
-            uiButton "mi-invert" "Append algebraic inverse (invert)" ButtonVariant.Secondary false Msg.InvertLast
-            uiButton
-              "mi-toggle-inv"
-              (if showInversions then
-                 "Hide inverted Line/Plane"
-               else
-                 "Show inverted Line/Plane")
-              ButtonVariant.Tertiary
-              false
-              Msg.ToggleInversions
-            uiButton "mi-reset" "Reset" ButtonVariant.Tertiary false Msg.Reset ]
-        uiCallout "mi-verdict" sideTone (Some sideHeading) verdictBody ]
+      8
+      ([ uiTraverseRow "mi" session Msg.Stream Msg.InvertLast Msg.Reset
+         uiRow
+           "mi-actions-row"
+           6
+           [ uiButton "mi-closer" "Closer (−x)" ButtonVariant.Primary false (Msg.NudgeCharge(-0.35, 0.0, 0.0))
+             uiButton "mi-farther" "Farther (+x)" ButtonVariant.Primary false (Msg.NudgeCharge(0.35, 0.0, 0.0))
+             uiButton "mi-shift" "Shift (+y,+z)" ButtonVariant.Secondary false (Msg.NudgeCharge(0.0, 0.35, 0.15))
+             uiButton "mi-grow" "Grow sphere ×1.15" ButtonVariant.Secondary false (Msg.ScaleConductor 1.15)
+             uiButton "mi-shrink" "Shrink sphere ×0.87" ButtonVariant.Secondary false (Msg.ScaleConductor 0.87)
+             uiButton "mi-reflect" "Reflect across x=0" ButtonVariant.Secondary false Msg.ReflectCharge
+             uiButton
+               "mi-sheet"
+               (if tipInfo.HasSheet then "Remove plane" else "Re-add plane")
+               (if tipInfo.HasSheet then
+                  ButtonVariant.Destructive
+                else
+                  ButtonVariant.Secondary)
+               false
+               Msg.ToggleSheet
+             uiButton
+               "mi-toggle-inv"
+               (if showInversions then
+                  "Hide inversions"
+                else
+                  "Show inversions")
+               ButtonVariant.Tertiary
+               false
+               Msg.ToggleInversions ] ]
+       @ uiRefusalNodes "mi" session
+       @ [ uiCallout "mi-verdict" sideTone (Some sideHeading) verdictBody ])
 
   let stagePanel =
     Exhibit.panel
@@ -501,9 +472,8 @@ let private MethodOfImagesView () : ReactElement =
     streamPanel
       "mi"
       "Apparatus edits, compaction boundaries & non-invertible Remove"
-      "Walk forwards and backwards through the recorded SHA-256 OpStream to replay every move and dilation. Click 'Move charge closer' several times to see GeometricOps.compact merge consecutive Translates, or 'Remove plane' then 'Append algebraic inverse' to trigger NotInvertible(\"Remove\")."
+      "Use the traverse controls under the diagram to walk backwards and forwards through every move and dilation; inspect the recorded stream and GeometricOps.compact boundaries below."
       session
-      (fun sm -> setSession (applyStreamMsg sm session))
 
   Exhibit.shell
     "method-of-images"

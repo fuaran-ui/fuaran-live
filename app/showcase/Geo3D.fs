@@ -936,9 +936,50 @@ let encodeOpsJson (ops: GeometricOp<string> list) : string =
   let items = ops |> List.map (GeometricOps.encode stringNaming)
   "[\n  " + String.concat ",\n  " items + "\n]"
 
-/// Pure `Fuaran.UI` tree for the op-stream scrubber, chain verification, typed
-/// refusals, and recorded-vs-compacted op tables.
-let streamNode (prefix: string) (session: OpSession) : Node<StreamMsg> =
+/// Coherent op-stream traverse buttons (`|< Seed`, `< Back`, `Forward >`, `>| Tip`)
+/// plus `Invert op`, `Reset` and a live cursor/compaction badge — placed right
+/// beneath the 3D diagram so changes apply and dis-apply in full view.
+let uiTraverseRow
+  (prefix: string)
+  (session: OpSession)
+  (wrapStream: StreamMsg -> 'msg)
+  (invertMsg: 'msg)
+  (resetMsg: 'msg)
+  : Node<'msg> =
+  let _, compacted = compactedOps session
+  let totalCount = session.Records.Length
+  let atTip = session.Cursor >= totalCount
+  let atStart = session.Cursor <= 0
+  let atSeed = session.Cursor = session.SeedCount
+
+  let cursorLabel =
+    if atTip then
+      sprintf "Tip %d/%d · %d compacted" session.Cursor totalCount compacted.Length
+    else
+      sprintf "Step %d/%d · %d compacted" session.Cursor totalCount compacted.Length
+
+  uiRow
+    (prefix + "-traverse-row")
+    6
+    [ uiButton (prefix + "-jump-seed") "|< Seed" ButtonVariant.Secondary atSeed (wrapStream StreamMsg.JumpToSeed)
+      uiButton (prefix + "-step-back") "< Back" ButtonVariant.Primary atStart (wrapStream StreamMsg.StepBack)
+      uiButton (prefix + "-step-fwd") "Forward >" ButtonVariant.Primary atTip (wrapStream StreamMsg.StepForward)
+      uiButton (prefix + "-jump-tip") ">| Tip" ButtonVariant.Secondary atTip (wrapStream StreamMsg.JumpToTip)
+      uiButton (prefix + "-invert") "Invert op" ButtonVariant.Secondary (totalCount = 0) invertMsg
+      uiButton (prefix + "-reset") "Reset" ButtonVariant.Tertiary false resetMsg
+      uiBadge (prefix + "-cursor-inline") cursorLabel ]
+
+/// Optional typed refusal callout placed beside the controls when an op or
+/// inversion is refused (state and stream remain unchanged).
+let uiRefusalNodes (prefix: string) (session: OpSession) : Node<'msg> list =
+  match session.LastRefusal with
+  | Some msg ->
+    [ uiCallout (prefix + "-refusal-inline") ToneVariant.Critical (Some "Typed refusal (state unchanged)") msg ]
+  | None -> []
+
+/// Pure `Fuaran.UI` tree for the op-stream inspection panel: chain verification,
+/// cursor hash, and recorded-vs-compacted op tables.
+let streamNode (prefix: string) (session: OpSession) : Node<obj> =
   let rawViewed, compacted = compactedOps session
   let totalCount = session.Records.Length
   let chainOk, replayOk, headHash = verifySession session
@@ -951,17 +992,6 @@ let streamNode (prefix: string) (session: OpSession) : Node<StreamMsg> =
 
   let saved = rawViewed.Length - compacted.Length
   let atTip = session.Cursor >= totalCount
-  let atStart = session.Cursor <= 0
-  let atSeed = session.Cursor = session.SeedCount
-
-  let navRow =
-    uiRow
-      (prefix + "-nav")
-      8
-      [ uiButton (prefix + "-jump-seed") "|< Seed state" ButtonVariant.Secondary atSeed StreamMsg.JumpToSeed
-        uiButton (prefix + "-step-back") "< Step back" ButtonVariant.Primary atStart StreamMsg.StepBack
-        uiButton (prefix + "-step-fwd") "Step forward >" ButtonVariant.Primary atTip StreamMsg.StepForward
-        uiButton (prefix + "-jump-tip") ">| Latest tip" ButtonVariant.Secondary atTip StreamMsg.JumpToTip ]
 
   let statusRow =
     uiRow
@@ -1033,23 +1063,17 @@ let streamNode (prefix: string) (session: OpSession) : Node<StreamMsg> =
           (sprintf "GeometricOps.compact up to cursor (%d → %d)" rawViewed.Length compacted.Length)
           [ uiTable (prefix + "-compacted-tbl") [ "#"; "Compacted op" ] compactedRows ] ]
 
-  uiStack (prefix + "-stream-root") 12 ([ navRow; statusRow ] @ refusalNodes @ [ tablesRow ])
+  uiStack (prefix + "-stream-root") 12 ([ statusRow ] @ refusalNodes @ [ tablesRow ])
 
 /// Render the live `GeometricAlgebraOps` hash-chained op-stream and compaction
 /// inspector as a pure `Fuaran.UI` tree inside `Exhibit.panel`.
-let streamPanel
-  (prefix: string)
-  (title: string)
-  (note: string)
-  (session: OpSession)
-  (onStream: StreamMsg -> unit)
-  : ReactElement =
+let streamPanel (prefix: string) (title: string) (note: string) (session: OpSession) : ReactElement =
   let allOps = session.Records |> List.map (fun r -> r.Op)
 
   Exhibit.panel
     title
     note
-    [ renderTree onStream (streamNode prefix session)
+    [ renderTree ignore (streamNode prefix session)
       Exhibit.wireDrawer
         (sprintf "The op stream, bit-exact wire JSON (%d ops via GeometricOps.encode)" allOps.Length)
         (encodeOpsJson allOps) ]

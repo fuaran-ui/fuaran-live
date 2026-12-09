@@ -283,6 +283,7 @@ type private Msg =
   | TestInvalidScale
   | LoadPreset of float
   | ToggleHorizonRings
+  | Stream of StreamMsg
 
 [<ReactComponent>]
 let private WavefrontTrilaterationView () : ReactElement =
@@ -307,6 +308,7 @@ let private WavefrontTrilaterationView () : ReactElement =
     | Msg.TestInvalidScale -> setSession (appendOp (GeometricOp.Scale("e1", e1Centre, 0.0)) session)
     | Msg.LoadPreset radius -> setSession (initSession (seedOpsAt radius))
     | Msg.ToggleHorizonRings -> setShowHorizonRings (not showHorizonRings)
+    | Msg.Stream sm -> setSession (applyStreamMsg sm session)
 
   let verdictTone, headline, detail =
     match info.Fix with
@@ -332,58 +334,31 @@ let private WavefrontTrilaterationView () : ReactElement =
   let controlsAndVerdictTree: Node<Msg> =
     uiStack
       "wt-controls-root"
-      10
-      [ uiRow
-          "wt-actions-row-1"
-          8
-          [ uiButton
-              "wt-expand"
-              "Expand wavefronts ×1.10 (Dilator Scale)"
-              ButtonVariant.Primary
-              false
-              (Msg.ScaleAll 1.10)
-            uiButton
-              "wt-contract"
-              "Contract wavefronts ÷1.10 (Scale)"
-              ButtonVariant.Primary
-              false
-              (Msg.ScaleAll(1.0 / 1.10))
-            uiButton "wt-nudge-up" "Nudge E₃ +y (Translate)" ButtonVariant.Secondary false (Msg.NudgeE3 0.25)
-            uiButton "wt-nudge-dn" "Nudge E₃ −y (Translate)" ButtonVariant.Secondary false (Msg.NudgeE3 -0.25)
-            uiButton "wt-invert" "Append algebraic inverse (invert)" ButtonVariant.Secondary false Msg.InvertLast
-            uiButton "wt-bad-scale" "Test Scale ×0 (refusal)" ButtonVariant.Destructive false Msg.TestInvalidScale ]
-        uiRow
-          "wt-actions-row-2"
-          8
-          [ uiButton "wt-preset-real" "Preset: Real pair (R = 1.85)" ButtonVariant.Secondary false (Msg.LoadPreset 1.85)
-            uiButton
-              "wt-preset-tan"
-              "Preset: Tangent lock (R = 1.23)"
-              ButtonVariant.Secondary
-              false
-              (Msg.LoadPreset 1.23)
-            uiButton
-              "wt-preset-imag"
-              "Preset: Imaginary fix (R = 1.21)"
-              ButtonVariant.Secondary
-              false
-              (Msg.LoadPreset 1.21)
-            uiButton
-              "wt-preset-early"
-              "Preset: Too early (R = 0.95)"
-              ButtonVariant.Secondary
-              false
-              (Msg.LoadPreset 0.95)
-            uiButton
-              "wt-toggle-rings"
-              (if showHorizonRings then
-                 "Hide horizon meet rings"
-               else
-                 "Show horizon meet rings")
-              ButtonVariant.Tertiary
-              false
-              Msg.ToggleHorizonRings ]
-        uiCallout "wt-verdict" verdictTone (Some headline) detail ]
+      8
+      ([ uiTraverseRow "wt" session Msg.Stream Msg.InvertLast (Msg.LoadPreset initialRadius)
+         uiRow
+           "wt-actions-row"
+           6
+           [ uiButton "wt-expand" "Expand ×1.10" ButtonVariant.Primary false (Msg.ScaleAll 1.10)
+             uiButton "wt-contract" "Contract ÷1.10" ButtonVariant.Primary false (Msg.ScaleAll(1.0 / 1.10))
+             uiButton "wt-nudge-up" "Nudge E₃ +y" ButtonVariant.Secondary false (Msg.NudgeE3 0.25)
+             uiButton "wt-nudge-dn" "Nudge E₃ −y" ButtonVariant.Secondary false (Msg.NudgeE3 -0.25)
+             uiButton "wt-bad-scale" "Scale ×0 (refusal)" ButtonVariant.Destructive false Msg.TestInvalidScale
+             uiButton "wt-preset-real" "Real (1.85)" ButtonVariant.Secondary false (Msg.LoadPreset 1.85)
+             uiButton "wt-preset-tan" "Tangent (1.23)" ButtonVariant.Secondary false (Msg.LoadPreset 1.23)
+             uiButton "wt-preset-imag" "Imaginary (1.21)" ButtonVariant.Secondary false (Msg.LoadPreset 1.21)
+             uiButton "wt-preset-early" "Early (0.95)" ButtonVariant.Secondary false (Msg.LoadPreset 0.95)
+             uiButton
+               "wt-toggle-rings"
+               (if showHorizonRings then
+                  "Hide horizon rings"
+                else
+                  "Show horizon rings")
+               ButtonVariant.Tertiary
+               false
+               Msg.ToggleHorizonRings ] ]
+       @ uiRefusalNodes "wt" session
+       @ [ uiCallout "wt-verdict" verdictTone (Some headline) detail ])
 
   let stagePanel =
     Exhibit.panel
@@ -434,9 +409,8 @@ let private WavefrontTrilaterationView () : ReactElement =
     streamPanel
       "wt"
       "Wavefront history on the hash-chained op stream"
-      "Walk forwards and backwards through the recorded SHA-256 OpStream to scrub wavefront expansion and emitter moves. Click 'Nudge E₃ +y' several times to see GeometricOps.compact merge adjacent Translates, or 'Test Scale ×0' for a typed refusal."
+      "Use the traverse controls under the diagram to walk backwards and forwards across wavefront expansions and emitter moves; inspect the recorded stream and GeometricOps.compact below."
       session
-      (fun sm -> setSession (applyStreamMsg sm session))
 
   Exhibit.shell
     "wavefront-trilateration"

@@ -303,6 +303,7 @@ type private Msg =
   | SetMirror of MirrorKind
   | FlipCharge
   | ToggleReflection
+  | Stream of StreamMsg
 
 [<ReactComponent>]
 let private MagneticBivectorView () : ReactElement =
@@ -381,6 +382,7 @@ let private MagneticBivectorView () : ReactElement =
       setCfg
         { cfg with
             ShowReflection = not cfg.ShowReflection }
+    | Msg.Stream sm -> setSession (applyStreamMsg sm session)
 
   let node = figure cam cfg session
   let sameSign = vDot (bivectorNormal b) (bivectorNormal bRef) > 0.0
@@ -388,73 +390,64 @@ let private MagneticBivectorView () : ReactElement =
   let controlsAndVerdictTree: Node<Msg> =
     uiStack
       "mb-controls-root"
-      10
-      [ uiRow
-          "mb-actions-row"
-          8
-          [ uiButton "mb-step-1" "Step helix (+30° Screw)" ButtonVariant.Primary false (Msg.StepHelix 1)
-            uiButton "mb-step-12" "Run 12 helical steps (→ compact to 1)" ButtonVariant.Primary false (Msg.StepHelix 12)
-            uiButton "mb-reflect" "Reflect apparatus (Reflect)" ButtonVariant.Secondary false Msg.ReflectApparatus
-            uiButton "mb-tilt" "Tilt field +23° (Rotate)" ButtonVariant.Secondary false Msg.TiltApparatus
-            uiButton "mb-invert" "Append algebraic inverse (invert)" ButtonVariant.Secondary false Msg.InvertLast
-            uiButton "mb-reset" "Reset" ButtonVariant.Tertiary false Msg.Reset ]
-        uiRow
-          "mb-options-row"
-          8
-          [ uiButton
-              "mb-mirror-wall"
-              "Wall mirror (x = 0, flips B)"
-              (if cfg.Mirror = MirrorKind.WallYZ then
-                 ButtonVariant.Primary
+      8
+      ([ uiTraverseRow "mb" session Msg.Stream Msg.InvertLast Msg.Reset
+         uiRow
+           "mb-actions-row"
+           6
+           [ uiButton "mb-step-1" "Step helix (+30°)" ButtonVariant.Primary false (Msg.StepHelix 1)
+             uiButton "mb-step-12" "Run 12 steps (→ compact to 1)" ButtonVariant.Primary false (Msg.StepHelix 12)
+             uiButton "mb-reflect" "Reflect apparatus" ButtonVariant.Secondary false Msg.ReflectApparatus
+             uiButton "mb-tilt" "Tilt +23°" ButtonVariant.Secondary false Msg.TiltApparatus
+             uiButton
+               "mb-mirror-wall"
+               "Wall mirror (x=0)"
+               (if cfg.Mirror = MirrorKind.WallYZ then
+                  ButtonVariant.Primary
+                else
+                  ButtonVariant.Secondary)
+               false
+               (Msg.SetMirror MirrorKind.WallYZ)
+             uiButton
+               "mb-mirror-floor"
+               "Floor mirror (z=0)"
+               (if cfg.Mirror = MirrorKind.FloorXY then
+                  ButtonVariant.Primary
+                else
+                  ButtonVariant.Secondary)
+               false
+               (Msg.SetMirror MirrorKind.FloorXY)
+             uiButton
+               "mb-charge"
+               (if cfg.ChargeSign > 0.0 then "Charge: +q" else "Charge: −q")
+               ButtonVariant.Tertiary
+               false
+               Msg.FlipCharge
+             uiButton
+               "mb-toggle-ref"
+               (if cfg.ShowReflection then "Hide mirror" else "Show mirror")
+               ButtonVariant.Tertiary
+               false
+               Msg.ToggleReflection ] ]
+       @ uiRefusalNodes "mb" session
+       @ [ uiCallout
+             "mb-verdict"
+             (if sameSign then ToneVariant.Success else ToneVariant.Info)
+             (Some(
+               if sameSign then
+                 "Floor mirror (parallel to B): +n B n = +B"
                else
-                 ButtonVariant.Secondary)
-              false
-              (Msg.SetMirror MirrorKind.WallYZ)
-            uiButton
-              "mb-mirror-floor"
-              "Floor mirror (z = 0, keeps B)"
-              (if cfg.Mirror = MirrorKind.FloorXY then
-                 ButtonVariant.Primary
-               else
-                 ButtonVariant.Secondary)
-              false
-              (Msg.SetMirror MirrorKind.FloorXY)
-            uiButton
-              "mb-charge"
-              (if cfg.ChargeSign > 0.0 then
-                 "Charge: +q (flip to −q)"
-               else
-                 "Charge: −q (flip to +q)")
-              ButtonVariant.Secondary
-              false
-              Msg.FlipCharge
-            uiButton
-              "mb-toggle-ref"
-              (if cfg.ShowReflection then
-                 "Hide mirror image"
-               else
-                 "Show mirror image")
-              ButtonVariant.Tertiary
-              false
-              Msg.ToggleReflection ]
-        uiCallout
-          "mb-verdict"
-          (if sameSign then ToneVariant.Success else ToneVariant.Info)
-          (Some(
-            if sameSign then
-              "Floor mirror (parallel to B): +n B n = +B"
-            else
-              "Wall mirror (perpendicular to B): +n B n = −B"
-          ))
-          (sprintf
-            "%s Invariants: |v·F| = %.1e · |F∧B| = %.1e · |q(v′⌋B′) − F′| = %.1e."
-            (if sameSign then
-               "The bivector keeps its circulation where a naive arrow normal to the floor would flip."
-             else
-               "The bivector reverses its circulation where a naive arrow parallel to the wall would not.")
-            orthoErr
-            planarErr
-            parityErr) ]
+                 "Wall mirror (perpendicular to B): +n B n = −B"
+             ))
+             (sprintf
+               "%s Invariants: |v·F| = %.1e · |F∧B| = %.1e · |q(v′⌋B′) − F′| = %.1e."
+               (if sameSign then
+                  "The bivector keeps its circulation where a naive arrow normal to the floor would flip."
+                else
+                  "The bivector reverses its circulation where a naive arrow parallel to the wall would not.")
+               orthoErr
+               planarErr
+               parityErr) ])
 
   let stagePanel =
     Exhibit.panel
@@ -501,9 +494,8 @@ let private MagneticBivectorView () : ReactElement =
     streamPanel
       "mb"
       "Helical motion on the hash-chained op stream"
-      "Walk forwards and backwards through the recorded SHA-256 OpStream to replay any frame of the helix, or click 'Run 12 helical steps' and watch GeometricOps.compact collapse all twelve into one Screw."
+      "Use the traverse controls under the diagram to walk backwards and forwards through the SHA-256 OpStream; inspect the recorded ops and GeometricOps.compact collapse below."
       session
-      (fun sm -> setSession (applyStreamMsg sm session))
 
   Exhibit.shell
     "magnetic-bivector"

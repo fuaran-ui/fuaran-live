@@ -195,12 +195,27 @@ let private readLine (name: string) (st: GeometricState<string>) : Line option =
   | Some(GeometricObject.Line l) -> Some l
   | _ -> None
 
-/// Build the 3D `Drawing` node for the magnetic bivector scene.
+/// Recover the unit magnetic bivector `B = -a * I3` directly from the viewed
+/// guiding-axis direction `a`, so walking the op stream across `Rotate` ops
+/// updates `B`, `F` and `B′` in lockstep with `GeometricState`.
+let bivectorFromAxis (axisDir: V3) : Multivector =
+  let negI3 = Multivector.negate pseudoscalar3
+
+  Multivector.geometricProduct (vecMv (vUnit axisDir)) negI3
+  |> Multivector.grade 2
+
+/// Build the 3D `Drawing` node for the magnetic bivector scene at `session.Cursor`.
 let figure (cam: Camera) (cfg: SceneConfig) (session: OpSession) : Node<obj> =
   let r = cameraRotor cam
-  let b = fieldBivector cfg.TiltRad
-  let axisDir = bivectorNormal b |> vUnit
-  let pos = readPoint "particle" session.State (cyclotronRadius, 0.0, 0.0)
+  let st = viewedState session
+
+  let axisDir =
+    match readLine "axis" st with
+    | Some l -> Line.direction l |> vUnit
+    | None -> fieldBivector cfg.TiltRad |> bivectorNormal |> vUnit
+
+  let b = bivectorFromAxis axisDir
+  let pos = readPoint "particle" st (cyclotronRadius, 0.0, 0.0)
   let vel = particleVelocity pos axisDir cfg.ChargeSign cfg.Drift
   let vMv = vecMv vel
   let fMv = lorentzForce cfg.ChargeSign vMv b
@@ -223,42 +238,27 @@ let figure (cam: Camera) (cfg: SceneConfig) (session: OpSession) : Node<obj> =
       0.0, 0.0, 0.0
 
   let refBivCentre = reflectVector nMv (vecMv bivCentre) |> mvToVec
-
-  // Circulation sign of B and B' relative to their normal vectors.
-  let bDotRef = vDot (bivectorNormal b) (bivectorNormal bRef)
-
   let helixPts = helicalPreview pos axisDir cfg.ChargeSign cfg.Drift 1.0 42
   let originProj = project cam r (0.0, 0.0, 0.0)
 
   let shapes =
     [ yield! axesShapes cam r 2.6
-      // Mirror plane
       if cfg.ShowReflection then
         yield! planePatchShapes cam r (0.0, 0.0, 0.0) mNorm 2.7 "#7f8fa6" "#4a6583" 0.13 4
-      // Guiding-centre axis line (from GeometricState)
-      match readLine "axis" session.State with
+      match readLine "axis" st with
       | Some l -> yield! cgaLineShapes cam r l 2.8 "#3c6fb8" 0.35 0.55
       | None -> ()
-      // Cyclotron circle (from GeometricState)
-      match readCircle "orbit" session.State with
+      match readCircle "orbit" st with
       | Some c -> yield! cgaCircleShapes cam r c 40 "#2b5fa8" 0.48 0.85 0.3
       | None -> ()
-      // Helical trajectory from Motor.ofScrew + Motor.interpolate
       yield! curveShapes cam r helixPts "#2f9e5b" 0.52 0.88 0.35 originProj.Depth
-      // Primary magnetic bivector disk B (circulation arrows = sense of B)
       yield! bivectorDiskShapes cam r bivCentre axisDir 1.15 -1.0 "#3b82f6" "#1d4ed8"
-      // Reflected bivector disk B' = +n B n
       if cfg.ShowReflection then
         let refAxis = bivectorNormal bRef |> vUnit
-        let refSign = if bDotRef >= 0.0 then -1.0 else -1.0
-        // `bivectorDiskShapes` aligns +u×+v with `refAxis`, so passing `-1.0` around `refAxis`
-        // automatically matches `B'`'s exact reflected circulation sense!
-        yield! bivectorDiskShapes cam r refBivCentre refAxis 1.15 refSign "#a855f7" "#7e22ce"
-      // Particle position, velocity arrow v, and Lorentz force arrow F = q(v ⌋ B)
+        yield! bivectorDiskShapes cam r refBivCentre refAxis 1.15 -1.0 "#a855f7" "#7e22ce"
       yield! pointShapes cam r pos 1.45 "#e11d48" (Some "#f59e0b") (Some "q")
       yield! arrowShapes cam r pos (vScale 0.72 vel) "#0d9488" 0.65 0.95 (Some "v")
       yield! arrowShapes cam r pos (vScale 0.72 forceVec) "#dc2626" 0.75 0.98 (Some "F = q(v⌋B)")
-      // Reflected particle, velocity v' = -n v n, and force F' = q(v' ⌋ B')
       if cfg.ShowReflection then
         yield! pointShapes cam r refPos 1.15 "#9333ea" None (Some "q′")
         yield! arrowShapes cam r refPos (vScale 0.65 vRef) "#0f766e" 0.48 0.72 (Some "v′")
@@ -283,15 +283,26 @@ let figure (cam: Camera) (cfg: SceneConfig) (session: OpSession) : Node<obj> =
           Some(
             TextSource.Literal(
               sprintf
-                "Magnetic bivector B at tilt %.0f degrees, charge %+.0f, mirror %s, %d ops in stream."
-                (cfg.TiltRad * 180.0 / Math.PI)
+                "Magnetic bivector B, charge %+.0f, mirror %s, viewing step %d of %d."
                 cfg.ChargeSign
                 (mirrorLabel cfg.Mirror)
+                session.Cursor
                 session.Records.Length
             )
           ) }
 
-// ─── React page ──────────────────────────────────────────────────────────────
+// ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | StepHelix of int
+  | ReflectApparatus
+  | TiltApparatus
+  | InvertLast
+  | Reset
+  | SetMirror of MirrorKind
+  | FlipCharge
+  | ToggleReflection
 
 [<ReactComponent>]
 let private MagneticBivectorView () : ReactElement =
@@ -303,9 +314,20 @@ let private MagneticBivectorView () : ReactElement =
     setCfg nextCfg
     setSession (initSession (seedOps nextCfg.TiltRad nextCfg.Mirror))
 
-  let b = fieldBivector cfg.TiltRad
-  let axisDir = bivectorNormal b |> vUnit
-  let pos = readPoint "particle" session.State (cyclotronRadius, 0.0, 0.0)
+  let st = viewedState session
+
+  let axisDir =
+    match readLine "axis" st with
+    | Some l -> Line.direction l |> vUnit
+    | None -> fieldBivector cfg.TiltRad |> bivectorNormal |> vUnit
+
+  let tipAxisDir =
+    match readLine "axis" session.State with
+    | Some l -> Line.direction l |> vUnit
+    | None -> axisDir
+
+  let b = bivectorFromAxis axisDir
+  let pos = readPoint "particle" st (cyclotronRadius, 0.0, 0.0)
   let vel = particleVelocity pos axisDir cfg.ChargeSign cfg.Drift
   let vMv = vecMv vel
   let fMv = lorentzForce cfg.ChargeSign vMv b
@@ -318,136 +340,121 @@ let private MagneticBivectorView () : ReactElement =
   let stepAngle = -Math.PI / 6.0 * cfg.ChargeSign
   let stepPitch = cfg.Drift * 0.22
 
-  let stepHelix (count: int) =
-    let ops =
-      [ for _ in 1..count -> GeometricOp.Screw("particle", (0.0, 0.0, 0.0), axisDir, stepAngle, stepPitch) ]
+  let dispatch (msg: Msg) =
+    match msg with
+    | Msg.StepHelix count ->
+      let ops =
+        [ for _ in 1..count -> GeometricOp.Screw("particle", (0.0, 0.0, 0.0), tipAxisDir, stepAngle, stepPitch) ]
 
-    setSession (appendOps ops session)
+      setSession (appendOps ops session)
+    | Msg.ReflectApparatus ->
+      let mn = mirrorNormal cfg.Mirror
 
-  let reflectApparatus () =
-    let mn = mirrorNormal cfg.Mirror
+      setSession (
+        appendOps
+          [ GeometricOp.Reflect("particle", mn, 0.0)
+            GeometricOp.Reflect("orbit", mn, 0.0) ]
+          session
+      )
+    | Msg.TiltApparatus ->
+      let delta = 0.40
 
-    let ops =
-      [ GeometricOp.Reflect("particle", mn, 0.0)
-        GeometricOp.Reflect("orbit", mn, 0.0) ]
+      setCfg
+        { cfg with
+            TiltRad = cfg.TiltRad + delta }
 
-    setSession (appendOps ops session)
-
-  let tiltApparatus () =
-    let delta = 0.40
-
-    let nextCfg =
-      { cfg with
-          TiltRad = cfg.TiltRad + delta }
-
-    setCfg nextCfg
-
-    let ops =
-      [ GeometricOp.Rotate("particle", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
-        GeometricOp.Rotate("orbit", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
-        GeometricOp.Rotate("axis", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta) ]
-
-    setSession (appendOps ops session)
+      setSession (
+        appendOps
+          [ GeometricOp.Rotate("particle", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
+            GeometricOp.Rotate("orbit", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
+            GeometricOp.Rotate("axis", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta) ]
+          session
+      )
+    | Msg.InvertLast -> setSession (invertLastOp session)
+    | Msg.Reset -> rebuild initialConfig
+    | Msg.SetMirror m -> rebuild { cfg with Mirror = m }
+    | Msg.FlipCharge ->
+      setCfg
+        { cfg with
+            ChargeSign = -cfg.ChargeSign }
+    | Msg.ToggleReflection ->
+      setCfg
+        { cfg with
+            ShowReflection = not cfg.ShowReflection }
 
   let node = figure cam cfg session
+  let sameSign = vDot (bivectorNormal b) (bivectorNormal bRef) > 0.0
 
-  let controls =
-    Html.div
-      [ prop.className "geo3d-controls"
-        prop.children
-          [ Html.div
-              [ prop.className "geo3d-btn-row"
-                prop.children
-                  [ Html.button
-                      [ prop.className "geo3d-btn geo3d-btn-primary"
-                        prop.onClick (fun _ -> stepHelix 1)
-                        prop.text "Step helix (+30° Screw)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn geo3d-btn-primary"
-                        prop.onClick (fun _ -> stepHelix 12)
-                        prop.text "Run 12 helical steps (→ compact to 1)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> reflectApparatus ())
-                        prop.text "Reflect apparatus (Reflect)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> tiltApparatus ())
-                        prop.text "Tilt field +23° (Rotate)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> setSession (invertLastOp session))
-                        prop.text "Undo last op (invert)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> rebuild initialConfig)
-                        prop.text "Reset" ] ] ]
-            Html.div
-              [ prop.className "geo3d-btn-row"
-                prop.children
-                  [ Html.button
-                      [ prop.className (
-                          if cfg.Mirror = MirrorKind.WallYZ then
-                            "geo3d-btn geo3d-btn-active"
-                          else
-                            "geo3d-btn"
-                        )
-                        prop.onClick (fun _ -> rebuild { cfg with Mirror = MirrorKind.WallYZ })
-                        prop.text "Wall mirror (x = 0, flips B)" ]
-                    Html.button
-                      [ prop.className (
-                          if cfg.Mirror = MirrorKind.FloorXY then
-                            "geo3d-btn geo3d-btn-active"
-                          else
-                            "geo3d-btn"
-                        )
-                        prop.onClick (fun _ -> rebuild { cfg with Mirror = MirrorKind.FloorXY })
-                        prop.text "Floor mirror (z = 0, keeps B)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ ->
-                          setCfg
-                            { cfg with
-                                ChargeSign = -cfg.ChargeSign })
-                        prop.text (
-                          if cfg.ChargeSign > 0.0 then
-                            "Charge: +q (flip to −q)"
-                          else
-                            "Charge: −q (flip to +q)"
-                        ) ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ ->
-                          setCfg
-                            { cfg with
-                                ShowReflection = not cfg.ShowReflection })
-                        prop.text (
-                          if cfg.ShowReflection then
-                            "Hide mirror image"
-                          else
-                            "Show mirror image"
-                        ) ] ] ] ] ]
-
-  let paritySummary =
-    let sameSign = vDot (bivectorNormal b) (bivectorNormal bRef) > 0.0
-
-    Html.p
-      [ prop.className "geo-verdict"
-        prop.role "status"
-        prop.children
-          [ Html.span
-              [ prop.className "geo-dot"
-                prop.style [ style.backgroundColor (if sameSign then "#2f9e5b" else "#9333ea") ] ]
-            Html.strong
-              [ prop.text (
-                  if sameSign then
-                    "In the floor mirror (parallel to B), the bivector keeps its circulation (+n B n = +B) — where a naive arrow normal to the floor would flip."
-                  else
-                    "In the wall mirror (perpendicular to B), the bivector reverses its circulation (+n B n = −B) — where a naive arrow parallel to the wall would not."
-                ) ]
-            Html.span (
-              sprintf " Invariants: |v·F| = %.1e · |F∧B| = %.1e · |q(v′⌋B′) − F′| = %.1e." orthoErr planarErr parityErr
-            ) ] ]
+  let controlsAndVerdictTree: Node<Msg> =
+    uiStack
+      "mb-controls-root"
+      10
+      [ uiRow
+          "mb-actions-row"
+          8
+          [ uiButton "mb-step-1" "Step helix (+30° Screw)" ButtonVariant.Primary false (Msg.StepHelix 1)
+            uiButton "mb-step-12" "Run 12 helical steps (→ compact to 1)" ButtonVariant.Primary false (Msg.StepHelix 12)
+            uiButton "mb-reflect" "Reflect apparatus (Reflect)" ButtonVariant.Secondary false Msg.ReflectApparatus
+            uiButton "mb-tilt" "Tilt field +23° (Rotate)" ButtonVariant.Secondary false Msg.TiltApparatus
+            uiButton "mb-invert" "Append algebraic inverse (invert)" ButtonVariant.Secondary false Msg.InvertLast
+            uiButton "mb-reset" "Reset" ButtonVariant.Tertiary false Msg.Reset ]
+        uiRow
+          "mb-options-row"
+          8
+          [ uiButton
+              "mb-mirror-wall"
+              "Wall mirror (x = 0, flips B)"
+              (if cfg.Mirror = MirrorKind.WallYZ then
+                 ButtonVariant.Primary
+               else
+                 ButtonVariant.Secondary)
+              false
+              (Msg.SetMirror MirrorKind.WallYZ)
+            uiButton
+              "mb-mirror-floor"
+              "Floor mirror (z = 0, keeps B)"
+              (if cfg.Mirror = MirrorKind.FloorXY then
+                 ButtonVariant.Primary
+               else
+                 ButtonVariant.Secondary)
+              false
+              (Msg.SetMirror MirrorKind.FloorXY)
+            uiButton
+              "mb-charge"
+              (if cfg.ChargeSign > 0.0 then
+                 "Charge: +q (flip to −q)"
+               else
+                 "Charge: −q (flip to +q)")
+              ButtonVariant.Secondary
+              false
+              Msg.FlipCharge
+            uiButton
+              "mb-toggle-ref"
+              (if cfg.ShowReflection then
+                 "Hide mirror image"
+               else
+                 "Show mirror image")
+              ButtonVariant.Tertiary
+              false
+              Msg.ToggleReflection ]
+        uiCallout
+          "mb-verdict"
+          (if sameSign then ToneVariant.Success else ToneVariant.Info)
+          (Some(
+            if sameSign then
+              "Floor mirror (parallel to B): +n B n = +B"
+            else
+              "Wall mirror (perpendicular to B): +n B n = −B"
+          ))
+          (sprintf
+            "%s Invariants: |v·F| = %.1e · |F∧B| = %.1e · |q(v′⌋B′) − F′| = %.1e."
+            (if sameSign then
+               "The bivector keeps its circulation where a naive arrow normal to the floor would flip."
+             else
+               "The bivector reverses its circulation where a naive arrow parallel to the wall would not.")
+            orthoErr
+            planarErr
+            parityErr) ]
 
   let stagePanel =
     Exhibit.panel
@@ -459,57 +466,49 @@ let private MagneticBivectorView () : ReactElement =
           defaultCamera
           "3D magnetic bivector, Lorentz force, helical motor trajectory and mirror image. Drag or press arrow keys to orbit."
           node
-        controls
-        paritySummary ]
+        renderTree dispatch controlsAndVerdictTree ]
 
   let b12, b13, b23 = mvToBiv b
   let br12, br13, br23 = mvToBiv bRef
   let fx, fy, fz = mvToVec fMv
   let frx, fry, frz = mvToVec fRef
 
+  let bladeRows =
+    [ "B", "e₁∧e₂", b12
+      "B", "e₁∧e₃", b13
+      "B", "e₂∧e₃", b23
+      "B′ = nBn", "e₁∧e₂", br12
+      "B′ = nBn", "e₁∧e₃", br13
+      "B′ = nBn", "e₂∧e₃", br23
+      "F = q(v⌋B)", "e₁", fx
+      "F = q(v⌋B)", "e₂", fy
+      "F = q(v⌋B)", "e₃", fz
+      "F′ = q(v′⌋B′)", "e₁", frx
+      "F′ = q(v′⌋B′)", "e₂", fry
+      "F′ = q(v′⌋B′)", "e₃", frz ]
+    |> List.map (fun (qName, blade, v) -> [ qName; sprintf "`%s`" blade; v.ToString("G5"); sprintf "`%s`" (bitsOf v) ])
+
+  let bladeTableTree: Node<obj> =
+    uiTable "mb-blades-table" [ "Quantity"; "Blade"; "Value"; "IEEE 754 bits" ] bladeRows
+
   let bladeTable =
     Exhibit.panel
       "The multivector blades and their bits"
       "Every vector and bivector above lives in Cl(4,1) with pinned IEEE 754 arithmetic. Compare B against its mirror image B′ = +n B n and F against F′ = q(v′ ⌋ B′)."
-      [ Html.table
-          [ prop.className "geo-bits"
-            prop.children
-              [ Html.thead
-                  [ Html.tr
-                      [ Html.th "Quantity"
-                        Html.th "Blade"
-                        Html.th "Value"
-                        Html.th "IEEE 754 bits" ] ]
-                Html.tbody
-                  [ for (qName, blade, v) in
-                      [ "B", "e₁∧e₂", b12
-                        "B", "e₁∧e₃", b13
-                        "B", "e₂∧e₃", b23
-                        "B′ = nBn", "e₁∧e₂", br12
-                        "B′ = nBn", "e₁∧e₃", br13
-                        "B′ = nBn", "e₂∧e₃", br23
-                        "F = q(v⌋B)", "e₁", fx
-                        "F = q(v⌋B)", "e₂", fy
-                        "F = q(v⌋B)", "e₃", fz
-                        "F′ = q(v′⌋B′)", "e₁", frx
-                        "F′ = q(v′⌋B′)", "e₂", fry
-                        "F′ = q(v′⌋B′)", "e₃", frz ] ->
-                      Html.tr
-                        [ Html.td qName
-                          Html.td [ Html.code blade ]
-                          Html.td (v.ToString("G5"))
-                          Html.td [ Html.code (bitsOf v) ] ] ] ] ] ]
+      [ renderTree ignore bladeTableTree ]
 
   let opsPanel =
     streamPanel
+      "mb"
       "Helical motion on the hash-chained op stream"
-      "Click 'Run 12 helical steps' to append twelve consecutive same-axis GeometricOp.Screw operations onto the SHA-256 OpStream, then watch GeometricOps.compact collapse all twelve into one Screw — and stop cleanly if you Reflect or Tilt."
+      "Walk forwards and backwards through the recorded SHA-256 OpStream to replay any frame of the helix, or click 'Run 12 helical steps' and watch GeometricOps.compact collapse all twelve into one Screw."
       session
+      (fun sm -> setSession (applyStreamMsg sm session))
 
   Exhibit.shell
     "magnetic-bivector"
     "The Magnetic Bivector"
-    "In 3D geometric algebra, a magnetic field B is not an axial arrow with a right-hand-rule exception — it is a grade-2 bivector, an oriented plane of circulation. The Lorentz force is one left contraction (v ⌋ B), the particle's helical path is a conformal Motor, mirror parity needs no 'pseudovector' special case, and every motion rides a hash-chained GeometricAlgebraOps stream."
+    "In 3D geometric algebra, a magnetic field B is not an axial arrow with a right-hand-rule exception — it is a grade-2 bivector, an oriented plane of circulation. The Lorentz force is one left contraction (v ⌋ B), the particle's helical path is a conformal Motor, mirror parity needs no 'pseudovector' special case, and every motion rides a hash-chained GeometricAlgebraOps stream you can walk forwards and backwards."
     [ stagePanel
       bladeTable
       opsPanel
@@ -517,12 +516,12 @@ let private MagneticBivectorView () : ReactElement =
     [ Exhibit.Claim.Verified
         "The magnetic field B, velocity v, Lorentz force F = q(v ⌋ B), mirror reflections (-n v n and +n B n), helical Motor interpolation, and Rotor camera all run in your browser from Fuaran.Compute.GeometricAlgebra."
       Exhibit.Claim.Verified
-        "Every Screw, Rotate and Reflect action appends a parametric op to a SHA-256 OpStream via GeometricOps.streamWitness; Undo derives the exact inverse via GeometricOps.invert; Compact runs GeometricOps.compact live."
+        "Every control button, verdict callout, readout table, op-stream scrubber, and the 3D Drawing itself is rendered as a typed Fuaran.UI tree through Fuaran.UI.Renderer."
       Exhibit.Claim.Verified
-        "The figure is a typed Fuaran Drawing node rendered with no WebGL and no external 3D library; its canonical bytes are in the wire drawer."
+        "Every Screw, Rotate and Reflect action appends a parametric op to a SHA-256 OpStream via GeometricOps.streamWitness; stepping backwards/forwards replays any prefix via OpStream.replay, Invert calls GeometricOps.invert, and Compact runs GeometricOps.compact live."
       Exhibit.Claim.Limit
         "Perspective screen projection, depth sorting, and arrowhead placement are ordinary page arithmetic that place SVG pixels; no algebraic claim rests on them."
       Exhibit.Claim.Limit
-        "Uniform magnetic field and constant axial drift are shown analytically via Motor.ofScrew rather than by numerical ODE integration of spatially varying fields." ]
+        "Pointer-drag orbit is host-side event handling around the Drawing node because Fuaran.UI carries no drag gesture." ]
 
 let page: ReactElement = MagneticBivectorView()

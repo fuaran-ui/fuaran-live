@@ -44,7 +44,11 @@ describe('Wavefront Trilateration – GeometricAlgebraOps Scale, invert, compact
   });
 });
 
-describe('Wavefront Trilateration – canonical wire, zero egress, publication boundary', () => {
+describe('Wavefront Trilateration – pure Fuaran-UI, canonical wire, zero egress, publication boundary', () => {
+  it('renders controls, verdicts and tables as Fuaran.UI nodes with zero raw Html elements', () => {
+    const pageSrc = readFileSync(join(repoRoot, 'app/showcase/WavefrontTrilateration.fs'), 'utf8');
+    expect(pageSrc).not.toMatch(/\bHtml\.(button|table|ul|ol|p|span|div)\b/);
+  });
   it('encodes the 3D scene as a canonical Drawing node', () => {
     const wire = P.wtFigureWire() as string;
     const parsed = JSON.parse(wire);

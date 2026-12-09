@@ -18,6 +18,8 @@ open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.Renderer
+open Fuaran.UI.Renderer.Feliz
 open Fuaran.Compute.GeometricAlgebra
 open Fuaran.Compute.GeometricAlgebraOps
 
@@ -654,9 +656,100 @@ let OrbitStage
         | _ -> ())
       prop.children
         [ Exhibit.renderStatic drawingNode
-          Html.div
-            [ prop.className "geo3d-hint"
-              prop.text "Drag or use arrow keys to orbit (CGA Rotor) · R to reset view" ] ] ]
+          Render.renderWithSources
+            BindingResolver.empty
+            ignore
+            (Fuaran.text "geo3d-orbit-hint" "Drag or use arrow keys to orbit (CGA Rotor) · R to reset view")
+          |> Rendered.toReact ] ]
+
+// ─── pure Fuaran.UI composition helpers ──────────────────────────────────────
+
+/// Render any typed `Fuaran.UI` tree with a live message dispatcher.
+let renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
+  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
+
+/// A Fuaran `Button` node dispatching `msg`, optionally disabled.
+let uiButton (id: string) (label: string) (variant: ButtonVariant) (disabled: bool) (msg: 'msg) : Node<'msg> =
+  Fuaran.button
+    id
+    { Defaults.button<'msg> with
+        Label = TextSource.Literal label
+        Variant = variant
+        Disabled = if disabled then Some(Binding.Static(Some true)) else None
+        OnClick = Action.dispatch msg }
+
+/// A horizontal wrapping flex row of Fuaran nodes.
+let uiRow (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
+      Role = BoxRole.Group
+      KeepTogether = false
+      BreakBefore = false
+      Heading = None
+      Children = children }
+
+/// A vertical flex stack of Fuaran nodes.
+let uiStack (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
+      Role = BoxRole.Group
+      KeepTogether = false
+      BreakBefore = false
+      Heading = None
+      Children = children }
+
+/// A titled Fuaran `Card` box.
+let uiCard (id: string) (heading: string) (children: Node<'msg> list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+      Role = BoxRole.Card
+      KeepTogether = false
+      BreakBefore = false
+      Heading = Some(TextSource.Literal heading)
+      Children = children }
+
+/// A Fuaran `Callout` node for live physics verdicts and typed refusals.
+let uiCallout (id: string) (tone: ToneVariant) (heading: string option) (body: string) : Node<'msg> =
+  Fuaran.callout
+    id
+    { Defaults.callout with
+        Tone = tone
+        Heading = heading |> Option.map TextSource.Literal
+        Body = TextSource.Literal body }
+
+/// A Fuaran `Badge` node.
+let uiBadge (id: string) (label: string) : Node<'msg> =
+  Fuaran.badge
+    id
+    { Label = TextSource.Literal label
+      Variant = BadgeVariant.Info }
+
+/// A Fuaran `Fact` key-value readout node.
+let uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<'msg> =
+  Fuaran.factSpec
+    id
+    { Defaults.fact with
+        Label = TextSource.Literal label
+        Value = TextSource.Literal value
+        Emphasis = emphasis }
+
+/// A Fuaran `Markdown` GFM table (escaped cleanly, rendered by `Fuaran.UI.Renderer`).
+let uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
+  let esc (s: string) = s.Replace("|", "\\|")
+  let hdrLine = "| " + String.concat " | " (headers |> List.map esc) + " |"
+
+  let sepLine =
+    "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
+
+  let bodyLines =
+    rows
+    |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
+  let md = String.concat "\n" (hdrLine :: sepLine :: bodyLines)
+  Fuaran.markdown id md
 
 // ─── GeometricAlgebraOps + OpStream session engine ───────────────────────────
 
@@ -677,12 +770,23 @@ let emptyGeoState: GeometricState<string> = GeometricState.empty stringNaming
 
 let visitorActor: Actor = Actor.Human "visitor"
 
-/// A live hash-chained `GeometricAlgebraOps` session.
+/// A live hash-chained `GeometricAlgebraOps` session with a bi-directional
+/// replay cursor (`0 <= Cursor <= Records.Length`) for walking backwards and
+/// forwards along the immutable stream.
 type OpSession =
   { BaseState: GeometricState<string>
     State: GeometricState<string>
     Records: OpRecord<GeometricOp<string>> list
+    SeedCount: int
+    Cursor: int
     LastRefusal: string option }
+
+[<RequireQualifiedAccess>]
+type StreamMsg =
+  | JumpToSeed
+  | StepBack
+  | StepForward
+  | JumpToTip
 
 let formatRefusal (r: GeometricOpRefusal<string>) : string =
   match r with
@@ -712,42 +816,81 @@ let formatOp (op: GeometricOp<string>) : string =
 let initSession (seedOps: GeometricOp<string> list) : OpSession =
   match OpStream.appendMany geoStream visitorActor seedOps emptyGeoState OpStream.empty with
   | Ok(st, recs) ->
+    let n = recs.Length
+
     { BaseState = emptyGeoState
       State = st
       Records = recs
+      SeedCount = n
+      Cursor = n
       LastRefusal = None }
   | Error(idx, ref) ->
     { BaseState = emptyGeoState
       State = emptyGeoState
       Records = OpStream.empty
+      SeedCount = 0
+      Cursor = 0
       LastRefusal = Some(sprintf "seed[%d]: %s" idx (formatRefusal ref)) }
 
-/// Append one op onto the hash-chained stream. Refusals leave the state untouched.
+/// The prefix of records up to the current replay cursor.
+let viewedRecords (s: OpSession) : OpRecord<GeometricOp<string>> list = s.Records |> List.truncate s.Cursor
+
+/// The `GeometricState` at the current replay cursor, computed by `OpStream.replay`.
+let viewedState (s: OpSession) : GeometricState<string> =
+  if s.Cursor >= s.Records.Length then
+    s.State
+  else
+    match OpStream.replay geoWitness s.BaseState (viewedRecords s) with
+    | Ok st -> st
+    | Error _ -> s.BaseState
+
+/// Move the replay cursor to `pos` (clamped to `0 .. Records.Length`).
+let seekCursor (pos: int) (s: OpSession) : OpSession =
+  let clamped = Math.Max(0, Math.Min(s.Records.Length, pos))
+  { s with Cursor = clamped }
+
+let stepBack (s: OpSession) : OpSession = seekCursor (s.Cursor - 1) s
+let stepForward (s: OpSession) : OpSession = seekCursor (s.Cursor + 1) s
+let jumpToSeed (s: OpSession) : OpSession = seekCursor s.SeedCount s
+let jumpToTip (s: OpSession) : OpSession = seekCursor s.Records.Length s
+
+let applyStreamMsg (msg: StreamMsg) (s: OpSession) : OpSession =
+  match msg with
+  | StreamMsg.JumpToSeed -> jumpToSeed s
+  | StreamMsg.StepBack -> stepBack s
+  | StreamMsg.StepForward -> stepForward s
+  | StreamMsg.JumpToTip -> jumpToTip s
+
+/// Append one op onto the tip of the hash-chained stream and advance the cursor
+/// to the new tip. Refusals leave the state and stream untouched.
 let appendOp (op: GeometricOp<string>) (s: OpSession) : OpSession =
   match OpStream.append geoStream visitorActor op s.State s.Records with
   | Ok(st', recs') ->
     { s with
         State = st'
         Records = recs'
+        Cursor = recs'.Length
         LastRefusal = None }
   | Error ref ->
     { s with
         LastRefusal = Some(formatRefusal ref) }
 
-/// Append several ops in order onto the hash-chained stream.
+/// Append several ops in order onto the tip of the hash-chained stream.
 let appendOps (ops: GeometricOp<string> list) (s: OpSession) : OpSession =
   match OpStream.appendMany geoStream visitorActor ops s.State s.Records with
   | Ok(st', recs') ->
     { s with
         State = st'
         Records = recs'
+        Cursor = recs'.Length
         LastRefusal = None }
   | Error(idx, ref) ->
     { s with
         LastRefusal = Some(sprintf "step[%d]: %s" idx (formatRefusal ref)) }
 
-/// Invert the last op using `GeometricOps.invert` against the pre-op state, and
-/// append its exact inverse onto the hash-chained stream (never mutating history).
+/// Invert the last op at the tip using `GeometricOps.invert` against the pre-op
+/// state, and append its exact inverse onto the hash-chained stream (never
+/// mutating history).
 let invertLastOp (s: OpSession) : OpSession =
   match List.rev s.Records with
   | [] ->
@@ -767,9 +910,9 @@ let invertLastOp (s: OpSession) : OpSession =
             LastRefusal = Some(formatRefusal ref) }
       | Ok invOp -> appendOp invOp s
 
-/// Extract the raw ops list and its compacted form via `GeometricOps.compact`.
+/// Extract the viewed ops list (up to `Cursor`) and its compacted form via `GeometricOps.compact`.
 let compactedOps (s: OpSession) : GeometricOp<string> list * GeometricOp<string> list =
-  let raw = s.Records |> List.map (fun r -> r.Op)
+  let raw = viewedRecords s |> List.map (fun r -> r.Op)
   raw, GeometricOps.compact raw s.BaseState
 
 /// Check chain integrity via `OpStream.verifyChain` and replay parity via `OpStream.replay`.
@@ -782,7 +925,7 @@ let verifySession (s: OpSession) : bool * bool * string =
     | Error _ -> false
 
   let headHash =
-    match List.tryLast s.Records with
+    match viewedRecords s |> List.tryLast with
     | Some r -> r.Hash
     | None -> StreamConfig.canonical.Genesis
 
@@ -793,9 +936,11 @@ let encodeOpsJson (ops: GeometricOp<string> list) : string =
   let items = ops |> List.map (GeometricOps.encode stringNaming)
   "[\n  " + String.concat ",\n  " items + "\n]"
 
-/// Render the live `GeometricAlgebraOps` hash-chained op-stream and compaction inspector.
-let streamPanel (title: string) (note: string) (session: OpSession) : ReactElement =
-  let raw, compacted = compactedOps session
+/// Pure `Fuaran.UI` tree for the op-stream scrubber, chain verification, typed
+/// refusals, and recorded-vs-compacted op tables.
+let streamNode (prefix: string) (session: OpSession) : Node<StreamMsg> =
+  let rawViewed, compacted = compactedOps session
+  let totalCount = session.Records.Length
   let chainOk, replayOk, headHash = verifySession session
 
   let shortHash =
@@ -804,69 +949,107 @@ let streamPanel (title: string) (note: string) (session: OpSession) : ReactEleme
     else
       headHash
 
-  let saved = raw.Length - compacted.Length
+  let saved = rawViewed.Length - compacted.Length
+  let atTip = session.Cursor >= totalCount
+  let atStart = session.Cursor <= 0
+  let atSeed = session.Cursor = session.SeedCount
 
-  let recent = session.Records |> List.rev |> List.truncate 10 |> List.rev
+  let navRow =
+    uiRow
+      (prefix + "-nav")
+      8
+      [ uiButton (prefix + "-jump-seed") "|< Seed state" ButtonVariant.Secondary atSeed StreamMsg.JumpToSeed
+        uiButton (prefix + "-step-back") "< Step back" ButtonVariant.Primary atStart StreamMsg.StepBack
+        uiButton (prefix + "-step-fwd") "Step forward >" ButtonVariant.Primary atTip StreamMsg.StepForward
+        uiButton (prefix + "-jump-tip") ">| Latest tip" ButtonVariant.Secondary atTip StreamMsg.JumpToTip ]
+
+  let statusRow =
+    uiRow
+      (prefix + "-status")
+      12
+      [ uiBadge
+          (prefix + "-chain-badge")
+          (if chainOk && replayOk then
+             "SHA-256 chain verified"
+           else
+             "Chain fault")
+        uiBadge
+          (prefix + "-cursor-badge")
+          (if atTip then
+             sprintf "Live tip · %d / %d ops" session.Cursor totalCount
+           else
+             sprintf "Time-travel · viewing %d / %d ops" session.Cursor totalCount)
+        uiFact (prefix + "-head") "Cursor hash" shortHash false
+        uiFact
+          (prefix + "-compact-stat")
+          "Compaction"
+          (sprintf "%d → %d ops (%d merged)" rawViewed.Length compacted.Length saved)
+          true ]
+
+  let refusalNodes =
+    match session.LastRefusal with
+    | Some msg -> [ uiCallout (prefix + "-refusal") ToneVariant.Critical (Some "Typed refusal (state unchanged)") msg ]
+    | None -> []
+
+  // Show a window of up to 12 records centred around the cursor so stepping is always visible.
+  let windowSize = 12
+
+  let startIdx =
+    Math.Max(0, Math.Min(Math.Max(0, totalCount - windowSize), session.Cursor - windowSize / 2))
+
+  let windowRecords =
+    session.Records |> List.skip startIdx |> List.truncate windowSize
+
+  let recordedRows =
+    windowRecords
+    |> List.map (fun r ->
+      let idx1 = r.Seq + 1
+
+      let marker =
+        if idx1 = session.Cursor then "▶ now"
+        elif idx1 < session.Cursor then "applied"
+        else "future"
+
+      [ sprintf "`#%d`" r.Seq; marker; sprintf "`%s`" (formatOp r.Op) ])
 
   let compactedPreview = compacted |> List.rev |> List.truncate 10 |> List.rev
+
+  let compactedRows =
+    compactedPreview
+    |> List.mapi (fun i op ->
+      [ sprintf "`%d`" (compacted.Length - compactedPreview.Length + i + 1)
+        sprintf "`%s`" (formatOp op) ])
+
+  let tablesRow =
+    uiRow
+      (prefix + "-tables")
+      14
+      [ uiCard
+          (prefix + "-recorded-card")
+          (sprintf "Recorded stream (%d total · cursor at %d)" totalCount session.Cursor)
+          [ uiTable (prefix + "-recorded-tbl") [ "Seq"; "Cursor"; "Parametric op" ] recordedRows ]
+        uiCard
+          (prefix + "-compacted-card")
+          (sprintf "GeometricOps.compact up to cursor (%d → %d)" rawViewed.Length compacted.Length)
+          [ uiTable (prefix + "-compacted-tbl") [ "#"; "Compacted op" ] compactedRows ] ]
+
+  uiStack (prefix + "-stream-root") 12 ([ navRow; statusRow ] @ refusalNodes @ [ tablesRow ])
+
+/// Render the live `GeometricAlgebraOps` hash-chained op-stream and compaction
+/// inspector as a pure `Fuaran.UI` tree inside `Exhibit.panel`.
+let streamPanel
+  (prefix: string)
+  (title: string)
+  (note: string)
+  (session: OpSession)
+  (onStream: StreamMsg -> unit)
+  : ReactElement =
+  let allOps = session.Records |> List.map (fun r -> r.Op)
 
   Exhibit.panel
     title
     note
-    [ Html.div
-        [ prop.className "geo3d-chain-bar"
-          prop.children
-            [ Html.span
-                [ prop.className (
-                    if chainOk && replayOk then
-                      "geo3d-badge geo3d-badge-ok"
-                    else
-                      "geo3d-badge geo3d-badge-err"
-                  )
-                  prop.text (
-                    if chainOk && replayOk then
-                      "SHA-256 chain verified"
-                    else
-                      "chain fault"
-                  ) ]
-              Html.span [ prop.className "geo3d-meta"; prop.text (sprintf "head: %s" shortHash) ]
-              Html.span
-                [ prop.className "geo3d-meta"
-                  prop.text (
-                    sprintf
-                      "%d recorded ops → %d after GeometricOps.compact (%d merged)"
-                      raw.Length
-                      compacted.Length
-                      saved
-                  ) ] ] ]
-      (match session.LastRefusal with
-       | Some msg ->
-         Html.p
-           [ prop.className "geo3d-refusal"
-             prop.role "alert"
-             prop.text ("Typed refusal (state unchanged): " + msg) ]
-       | None -> Html.none)
-      Html.div
-        [ prop.className "geo3d-stream-cols"
-          prop.children
-            [ Html.div
-                [ prop.className "geo3d-stream-col"
-                  prop.children
-                    [ Html.h4 (sprintf "Recorded stream (%d, showing last %d)" raw.Length recent.Length)
-                      Html.ol
-                        [ prop.className "geo3d-op-list"
-                          prop.children
-                            [ for r in recent ->
-                                Html.li [ Html.code (sprintf "#%d" r.Seq); Html.span (" " + formatOp r.Op) ] ] ] ] ]
-              Html.div
-                [ prop.className "geo3d-stream-col"
-                  prop.children
-                    [ Html.h4 (
-                        sprintf "Compacted stream (%d, showing last %d)" compacted.Length compactedPreview.Length
-                      )
-                      Html.ol
-                        [ prop.className "geo3d-op-list"
-                          prop.children [ for op in compactedPreview -> Html.li [ Html.span (formatOp op) ] ] ] ] ] ] ]
+    [ renderTree onStream (streamNode prefix session)
       Exhibit.wireDrawer
-        (sprintf "The op stream, bit-exact wire JSON (%d ops via GeometricOps.encode)" raw.Length)
-        (encodeOpsJson raw) ]
+        (sprintf "The op stream, bit-exact wire JSON (%d ops via GeometricOps.encode)" allOps.Length)
+        (encodeOpsJson allOps) ]

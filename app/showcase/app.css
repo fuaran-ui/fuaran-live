@@ -8521,6 +8521,7 @@ polygon.gi-dag-pending {
 .geo3d-stage {
   position: relative;
   max-width: 48rem;
+  margin-bottom: 0.9rem;
   border: var(--ds-border);
   border-radius: 6px;
   background: var(--fuaran-color-elevated, #fff);
@@ -8539,104 +8540,4 @@ polygon.gi-dag-pending {
   display: block;
   width: 100%;
   height: auto;
-}
-.geo3d-hint {
-  padding: 0.35rem 0.7rem;
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  border-top: var(--ds-border);
-  background: var(--fuaran-color-surface, transparent);
-}
-.geo3d-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 0.8rem;
-}
-.geo3d-btn-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-}
-.geo3d-btn {
-  min-height: 2.1rem;
-  padding: 0.25rem 0.75rem;
-  border: var(--ds-border);
-  border-radius: 0.45rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.82rem;
-  cursor: pointer;
-}
-.geo3d-btn:hover {
-  border-color: var(--ds-accent);
-}
-.geo3d-btn-primary {
-  border-color: var(--ds-accent);
-  font-weight: 600;
-}
-.geo3d-btn-active {
-  background: var(--ds-accent);
-  color: #ffffff;
-  border-color: var(--ds-accent);
-}
-.geo3d-chain-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.65rem;
-  margin-bottom: 0.75rem;
-  font-size: 0.82rem;
-}
-.geo3d-badge {
-  display: inline-block;
-  padding: 0.15rem 0.55rem;
-  border-radius: 999px;
-  font-weight: 600;
-  font-size: 0.76rem;
-}
-.geo3d-badge-ok {
-  background: rgba(47, 158, 91, 0.15);
-  color: #207442;
-}
-.geo3d-badge-err {
-  background: rgba(208, 69, 58, 0.15);
-  color: #b42318;
-}
-.geo3d-meta {
-  font-family: var(--ds-font-mono);
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.geo3d-refusal {
-  margin: 0.4rem 0 0.75rem;
-  padding: 0.45rem 0.7rem;
-  border-radius: 0.45rem;
-  background: rgba(208, 69, 58, 0.1);
-  color: var(--fuaran-color-critical, #b42318);
-  font-family: var(--ds-font-mono);
-  font-size: 0.8rem;
-}
-.geo3d-stream-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-  gap: 0.9rem;
-  margin-bottom: 0.75rem;
-}
-.geo3d-stream-col h4 {
-  margin: 0 0 0.35rem;
-  font-size: 0.84rem;
-}
-.geo3d-op-list {
-  margin: 0;
-  padding-left: 1.25rem;
-  font-family: var(--ds-font-mono);
-  font-size: 0.76rem;
-  line-height: 1.45;
-  max-height: 14rem;
-  overflow-y: auto;
-}
-.geo3d-op-list code {
-  font-weight: 600;
-  color: var(--ds-accent);
 }

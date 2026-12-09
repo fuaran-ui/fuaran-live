@@ -243,7 +243,7 @@ let analyze (q: float) (st: GeometricState<string>) : ImageReadout =
 
 let figure (cam: Camera) (q: float) (showInversions: bool) (session: OpSession) : Node<obj> =
   let r = cameraRotor cam
-  let st = session.State
+  let st = viewedState session
   let sphere = findSphere "conductor" st
   let charge = findPoint "charge" st
   let ray = findLine "ray" st
@@ -330,7 +330,17 @@ let figure (cam: Camera) (q: float) (showInversions: bool) (session: OpSession) 
             )
           ) }
 
-// ─── React page ──────────────────────────────────────────────────────────────
+// ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | NudgeCharge of float * float * float
+  | ScaleConductor of float
+  | ReflectCharge
+  | ToggleSheet
+  | InvertLast
+  | ToggleInversions
+  | Reset
 
 [<ReactComponent>]
 let private MethodOfImagesView () : ReactElement =
@@ -339,111 +349,104 @@ let private MethodOfImagesView () : ReactElement =
   let showInversions, setShowInversions = React.useState true
   let q = 1.0
 
-  let info = analyze q session.State
+  let st = viewedState session
+  let info = analyze q st
+  let tipInfo = analyze q session.State
   let node = figure cam q showInversions session
 
-  let nudgeCharge (dx, dy, dz) =
-    setSession (appendOp (GeometricOp.Translate("charge", (dx, dy, dz))) session)
+  let dispatch (msg: Msg) =
+    match msg with
+    | Msg.NudgeCharge(dx, dy, dz) -> setSession (appendOp (GeometricOp.Translate("charge", (dx, dy, dz))) session)
+    | Msg.ScaleConductor factor ->
+      setSession (appendOp (GeometricOp.Scale("conductor", tipInfo.ConductorCentre, factor)) session)
+    | Msg.ReflectCharge -> setSession (appendOp (GeometricOp.Reflect("charge", (1.0, 0.0, 0.0), 0.0)) session)
+    | Msg.ToggleSheet ->
+      if tipInfo.HasSheet then
+        setSession (appendOp (GeometricOp.Remove "sheet") session)
+      else
+        setSession (appendOp (GeometricOp.Add("sheet", Form.Plane((1.0, 0.0, 0.0), 2.55))) session)
+    | Msg.InvertLast -> setSession (invertLastOp session)
+    | Msg.ToggleInversions -> setShowInversions (not showInversions)
+    | Msg.Reset -> setSession (initialSession ())
 
-  let scaleConductor (factor: float) =
-    setSession (appendOp (GeometricOp.Scale("conductor", info.ConductorCentre, factor)) session)
-
-  let reflectCharge () =
-    setSession (appendOp (GeometricOp.Reflect("charge", (1.0, 0.0, 0.0), 0.0)) session)
-
-  let toggleSheet () =
-    if info.HasSheet then
-      setSession (appendOp (GeometricOp.Remove "sheet") session)
-    else
-      setSession (appendOp (GeometricOp.Add("sheet", Form.Plane((1.0, 0.0, 0.0), 2.55))) session)
-
-  let controls =
-    Html.div
-      [ prop.className "geo3d-controls"
-        prop.children
-          [ Html.div
-              [ prop.className "geo3d-btn-row"
-                prop.children
-                  [ Html.button
-                      [ prop.className "geo3d-btn geo3d-btn-primary"
-                        prop.onClick (fun _ -> nudgeCharge (-0.35, 0.0, 0.0))
-                        prop.text "Move charge closer (−x Translate)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn geo3d-btn-primary"
-                        prop.onClick (fun _ -> nudgeCharge (0.35, 0.0, 0.0))
-                        prop.text "Move charge farther (+x Translate)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> nudgeCharge (0.0, 0.35, 0.15))
-                        prop.text "Shift charge (+y,+z)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> scaleConductor 1.15)
-                        prop.text "Grow sphere ×1.15 (Dilator Scale)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> scaleConductor 0.87)
-                        prop.text "Shrink sphere ×0.87 (Dilator Scale)" ] ] ]
-            Html.div
-              [ prop.className "geo3d-btn-row"
-                prop.children
-                  [ Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> reflectCharge ())
-                        prop.text "Reflect charge across x = 0 (Reflect)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> toggleSheet ())
-                        prop.text (
-                          if info.HasSheet then
-                            "Remove plane (non-invertible)"
-                          else
-                            "Re-add plane (Add)"
-                        ) ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> setSession (invertLastOp session))
-                        prop.text "Undo last op (invert)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> setShowInversions (not showInversions))
-                        prop.text (
-                          if showInversions then
-                            "Hide inverted Line/Plane"
-                          else
-                            "Show inverted Line/Plane"
-                        ) ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> setSession (initialSession ()))
-                        prop.text "Reset" ] ] ] ] ]
-
-  let sideLabel =
+  let sideHeading, sideTone =
     match info.Side with
-    | Some Side.Inside -> "inside the conducting sphere (image charge leaps outside!)"
-    | Some Side.On -> "on the conducting sphere (image coincides with charge)"
-    | Some Side.Outside -> "outside the conducting sphere (Kelvin image sits inside)"
-    | None -> "not classified"
+    | Some Side.Inside -> "Charge +q is inside the conducting sphere (image leaps outside)", ToneVariant.Success
+    | Some Side.On -> "Charge +q is on the conducting sphere (image coincides)", ToneVariant.Warning
+    | Some Side.Outside -> "Charge +q is outside the conducting sphere (Kelvin image sits inside)", ToneVariant.Info
+    | None -> "Charge position not classified", ToneVariant.Default
 
-  let sideCol =
-    match info.Side with
-    | Some Side.Inside -> "#2f9e5b"
-    | Some Side.On -> "#c78a12"
-    | _ -> "#dc2626"
+  let verdictBody =
+    match info.ImagePos, info.ImageCharge, info.SurfaceResidual with
+    | Some ip, Some qp, Some res ->
+      sprintf "Image q′ = %.3f at %s · max |V| on grounded shell = %.2e (zero to rounding)." qp (fmt3 ip) res
+    | _ -> "Charge lies at the sphere centre (conformal image is at n∞)."
 
-  let verdict =
-    Html.p
-      [ prop.className "geo-verdict"
-        prop.role "status"
-        prop.children
-          [ Html.span [ prop.className "geo-dot"; prop.style [ style.backgroundColor sideCol ] ]
-            Html.strong [ prop.text ("Charge +q is " + sideLabel + ".") ]
-            Html.span (
-              match info.ImagePos, info.ImageCharge, info.SurfaceResidual with
-              | Some ip, Some qp, Some res ->
-                sprintf " Image q′ = %.3f at %s · max |V| on grounded shell = %.2e (zero to rounding)." qp (fmt3 ip) res
-              | _ -> " Charge lies at the sphere centre (image is at n∞)."
-            ) ] ]
+  let controlsAndVerdictTree: Node<Msg> =
+    uiStack
+      "mi-controls-root"
+      10
+      [ uiRow
+          "mi-actions-row-1"
+          8
+          [ uiButton
+              "mi-closer"
+              "Move charge closer (−x Translate)"
+              ButtonVariant.Primary
+              false
+              (Msg.NudgeCharge(-0.35, 0.0, 0.0))
+            uiButton
+              "mi-farther"
+              "Move charge farther (+x Translate)"
+              ButtonVariant.Primary
+              false
+              (Msg.NudgeCharge(0.35, 0.0, 0.0))
+            uiButton "mi-shift" "Shift charge (+y,+z)" ButtonVariant.Secondary false (Msg.NudgeCharge(0.0, 0.35, 0.15))
+            uiButton
+              "mi-grow"
+              "Grow sphere ×1.15 (Dilator Scale)"
+              ButtonVariant.Secondary
+              false
+              (Msg.ScaleConductor 1.15)
+            uiButton
+              "mi-shrink"
+              "Shrink sphere ×0.87 (Dilator Scale)"
+              ButtonVariant.Secondary
+              false
+              (Msg.ScaleConductor 0.87) ]
+        uiRow
+          "mi-actions-row-2"
+          8
+          [ uiButton
+              "mi-reflect"
+              "Reflect charge across x = 0 (Reflect)"
+              ButtonVariant.Secondary
+              false
+              Msg.ReflectCharge
+            uiButton
+              "mi-sheet"
+              (if tipInfo.HasSheet then
+                 "Remove plane (non-invertible)"
+               else
+                 "Re-add plane (Add)")
+              (if tipInfo.HasSheet then
+                 ButtonVariant.Destructive
+               else
+                 ButtonVariant.Secondary)
+              false
+              Msg.ToggleSheet
+            uiButton "mi-invert" "Append algebraic inverse (invert)" ButtonVariant.Secondary false Msg.InvertLast
+            uiButton
+              "mi-toggle-inv"
+              (if showInversions then
+                 "Hide inverted Line/Plane"
+               else
+                 "Show inverted Line/Plane")
+              ButtonVariant.Tertiary
+              false
+              Msg.ToggleInversions
+            uiButton "mi-reset" "Reset" ButtonVariant.Tertiary false Msg.Reset ]
+        uiCallout "mi-verdict" sideTone (Some sideHeading) verdictBody ]
 
   let stagePanel =
     Exhibit.panel
@@ -455,74 +458,57 @@ let private MethodOfImagesView () : ReactElement =
           defaultCamera
           "3D grounded conducting sphere, external charge, Kelvin image charge, and conformally inverted line and plane. Drag or press arrow keys to orbit."
           node
-        controls
-        verdict ]
+        renderTree dispatch controlsAndVerdictTree ]
+
+  let readoutRows =
+    [ [ "Charge Point +q"
+        "Kelvin image Point q′"
+        match info.ImagePos, info.ImageCharge, info.ImageWeight with
+        | Some ip, Some qp, Some w -> sprintf "pos `%s` · weight w = d²/R² = %.4f · q′ = %.4f" (fmt3 ip) w qp
+        | _ -> "at infinity (`n∞`)" ]
+      [ "Charge vs. Sphere S"
+        "`Sphere.side` & `Sphere.power`"
+        match info.Side, info.Power with
+        | Some sd, Some pw -> sprintf "`%A` · power = %.4f" sd pw
+        | _ -> "—" ]
+      [ "Teal Line (field ray)"
+        "Circle through sphere centre"
+        match info.InvertedCircleRadius with
+        | Some rad -> sprintf "round circle, radius = %.3f" rad
+        | None -> "flat line (passes through centre)" ]
+      [ "Amber Plane (equipotential)"
+        "Sphere through sphere centre"
+        match info.InvertedSphereRadius with
+        | Some rad -> sprintf "round sphere, radius = %.3f" rad
+        | None ->
+          if info.HasSheet then
+            "flat plane"
+          else
+            "removed from `GeometricState`" ]
+      [ "Grounded shell potential"
+        "`max |q/|p−x| + q′/|p−x′||`"
+        match info.SurfaceResidual with
+        | Some res -> sprintf "`%.2e` (6 cardinal surface probes)" res
+        | None -> "—" ] ]
 
   let readoutTable =
     Exhibit.panel
       "One inversion formula, three geometric types"
       "Every inverted object is computed by the exact same sandwich product s X̂ s⁻¹ where s = S* (Multivector.dual) and s⁻¹ = Blade.inverse s."
-      [ Html.table
-          [ prop.className "geo-bits"
-            prop.children
-              [ Html.thead [ Html.tr [ Html.th "Object X"; Html.th "Conformal image s X̂ s⁻¹"; Html.th "Reading" ] ]
-                Html.tbody
-                  [ Html.tr
-                      [ Html.td "Charge Point +q"
-                        Html.td "Kelvin image Point q′"
-                        Html.td (
-                          match info.ImagePos, info.ImageCharge, info.ImageWeight with
-                          | Some ip, Some qp, Some w ->
-                            sprintf "pos %s · weight w = d²/R² = %.4f · q′ = %.4f" (fmt3 ip) w qp
-                          | _ -> "at infinity (n∞)"
-                        ) ]
-                    Html.tr
-                      [ Html.td "Charge vs. Sphere S"
-                        Html.td "Sphere.side & Sphere.power"
-                        Html.td (
-                          match info.Side, info.Power with
-                          | Some sd, Some pw -> sprintf "%A · power = %.4f" sd pw
-                          | _ -> "—"
-                        ) ]
-                    Html.tr
-                      [ Html.td "Teal Line (field ray)"
-                        Html.td "Circle through sphere centre"
-                        Html.td (
-                          match info.InvertedCircleRadius with
-                          | Some r -> sprintf "round circle, radius = %.3f" r
-                          | None -> "flat line (passes through centre)"
-                        ) ]
-                    Html.tr
-                      [ Html.td "Amber Plane (equipotential)"
-                        Html.td "Sphere through sphere centre"
-                        Html.td (
-                          match info.InvertedSphereRadius with
-                          | Some r -> sprintf "round sphere, radius = %.3f" r
-                          | None ->
-                            if info.HasSheet then
-                              "flat plane"
-                            else
-                              "removed from GeometricState"
-                        ) ]
-                    Html.tr
-                      [ Html.td "Grounded shell potential"
-                        Html.td "max |q/|p−x| + q′/|p−x′||"
-                        Html.td (
-                          match info.SurfaceResidual with
-                          | Some res -> sprintf "%.2e (6 cardinal surface probes)" res
-                          | None -> "—"
-                        ) ] ] ] ] ]
+      [ renderTree ignore (uiTable "mi-readout-table" [ "Object X"; "Conformal image s X̂ s⁻¹"; "Reading" ] readoutRows) ]
 
   let opsPanel =
     streamPanel
+      "mi"
       "Apparatus edits, compaction boundaries & non-invertible Remove"
-      "Click 'Move charge closer' several times and watch GeometricOps.compact merge those consecutive Translate ops into one. Then click 'Grow sphere' (Scale) or 'Reflect' to see a compaction barrier. Click 'Remove plane' followed by 'Undo last op' to see GeometricOps.invert refuse cleanly with NotInvertible(\"Remove\")."
+      "Walk forwards and backwards through the recorded SHA-256 OpStream to replay every move and dilation. Click 'Move charge closer' several times to see GeometricOps.compact merge consecutive Translates, or 'Remove plane' then 'Append algebraic inverse' to trigger NotInvertible(\"Remove\")."
       session
+      (fun sm -> setSession (applyStreamMsg sm session))
 
   Exhibit.shell
     "method-of-images"
     "Method of Images"
-    "In electrostatics, finding the image charge of a point near a grounded conducting sphere is spherical inversion. In conformal geometric algebra, spherical inversion is one sandwich product s X̂ s⁻¹ with the dual of the sphere blade: the same expression maps the charge to its exact Kelvin image, a straight line to a circle through the centre, and a flat plane to a tangent sphere — while every apparatus edit rides a hash-chained GeometricAlgebraOps stream."
+    "In electrostatics, finding the image charge of a point near a grounded conducting sphere is spherical inversion. In conformal geometric algebra, spherical inversion is one sandwich product s X̂ s⁻¹ with the dual of the sphere blade: the same expression maps the charge to its exact Kelvin image, a straight line to a circle through the centre, and a flat plane to a tangent sphere — while every apparatus edit rides a hash-chained GeometricAlgebraOps stream you can walk forwards and backwards."
     [ stagePanel
       readoutTable
       opsPanel
@@ -530,12 +516,12 @@ let private MethodOfImagesView () : ReactElement =
     [ Exhibit.Claim.Verified
         "The Kelvin image point, its unnormalised weight w = d²/R² (giving q′ = −q/√w), the inverted circle from the line, and the inverted sphere from the plane are all computed by s X̂ s⁻¹ in Fuaran.Compute.GeometricAlgebra."
       Exhibit.Claim.Verified
-        "The six-point grounded-shell potential check V(p) = q/|p−x| + q′/|p−x′| is recomputed live from the CGA coordinates and verifies V = 0 to floating-point rounding."
+        "Every control button, verdict callout, readout table, op-stream scrubber, and the 3D Drawing itself is rendered as a typed Fuaran.UI tree through Fuaran.UI.Renderer."
       Exhibit.Claim.Verified
-        "Translate, Scale (Dilator), Reflect, Add and Remove ride GeometricOps.streamWitness on a SHA-256 OpStream; Undo calls GeometricOps.invert (refusing Remove as NotInvertible) and Compact calls GeometricOps.compact."
+        "Translate, Scale (Dilator), Reflect, Add and Remove ride GeometricOps.streamWitness on a SHA-256 OpStream; stepping backwards/forwards replays any prefix via OpStream.replay, Invert refuses Remove as NotInvertible, and Compact calls GeometricOps.compact."
       Exhibit.Claim.Limit
         "Only the final 3D-to-SVG perspective projection and painter's depth ordering are ordinary page arithmetic; the conformal inversions and op stream are entirely the published packages."
       Exhibit.Claim.Limit
-        "The electrostatic boundary check samples the six cardinal points of the conducting sphere rather than integrating a continuous field mesh." ]
+        "Pointer-drag orbit is host-side event handling around the Drawing node because Fuaran.UI carries no drag gesture." ]
 
 let page: ReactElement = MethodOfImagesView()

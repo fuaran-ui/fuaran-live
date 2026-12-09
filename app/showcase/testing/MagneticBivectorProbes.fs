@@ -94,6 +94,34 @@ let mbInvertRoundtrip () : float array =
   let dist = vNorm (vSub (ptOf s0.State) (ptOf s2.State))
   [| dist; (if chainOk && replayOk then 1.0 else 0.0); float s2.Records.Length |]
 
+/// Step 5 helical Screw ops, walk backward to seed via `stepBack` / `jumpToSeed`,
+/// walk forward back to tip via `stepForward` / `jumpToTip`, and verify the
+/// replayed particle coordinates match at both ends.
+/// Returns `[| tipCursor; midCursor; seedDist; tipDist |]`.
+let mbWalkStream () : float array =
+  let s0 = M.initialSession ()
+  let axis = M.fieldBivector 0.0 |> bivectorNormal |> vUnit
+
+  let ops =
+    [ for _ in 1..5 -> GeometricOp.Screw("particle", (0.0, 0.0, 0.0), axis, -Math.PI / 6.0, 0.15) ]
+
+  let sTip = appendOps ops s0
+  let sMid = sTip |> stepBack |> stepBack
+  let sAtSeed = sMid |> jumpToSeed
+  let sBackAtTip = sAtSeed |> stepForward |> stepForward |> jumpToTip
+
+  let ptOf (st: GeometricState<string>) =
+    match GeometricState.tryFind "particle" st with
+    | Some(GeometricObject.Point p) ->
+      match Point.coordinates p with
+      | Ok c -> c
+      | Error _ -> 0.0, 0.0, 0.0
+    | _ -> 0.0, 0.0, 0.0
+
+  let seedDist = vNorm (vSub (ptOf (viewedState s0)) (ptOf (viewedState sAtSeed)))
+  let tipDist = vNorm (vSub (ptOf (viewedState sTip)) (ptOf (viewedState sBackAtTip)))
+  [| float sTip.Cursor; float sMid.Cursor; seedDist; tipDist |]
+
 /// Canonical wire JSON of the 3D Drawing node.
 let mbFigureWire () : string =
   CJson.encodeNode (M.figure defaultCamera M.initialConfig (M.initialSession ()))

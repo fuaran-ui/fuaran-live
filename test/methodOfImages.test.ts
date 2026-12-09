@@ -48,7 +48,11 @@ describe('Method of Images – GeometricAlgebraOps compaction and NotInvertible(
   });
 });
 
-describe('Method of Images – canonical wire, zero egress, publication boundary', () => {
+describe('Method of Images – pure Fuaran-UI, canonical wire, zero egress, publication boundary', () => {
+  it('renders controls, verdicts and tables as Fuaran.UI nodes with zero raw Html elements', () => {
+    const pageSrc = readFileSync(join(repoRoot, 'app/showcase/MethodOfImages.fs'), 'utf8');
+    expect(pageSrc).not.toMatch(/\bHtml\.(button|table|ul|ol|p|span|div)\b/);
+  });
   it('encodes the 3D scene as a canonical Drawing node', () => {
     const wire = P.miFigureWire() as string;
     const parsed = JSON.parse(wire);

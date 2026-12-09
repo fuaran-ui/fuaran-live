@@ -58,9 +58,21 @@ describe('Magnetic Bivector – GeometricAlgebraOps helical Screw compaction and
     expect(chainOk).toBe(1.0);
     expect(len).toBe(6); // 4 seed Adds + 1 Screw + 1 inverse Screw
   });
+
+  it('walks backwards and forwards along the op stream via OpStream.replay', () => {
+    const [tipCursor, midCursor, seedDist, tipDist] = Array.from(P.mbWalkStream() as Float64Array);
+    expect(tipCursor).toBe(9); // 4 seed Adds + 5 Screws
+    expect(midCursor).toBe(7); // stepped back 2
+    expect(seedDist).toBeLessThan(1e-12);
+    expect(tipDist).toBeLessThan(1e-12);
+  });
 });
 
-describe('Magnetic Bivector – canonical wire, zero egress, publication boundary', () => {
+describe('Magnetic Bivector – pure Fuaran-UI, canonical wire, zero egress, publication boundary', () => {
+  it('renders controls, verdicts and tables as Fuaran.UI nodes with zero raw Html elements', () => {
+    const pageSrc = readFileSync(join(repoRoot, 'app/showcase/MagneticBivector.fs'), 'utf8');
+    expect(pageSrc).not.toMatch(/\bHtml\.(button|table|ul|ol|p|span|div)\b/);
+  });
   it('encodes the 3D scene as a canonical Drawing node', () => {
     const wire = P.mbFigureWire() as string;
     const parsed = JSON.parse(wire);

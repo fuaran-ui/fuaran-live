@@ -184,7 +184,7 @@ let private emitterPalette =
 
 let figure (cam: Camera) (showHorizonRings: bool) (session: OpSession) : Node<obj> =
   let r = cameraRotor cam
-  let info = analyze session.State
+  let info = analyze (viewedState session)
 
   let shapes =
     [ yield! axesShapes cam r 2.8
@@ -273,7 +273,16 @@ let figure (cam: Camera) (showHorizonRings: bool) (session: OpSession) : Node<ob
             )
           ) }
 
-// ─── React page ──────────────────────────────────────────────────────────────
+// ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | ScaleAll of float
+  | NudgeE3 of float
+  | InvertLast
+  | TestInvalidScale
+  | LoadPreset of float
+  | ToggleHorizonRings
 
 [<ReactComponent>]
 let private WavefrontTrilaterationView () : ReactElement =
@@ -281,114 +290,100 @@ let private WavefrontTrilaterationView () : ReactElement =
   let session, setSession = React.useState initialSession
   let showHorizonRings, setShowHorizonRings = React.useState true
 
-  let info = analyze session.State
+  let info = analyze (viewedState session)
+  let tipInfo = analyze session.State
   let node = figure cam showHorizonRings session
 
-  let scaleAll (factor: float) =
-    let ops =
-      info.Spheres
-      |> List.map (fun (name, _, ctr, _) -> GeometricOp.Scale(name, ctr, factor))
+  let dispatch (msg: Msg) =
+    match msg with
+    | Msg.ScaleAll factor ->
+      let ops =
+        tipInfo.Spheres
+        |> List.map (fun (name, _, ctr, _) -> GeometricOp.Scale(name, ctr, factor))
 
-    setSession (appendOps ops session)
+      setSession (appendOps ops session)
+    | Msg.NudgeE3 dy -> setSession (appendOp (GeometricOp.Translate("e3", (0.0, dy, 0.0))) session)
+    | Msg.InvertLast -> setSession (invertLastOp session)
+    | Msg.TestInvalidScale -> setSession (appendOp (GeometricOp.Scale("e1", e1Centre, 0.0)) session)
+    | Msg.LoadPreset radius -> setSession (initSession (seedOpsAt radius))
+    | Msg.ToggleHorizonRings -> setShowHorizonRings (not showHorizonRings)
 
-  let nudgeE3 (dy: float) =
-    setSession (appendOp (GeometricOp.Translate("e3", (0.0, dy, 0.0))) session)
-
-  let testInvalidScale () =
-    setSession (appendOp (GeometricOp.Scale("e1", e1Centre, 0.0)) session)
-
-  let loadPreset (radius: float) =
-    setSession (initSession (seedOpsAt radius))
-
-  let controls =
-    Html.div
-      [ prop.className "geo3d-controls"
-        prop.children
-          [ Html.div
-              [ prop.className "geo3d-btn-row"
-                prop.children
-                  [ Html.button
-                      [ prop.className "geo3d-btn geo3d-btn-primary"
-                        prop.onClick (fun _ -> scaleAll 1.10)
-                        prop.text "Expand wavefronts ×1.10 (Dilator Scale)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn geo3d-btn-primary"
-                        prop.onClick (fun _ -> scaleAll (1.0 / 1.10))
-                        prop.text "Contract wavefronts ÷1.10 (Scale)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> nudgeE3 0.25)
-                        prop.text "Nudge E₃ +y (Translate)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> nudgeE3 -0.25)
-                        prop.text "Nudge E₃ −y (Translate)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> setSession (invertLastOp session))
-                        prop.text "Rewind last op (invert)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> testInvalidScale ())
-                        prop.text "Test Scale ×0 (refusal)" ] ] ]
-            Html.div
-              [ prop.className "geo3d-btn-row"
-                prop.children
-                  [ Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> loadPreset 1.85)
-                        prop.text "Preset: Real pair (R = 1.85)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> loadPreset 1.23)
-                        prop.text "Preset: Tangent lock (R = 1.23)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> loadPreset 1.21)
-                        prop.text "Preset: Imaginary fix (R = 1.21)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> loadPreset 0.95)
-                        prop.text "Preset: Too early (R = 0.95)" ]
-                    Html.button
-                      [ prop.className "geo3d-btn"
-                        prop.onClick (fun _ -> setShowHorizonRings (not showHorizonRings))
-                        prop.text (
-                          if showHorizonRings then
-                            "Hide horizon meet rings"
-                          else
-                            "Show horizon meet rings"
-                        ) ] ] ] ] ]
-
-  let dotCol, headline, detail =
+  let verdictTone, headline, detail =
     match info.Fix with
     | FixClass.Real(a, b) ->
-      "#2f9e5b",
-      "Real fix: PairPoints.Real — two exact 3D solutions.",
+      ToneVariant.Success,
+      "Real fix: PairPoints.Real — two exact 3D solutions",
       sprintf
-        " Points %s and %s (r² = %.4f); horizon plane selects %s."
+        "Points %s and %s (r² = %.4f); horizon plane selects %s."
         (fmt3 a)
         (fmt3 b)
         (info.PointPairSqRadius |> Option.defaultValue 0.0)
         (info.UpperFix |> Option.map fmt3 |> Option.defaultValue "—")
     | FixClass.Tangent p ->
-      "#d97706",
-      "Tangent lock: PairPoints.Tangent — all three wavefronts kiss at one point.",
-      sprintf " Grazing point %s (r² = %.2e)." (fmt3 p) (info.PointPairSqRadius |> Option.defaultValue 0.0)
+      ToneVariant.Warning,
+      "Tangent lock: PairPoints.Tangent — all three wavefronts kiss at one point",
+      sprintf "Grazing point %s (r² = %.2e)." (fmt3 p) (info.PointPairSqRadius |> Option.defaultValue 0.0)
     | FixClass.Imaginary(ctr, r2) ->
-      "#64748b",
-      "Imaginary fix: PairPoints.Imaginary — wavefronts miss (no crash, no NaN).",
-      sprintf " PointPair.squaredRadius = %.4f (< 0); closest approach centre = %s." r2 (fmt3 ctr)
-    | FixClass.Degenerate reason -> "#dc2626", "Degenerate meet.", " " + reason
+      ToneVariant.Info,
+      "Imaginary fix: PairPoints.Imaginary — wavefronts miss (no crash, no NaN)",
+      sprintf "PointPair.squaredRadius = %.4f (< 0); closest approach centre = %s." r2 (fmt3 ctr)
+    | FixClass.Degenerate reason -> ToneVariant.Critical, "Degenerate meet", reason
 
-  let verdict =
-    Html.p
-      [ prop.className "geo-verdict"
-        prop.role "status"
-        prop.children
-          [ Html.span [ prop.className "geo-dot"; prop.style [ style.backgroundColor dotCol ] ]
-            Html.strong [ prop.text headline ]
-            Html.span detail ] ]
+  let controlsAndVerdictTree: Node<Msg> =
+    uiStack
+      "wt-controls-root"
+      10
+      [ uiRow
+          "wt-actions-row-1"
+          8
+          [ uiButton
+              "wt-expand"
+              "Expand wavefronts ×1.10 (Dilator Scale)"
+              ButtonVariant.Primary
+              false
+              (Msg.ScaleAll 1.10)
+            uiButton
+              "wt-contract"
+              "Contract wavefronts ÷1.10 (Scale)"
+              ButtonVariant.Primary
+              false
+              (Msg.ScaleAll(1.0 / 1.10))
+            uiButton "wt-nudge-up" "Nudge E₃ +y (Translate)" ButtonVariant.Secondary false (Msg.NudgeE3 0.25)
+            uiButton "wt-nudge-dn" "Nudge E₃ −y (Translate)" ButtonVariant.Secondary false (Msg.NudgeE3 -0.25)
+            uiButton "wt-invert" "Append algebraic inverse (invert)" ButtonVariant.Secondary false Msg.InvertLast
+            uiButton "wt-bad-scale" "Test Scale ×0 (refusal)" ButtonVariant.Destructive false Msg.TestInvalidScale ]
+        uiRow
+          "wt-actions-row-2"
+          8
+          [ uiButton "wt-preset-real" "Preset: Real pair (R = 1.85)" ButtonVariant.Secondary false (Msg.LoadPreset 1.85)
+            uiButton
+              "wt-preset-tan"
+              "Preset: Tangent lock (R = 1.23)"
+              ButtonVariant.Secondary
+              false
+              (Msg.LoadPreset 1.23)
+            uiButton
+              "wt-preset-imag"
+              "Preset: Imaginary fix (R = 1.21)"
+              ButtonVariant.Secondary
+              false
+              (Msg.LoadPreset 1.21)
+            uiButton
+              "wt-preset-early"
+              "Preset: Too early (R = 0.95)"
+              ButtonVariant.Secondary
+              false
+              (Msg.LoadPreset 0.95)
+            uiButton
+              "wt-toggle-rings"
+              (if showHorizonRings then
+                 "Hide horizon meet rings"
+               else
+                 "Show horizon meet rings")
+              ButtonVariant.Tertiary
+              false
+              Msg.ToggleHorizonRings ]
+        uiCallout "wt-verdict" verdictTone (Some headline) detail ]
 
   let stagePanel =
     Exhibit.panel
@@ -400,64 +395,53 @@ let private WavefrontTrilaterationView () : ReactElement =
           defaultCamera
           "3D expanding spherical wavefronts, circle intersection and three-way trilateration point pair. Drag or press arrow keys to orbit."
           node
-        controls
-        verdict ]
+        renderTree dispatch controlsAndVerdictTree ]
+
+  let meetRows =
+    [ for (name, _, ctr, rad) in info.Spheres do
+        yield
+          [ sprintf "Emitter %s (grade 4)" (name.ToUpperInvariant())
+            "`Sphere`"
+            sprintf "centre `%s` · radius %.3f" (fmt3 ctr) rad ]
+      yield
+        [ "Pairwise arrival ring (grade 3)"
+          "`Sphere.meet s1 s2`"
+          match info.Circle12Radius with
+          | Some rad -> sprintf "%s · radius %.3f" info.Circle12Kind rad
+          | None -> info.Circle12Kind ]
+      yield
+        [ "Three-way fix (grade 2)"
+          "`Blade.meet c12 s3 \\|> PointPair.points`"
+          match info.Fix with
+          | FixClass.Real(a, b) -> sprintf "Real: `%s` & `%s`" (fmt3 a) (fmt3 b)
+          | FixClass.Tangent p -> sprintf "Tangent: `%s`" (fmt3 p)
+          | FixClass.Imaginary(ctr, r2) -> sprintf "Imaginary: r² = %.4f, centre `%s`" r2 (fmt3 ctr)
+          | FixClass.Degenerate msg -> msg ]
+      yield
+        [ "Horizon disambiguation"
+          "`Plane.signedDistance`"
+          match info.UpperFix with
+          | Some p -> sprintf "Selected receiver fix: `%s`" (fmt3 p)
+          | None -> "No real receiver fix" ] ]
 
   let meetTable =
     Exhibit.panel
       "The meet chain — grade 4 → grade 3 → grade 2"
       "In Cl(4,1), every intersection is the same dual contraction B* ⌋ A (Sphere.meet, Blade.meet, Sphere.meetPlane), and Reality classifies Real, Tangent and Imaginary outcomes cleanly."
-      [ Html.table
-          [ prop.className "geo-bits"
-            prop.children
-              [ Html.thead [ Html.tr [ Html.th "Stage"; Html.th "Algebraic call"; Html.th "Result" ] ]
-                Html.tbody
-                  [ for (name, _, ctr, rad) in info.Spheres do
-                      yield
-                        Html.tr
-                          [ Html.td (sprintf "Emitter %s (grade 4)" (name.ToUpperInvariant()))
-                            Html.td [ Html.code "Sphere" ]
-                            Html.td (sprintf "centre %s · radius %.3f" (fmt3 ctr) rad) ]
-                    yield
-                      Html.tr
-                        [ Html.td "Pairwise arrival ring (grade 3)"
-                          Html.td [ Html.code "Sphere.meet s1 s2" ]
-                          Html.td (
-                            match info.Circle12Radius with
-                            | Some rad -> sprintf "%s · radius %.3f" info.Circle12Kind rad
-                            | None -> info.Circle12Kind
-                          ) ]
-                    yield
-                      Html.tr
-                        [ Html.td "Three-way fix (grade 2)"
-                          Html.td [ Html.code "Blade.meet c12 s3 |> PointPair.points" ]
-                          Html.td (
-                            match info.Fix with
-                            | FixClass.Real(a, b) -> sprintf "Real: %s & %s" (fmt3 a) (fmt3 b)
-                            | FixClass.Tangent p -> sprintf "Tangent: %s" (fmt3 p)
-                            | FixClass.Imaginary(ctr, r2) -> sprintf "Imaginary: r² = %.4f, centre %s" r2 (fmt3 ctr)
-                            | FixClass.Degenerate msg -> msg
-                          ) ]
-                    yield
-                      Html.tr
-                        [ Html.td "Horizon disambiguation"
-                          Html.td [ Html.code "Plane.signedDistance" ]
-                          Html.td (
-                            match info.UpperFix with
-                            | Some p -> sprintf "Selected receiver fix: %s" (fmt3 p)
-                            | None -> "No real receiver fix"
-                          ) ] ] ] ] ]
+      [ renderTree ignore (uiTable "wt-meet-table" [ "Stage"; "Algebraic call"; "Result" ] meetRows) ]
 
   let opsPanel =
     streamPanel
+      "wt"
       "Wavefront history on the hash-chained op stream"
-      "Click 'Nudge E₃ +y' several times and watch GeometricOps.compact merge those adjacent Translate ops into one. Click 'Expand wavefronts' (Scale) or 'Test Scale ×0' to see Dilator scaling, exact inverse rewind, and typed GeometricOpRefusal handling."
+      "Walk forwards and backwards through the recorded SHA-256 OpStream to scrub wavefront expansion and emitter moves. Click 'Nudge E₃ +y' several times to see GeometricOps.compact merge adjacent Translates, or 'Test Scale ×0' for a typed refusal."
       session
+      (fun sm -> setSession (applyStreamMsg sm session))
 
   Exhibit.shell
     "wavefront-trilateration"
     "Wavefront Trilateration"
-    "Three 3D emitters send expanding spherical wavefronts. In conformal geometric algebra, intersecting two spheres is one meet (a Circle), meeting that circle with a third sphere is one more meet (a PointPair), and when measurements fall out of range the algebra classifies the PointPair as Imaginary with a negative squared radius instead of producing NaN — while wavefront expansion and emitter moves ride a hash-chained GeometricAlgebraOps stream."
+    "Three 3D emitters send expanding spherical wavefronts. In conformal geometric algebra, intersecting two spheres is one meet (a Circle), meeting that circle with a third sphere is one more meet (a PointPair), and when measurements fall out of range the algebra classifies the PointPair as Imaginary with a negative squared radius instead of producing NaN — while wavefront expansion and emitter moves ride a hash-chained GeometricAlgebraOps stream you can walk forwards and backwards."
     [ stagePanel
       meetTable
       opsPanel
@@ -465,11 +449,12 @@ let private WavefrontTrilaterationView () : ReactElement =
     [ Exhibit.Claim.Verified
         "Every wavefront Sphere, the pairwise Circle (Sphere.meet), the three-way PointPair (Blade.meet), the horizon rings (Sphere.meetPlane), and the Real / Tangent / Imaginary classification (PointPair.points) run in your browser from Fuaran.Compute.GeometricAlgebra."
       Exhibit.Claim.Verified
-        "Wavefront expansion uses GeometricOp.Scale (Dilator.ofCentreFactor), emitter moves use GeometricOp.Translate, Rewind calls GeometricOps.invert, Compact calls GeometricOps.compact, and Scale ×0 surfaces Geometry(NonPositiveFactor) without altering state or breaking the SHA-256 chain."
-      Exhibit.Claim.Verified "The 3D scene is a typed Fuaran Drawing node whose canonical wire JSON sits in the drawer."
+        "Every control button, verdict callout, meet-chain table, op-stream scrubber, and the 3D Drawing itself is rendered as a typed Fuaran.UI tree through Fuaran.UI.Renderer."
+      Exhibit.Claim.Verified
+        "Wavefront expansion uses GeometricOp.Scale (Dilator.ofCentreFactor), emitter moves use GeometricOp.Translate, stepping backwards/forwards replays any prefix via OpStream.replay, Invert calls GeometricOps.invert, Compact calls GeometricOps.compact, and Scale ×0 surfaces Geometry(NonPositiveFactor)."
       Exhibit.Claim.Limit
         "Perspective screen projection and depth ordering are ordinary page arithmetic for placing SVG shapes; all intersections and classifications come from the published packages."
       Exhibit.Claim.Limit
-        "The Tangent preset uses threshold 1e-5 in PointPair.points to classify the R = 1.23 grazing state cleanly across IEEE 754 rounding." ]
+        "Pointer-drag orbit is host-side event handling around the Drawing node because Fuaran.UI carries no drag gesture." ]
 
 let page: ReactElement = WavefrontTrilaterationView()

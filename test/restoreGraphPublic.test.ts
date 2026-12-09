@@ -46,6 +46,9 @@
 //    sources, and pins no Fuaran.Core.* — its chain is Fuaran.Compute.Elementary
 //    0.50.1 -> Fuaran.Compute.Solvers 0.50.1, both served, the versions the 0.112.0
 //    tier's own Compute dependencies declare)
+//    Fuaran.Compute.GeometricAlgebraOps 0.50.1 (checked 2026-12-08 against the public
+//    flat-container index: served, Fable-clean, depends on Fuaran.Compute.GeometricAlgebra
+//    0.50.1, Fuaran.Core.OpStream 0.46.0, Fuaran.Core.Wire 0.46.0, FSharp.Core 10.1.300)
 //  The program loop's UI adapter is a member of the UI family since Phase 2016:
 //  it ships from the language tier as `Fuaran.UI.Program` (it was
 //  `Fuaran.Program.UI`, published by the program domain up to 0.7.1), so it is
@@ -131,9 +134,10 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // The program/logic domain runtime (public, nuget.org): the domain-generic
   // core. Its UI adapter is pinned with the UI family above.
   'Fuaran.Program.Runtime',
-  // The pinned conformal geometric algebra package (public, nuget.org): the
-  // showcase's geometry page (Phase 2851), compiled from its fable/ sources.
+  // The pinned conformal geometric algebra packages (public, nuget.org): the
+  // showcase's geometry pages, compiled from their fable/ sources.
   'Fuaran.Compute.GeometricAlgebra',
+  'Fuaran.Compute.GeometricAlgebraOps',
   // FSharp.Core, pinned directly at the tier's declared floor so the SDK
   // band's implicit (lower) version cannot downgrade it (NU1605).
   'FSharp.Core',

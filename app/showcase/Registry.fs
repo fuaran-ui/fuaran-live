@@ -322,7 +322,25 @@ let pages: Page list =
       Pillar = Pillar.Wire
       Wow =
         "Conformal geometric algebra in your browser: drag the points – the circle through three is one outer product, the inside-or-outside sign for a fourth one more, and the Voronoi cells of all seven that same test over every triple, bit for bit the published answers."
-      Load = fun () -> importValueDynamic Geometry.page } ]
+      Load = fun () -> importValueDynamic Geometry.page }
+    { Id = "magnetic-bivector"
+      Title = "The Magnetic Bivector"
+      Pillar = Pillar.Wire
+      Wow =
+        "A 3D magnetic field is an oriented plane, not an arrow: Lorentz force is one left contraction (v ⌋ B), helical motion is a conformal Motor, mirror parity needs no pseudovector hack, and twelve screw steps compact to one on a SHA-256 op stream."
+      Load = fun () -> importValueDynamic MagneticBivector.page }
+    { Id = "method-of-images"
+      Title = "Method of Images"
+      Pillar = Pillar.Wire
+      Wow =
+        "Kelvin's electrostatic image charge in a grounded conducting sphere as one conformal sandwich product s X̂ s⁻¹: points map to image charges, lines to circles through the centre, and planes to tangent spheres, over a hash-chained GeometricAlgebraOps stream."
+      Load = fun () -> importValueDynamic MethodOfImages.page }
+    { Id = "wavefront-trilateration"
+      Title = "Wavefront Trilateration"
+      Pillar = Pillar.Wire
+      Wow =
+        "Three 3D expanding spherical wavefronts: Sphere.meet yields the pairwise circle, Blade.meet yields the three-way point pair, and out-of-range signals classify cleanly as Imaginary with zero NaNs — dilated and rewound on a hash-chained GeometricAlgebraOps stream."
+      Load = fun () -> importValueDynamic WavefrontTrilateration.page } ]
 
 let pagesInPillar (p: Pillar) : Page list =
   pages |> List.filter (fun d -> d.Pillar = p)

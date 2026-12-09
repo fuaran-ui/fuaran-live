@@ -93,6 +93,9 @@
          and the two render seams every page is built out of. Compiled ahead of
          every page that uses it. -->
     <Compile Include="Exhibit.fs" />
+    <!-- Shared 3D conformal-rotor camera, SVG projection and GeometricAlgebraOps
+         stream helpers for the 3D geometric-algebra physics exhibits. -->
+    <Compile Include="Geo3D.fs" />
     <!-- The CI conformance panel - shell chrome, not a page. -->
     <Compile Include="Conformance.fs" />
     <!-- Every page file: one capability page each (plus the Evaluation and
@@ -101,7 +104,7 @@
          independent of one another, so the glob's alphabetical order is a valid
          compile order; the files named in Exclude are the shell, compiled
          explicitly around it. -->
-    <Compile Include="*.fs" Exclude="Pillars.fs;Exhibit.fs;Conformance.fs;Registry.fs;Pages.fs;App.fs;Receiver.fs" />
+    <Compile Include="*.fs" Exclude="Pillars.fs;Exhibit.fs;Geo3D.fs;Conformance.fs;Registry.fs;Pages.fs;App.fs;Receiver.fs" />
     <!-- Test-only probes (headless surfaces the vitest suite imports). They read
          the pages above and nothing reads them, so they sit after the pages and
          before the registry; the page glob does not reach this folder. -->
@@ -111,6 +114,9 @@
     <Compile Include="testing\DataInTheInterfaceProbes.fs" />
     <Compile Include="testing\UndoGridProbes.fs" />
     <Compile Include="testing\GeometryProbes.fs" />
+    <Compile Include="testing\MagneticBivectorProbes.fs" />
+    <Compile Include="testing\MethodOfImagesProbes.fs" />
+    <Compile Include="testing\WavefrontTrilaterationProbes.fs" />
     <Compile Include="testing\ShowYourWorkingProbes.fs" />
     <Compile Include="testing\ScenarioDeskProbes.fs" />
     <Compile Include="testing\DragTheCurveProbes.fs" />
@@ -155,10 +161,13 @@
          negotiation substrate. Fable-source-packed; at FuaranCoreVersion, the
          Core version the tier declares. -->
     <PackageReference Include="Fuaran.Core.Function" Version="$(FuaranCoreVersion)" />
+    <PackageReference Include="Fuaran.Core.OpStream" Version="$(FuaranCoreVersion)" />
     <PackageReference Include="Fuaran.Core.Wire" Version="$(FuaranCoreVersion)" />
-    <!-- The geometry page (Phase 2851): the pinned conformal geometric algebra
-         package, compiled from its fable/ sources like every package here. -->
+    <!-- The geometry pages: the pinned conformal geometric algebra package and
+         its parametric op-stream algebra, compiled from their fable/ sources
+         like every package here. -->
     <PackageReference Include="Fuaran.Compute.GeometricAlgebra" Version="$(FuaranComputeVersion)" />
+    <PackageReference Include="Fuaran.Compute.GeometricAlgebraOps" Version="$(FuaranComputeVersion)" />
   </ItemGroup>
 
   <ItemGroup>

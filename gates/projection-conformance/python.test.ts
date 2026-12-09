@@ -114,9 +114,11 @@ const notRunReason = ((): string | undefined => {
   return undefined;
 })();
 
-describe.skipIf(notRunReason === undefined)('Python projection conformance — NOT RUN', () => {
-  it.skip(`NOT RUN: ${notRunReason ?? ''}`, () => {});
-});
+if (notRunReason !== undefined) {
+  describe('Python projection conformance — NOT RUN', () => {
+    it.skip(`NOT RUN: ${notRunReason}`, () => {});
+  });
+}
 
 // This arm's slice of the SHARED quarantine (Phase 1584). The table itself,
 // the construct-token grammar and the six dated measurement passes that produced

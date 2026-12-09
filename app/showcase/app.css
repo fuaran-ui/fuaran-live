@@ -8516,3 +8516,28 @@ polygon.gi-dag-pending {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
+
+/* ── 3D Geometric Algebra & GeometricAlgebraOps exhibits ─────────────────── */
+.geo3d-stage {
+  position: relative;
+  max-width: 48rem;
+  margin-bottom: 0.9rem;
+  border: var(--ds-border);
+  border-radius: 6px;
+  background: var(--fuaran-color-elevated, #fff);
+  touch-action: none;
+  cursor: grab;
+  overflow: hidden;
+}
+.geo3d-stage:active {
+  cursor: grabbing;
+}
+.geo3d-stage:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+.geo3d-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}

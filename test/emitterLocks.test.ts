@@ -109,9 +109,15 @@
 //    - app/showcase/Bouncer.fs - ADVERSARIAL reject fixtures: each string is a hostile
 //      payload the page runs through the SHIPPED decoder to demonstrate it is REFUSED
 //      (assert-reject, not assert-canonical). A canonical round-trip lock is
-//      inapplicable, and the payloads are `private` F# literals not exported to the
-//      Fable surface - so the lock stays page-manual (the Rosetta Pyodide-leg
-//      precedent). The decode-reject IS the live demo.
+//      inapplicable. Since Phase 3094 the page exports `decodeRejectVerdicts`, and
+//      bouncer.test.ts asserts every decode-reject chip is refused through the page's
+//      own verdict path. The two style chips (Phase 3094) are also locked both ways:
+//      `tonecss` puts a stylesheet declaration in `style.tone` and `aspectcss` puts a
+//      CSS ratio plus an overlay in an Image's `aspectRatio`; each is refused as
+//      UNKNOWN_DU_CASE naming that field, and the same payload with a legal token
+//      (`Critical`, `SixteenNine`) decodes, so neither refusal is staged by some
+//      other malformation. The `xss` chip is legal wire by design; its sanitizer
+//      verdict reads the live DOM and stays page-manual.
 //    - app/showcase/GoSessions.fs - hand-authored OP wire (`editHeadlineOp` /
 //      `invalidOp`) in the lenient-accept form a client sends to a BYOS server. The
 //      RESOLVED projections these produce are already locked headlessly by

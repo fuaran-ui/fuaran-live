@@ -75,6 +75,18 @@ let private attacks: Attack list =
       Chip = "Slip in a malformed injection payload"
       Story = "Break the JSON mid-string to confuse the parser."
       Kind = Kind.DecodeReject "{\"id\":\"a\",\"kind\":{\"$type\":\"Heading\",\"text\":\"pwned" }
+    { Id = "tonecss"
+      Chip = "Put CSS in a tone"
+      Story = "Hand the style slot a stylesheet declaration where a tone name goes."
+      Kind =
+        Kind.DecodeReject
+          "{\"id\":\"a\",\"kind\":{\"$type\":\"Markdown\",\"text\":\"Welcome\"},\"style\":{\"tone\":\"red; background: url(//evil.example/beacon)\"}}" }
+    { Id = "aspectcss"
+      Chip = "Give an image a free-form aspect ratio"
+      Story = "Write a CSS ratio, and an overlay, where an aspect token goes."
+      Kind =
+        Kind.DecodeReject
+          "{\"id\":\"a\",\"kind\":{\"$type\":\"Image\",\"alt\":\"Hero\",\"aspectRatio\":\"16/9; position: fixed; inset: 0\",\"src\":{\"$type\":\"Static\",\"value\":\"/hero.jpg\"}}}" }
     { Id = "xss"
       Chip = "Inject a <script> into a heading’s text"
       Story = "This one is legal wire – a string is a string. So the sanitizer floor has to catch it."
@@ -104,6 +116,18 @@ let private decodeVerdict (payload: string) : Verdict =
       Refused = false
       Code = "DECODED"
       Detail = "the payload decoded – escalating to the validator and sanitizer floors." }
+
+/// The headless seam `test/bouncer.test.ts` reads: every decode-reject chip as
+/// `(id, payload, refused, code, detail)`, run through the same `decodeVerdict`
+/// the page runs on click. The sanitizer chip is absent – its verdict reads the
+/// live DOM.
+let decodeRejectVerdicts () : (string * string * bool * string * string) array =
+  [| for a in attacks do
+       match a.Kind with
+       | Kind.DecodeReject payload ->
+         let v = decodeVerdict payload
+         yield a.Id, payload, v.Refused, v.Code, v.Detail
+       | Kind.Sanitizer -> () |]
 
 // The sanitizer beat: render a heading whose text IS a script tag, then read the
 // DOM back – the renderer escapes it, so zero executable scripts reach the page.
@@ -266,6 +290,9 @@ let private BouncerView () : ReactElement =
         Html.li
           [ prop.text
               "The security is structural: because the wire vocabulary is closed data, a “call an arbitrary tool” or “exfiltrate the data” intent has no case to encode – it is refused before it can ever become a node, not filtered after the fact." ]
+        Html.li
+          [ prop.text
+              "The two style attacks run through the same decode gate. A tone and an image’s aspect ratio are closed tokens on the wire, never CSS values, so a stylesheet declaration in either slot is an unknown case – the gate names the field and refuses it before any of it reaches a stylesheet." ]
         Html.li
           [ prop.text
               "The last attack is legal wire – a string is a string – so the sanitizer floor catches it instead: the script is rendered as inert text and the page reads back zero executable scripts in the sandbox." ]

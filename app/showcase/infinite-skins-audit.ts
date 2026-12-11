@@ -47,7 +47,10 @@ function paintsText(el: Element): boolean {
   );
 }
 
-export function readNodeStyles(): NodeStyle[] {
+// `rootSelector` names the themed stage to audit. Infinite Skins calls it with
+// no argument; Bring Your Own Tokens passes its own stage, so both pages read
+// colours back through this one helper.
+export function readNodeStyles(rootSelector: string = '.sk-stage'): NodeStyle[] {
   const out: NodeStyle[] = [];
 
   // Audit within the demo's themed stage only. The addressable Fuaran node
@@ -56,7 +59,7 @@ export function readNodeStyles(): NodeStyle[] {
   // inner element that resolves `--fuaran-tone-brand-fg`. So we audit every
   // element that paints text – exactly what a style observer observes – and
   // label it by its nearest addressable ancestor.
-  const stage = document.querySelector('.sk-stage');
+  const stage = document.querySelector(rootSelector);
   if (!stage) return out;
 
   stage.querySelectorAll('*').forEach((el) => {

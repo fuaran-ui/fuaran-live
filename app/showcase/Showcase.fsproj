@@ -98,13 +98,16 @@
     <Compile Include="Geo3D.fs" />
     <!-- The CI conformance panel - shell chrome, not a page. -->
     <Compile Include="Conformance.fs" />
+    <!-- The contrast read-back (computed colours through the shipped WCAG
+         derivation) shared by Infinite Skins and Bring Your Own Tokens. -->
+    <Compile Include="ContrastReadBack.fs" />
     <!-- Every page file: one capability page each (plus the Evaluation and
          Contact destinations). The glob is the point - adding a page is one
          file here and one entry in Registry.fs, never a third edit. Pages are
          independent of one another, so the glob's alphabetical order is a valid
          compile order; the files named in Exclude are the shell, compiled
          explicitly around it. -->
-    <Compile Include="*.fs" Exclude="Pillars.fs;Exhibit.fs;Geo3D.fs;Conformance.fs;Registry.fs;Pages.fs;App.fs;Receiver.fs" />
+    <Compile Include="*.fs" Exclude="Pillars.fs;Exhibit.fs;Geo3D.fs;Conformance.fs;ContrastReadBack.fs;Registry.fs;Pages.fs;App.fs;Receiver.fs" />
     <!-- Test-only probes (headless surfaces the vitest suite imports). They read
          the pages above and nothing reads them, so they sit after the pages and
          before the registry; the page glob does not reach this folder. -->

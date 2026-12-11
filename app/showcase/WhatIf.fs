@@ -231,7 +231,7 @@ let private WhatIfView () : ReactElement =
       [ prop.className "wi-chips"
         prop.children
           [ Html.span [ prop.className "wi-chips-label"; prop.text "Ask a what-if:" ]
-            for s in scenarios ->
+            for s in scenarios do
               Html.button
                 [ prop.className (
                     if List.contains s.Key active then

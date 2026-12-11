@@ -436,6 +436,24 @@ the contract compiled against did not move at the switch.
   here calls. The 0.112.0 packages declare the same `Fuaran.Core.*` 0.46.0,
   `Fuaran.Program.Runtime` 0.17.0 and `Fuaran.Compute.*` 0.50.1 as 0.111.0, so
   no floor moved.
+- **v0.114.0** (2026-12-10, Phase 3092) — three slots over v0.112.0 (0.113.0,
+  0.113.1 and 0.114.0), taken for the stylesheet floors: `Theme.toCss` holds
+  every theme token to the raw-style floor (Phase 3029) and the theme-manifest
+  bridge refuses unsafe values (Phase 3091). The showcase gains
+  `Fuaran.UI.ThemeManifest`, compiled from its `fable/` sources. Two breaking
+  entries reached this repo, both through the source projector: `DrawingSpec`
+  gains `Handles` and `Manipulation` (Phases 3076, 3077), so its F# record table
+  learns them and the three new records, and the TypeScript arm wraps a handle's
+  bare `label` as a `TextSource`. The `@fuaran-ui/*` set moved with it (renderer
+  0.31.0 and the peers it names), which models the Curve form field and the grid
+  edit record, so the TypeScript arm learns Curve and those quarantine entries
+  clear. The pinned Python host (fuaran-ui 0.12.0) has neither new Drawing
+  field, so the five fixtures the tier brought into scope are declared Python
+  residuals in the quarantine. The other breaking entries (Phase 2961's required decode members, the
+  WebSocket reconnect of Phase 2819, the page projections of Phase 3014 and the
+  bridge's `CoverageReport.Refused`) touch no project here. The 0.114.0 packages
+  declare the same `Fuaran.Core.*` 0.46.0, `Fuaran.Program.Runtime` 0.17.0 and
+  `Fuaran.Compute.*` 0.50.1, so no floor moved.
 
 ## The package pins — the same release, by package
 
@@ -595,6 +613,14 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   `fable_modules` paths moved with the version (point 4), no declared tier lag
   closed (point 5), and the registry-evidence block was re-checked against the
   flat-container index (point 6).
+- **0.112.0 → 0.114.0** (Phase 3092) — the same release, by package, plus one
+  new pin: `Fuaran.UI.ThemeManifest` in the showcase, added to the restore
+  lock's exact-id set after the flat-container index served it with its `fable/`
+  sources. Only `FuaranUIVersion` moved (point 1): the Core floor, Program
+  0.17.0 and Compute 0.50.1 are what the 0.114.0 nuspecs declare. The
+  `fable_modules` paths moved with the version (point 4), no declared tier lag
+  closed (point 5), and the registry-evidence block was re-checked (point 6).
+  The optional `Fuaran.UI.Drawing3D`, new at 0.114.0, is not taken.
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

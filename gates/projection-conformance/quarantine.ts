@@ -311,8 +311,8 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
       },
     ],
   ],
-  // 2 — the TypeScript host predates the tier this repo compiles (0.111.0 since
-  // Phase 2761). Each entry clears when an @fuaran-ui/ui release that models the
+  // 2 — the TypeScript host predates the tier this repo compiles (0.114.0 since
+  // Phase 3092). Each entry clears when an @fuaran-ui/ui release that models the
   // construct is on npm and pinned here. The guard and selection actions
   // (action-choose, action-require) cleared at @fuaran-ui/ui 0.29.0.
   [
@@ -325,7 +325,7 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
         owner: 'fuaran-ts',
         phase: 'fuaran#2536',
         reason:
-          'the plain Text node is specified from the 0.107.0 tier (its Phase 2536); @fuaran-ui/ui 0.29.0, the newest npm release this repo can pin, exports no fuaran.text',
+          'the plain Text node is specified from the 0.107.0 tier (its Phase 2536); @fuaran-ui/ui 0.30.0, the newest npm release this repo can pin, exports no fuaran.text',
       },
     ],
   ],
@@ -339,29 +339,19 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
         owner: 'fuaran-ts',
         phase: 'fuaran#2536',
         reason:
-          'the plain Text node is specified from the 0.107.0 tier (its Phase 2536); @fuaran-ui/ui 0.29.0, the newest npm release this repo can pin, exports no fuaran.text',
+          'the plain Text node is specified from the 0.107.0 tier (its Phase 2536); @fuaran-ui/ui 0.30.0, the newest npm release this repo can pin, exports no fuaran.text',
       },
     ],
   ],
   // 3 — the declared grid edit record (Phase 2750, the 0.110.0 tier). The F#
-  // arm round-trips it on the tier this repo compiles; neither published host
-  // models the slot yet. The TypeScript projector already emits `editOpKey`, so
-  // that entry clears the day an @fuaran-ui/* release models it and is pinned
-  // here. fuaran-py 0.12.0's manifest leaves `kindFields` uncovered, so the
-  // Python entry stands as a declared residual rather than a computed one; its
-  // projector learns the keyword with the host release that accepts it.
+  // arm round-trips it on the tier this repo compiles, and the TypeScript arm
+  // since the @fuaran-ui/* set this repo pins modelled the slot (ops 0.35.0,
+  // Phase 3092). fuaran-py 0.12.0's manifest leaves `kindFields` uncovered, so
+  // the Python entry stands as a declared residual rather than a computed one;
+  // its projector learns the keyword with the host release that accepts it.
   [
     'grid-edit-record',
     [
-      {
-        arm: 'typescript',
-        construct: 'DataGrid.editOpKey',
-        class: 'host',
-        owner: 'fuaran-ts',
-        phase: 'fuaran#2750',
-        reason:
-          'DataGrid.editOpKey is specified from the 0.110.0 tier (its Phase 2750); the @fuaran-ui/* v0.33.6 set this repo pins (ops 0.34.0, ui 0.29.0) does not model it, so the encoder drops the member',
-      },
       {
         arm: 'python',
         construct: 'DataGrid.edit_op_key',
@@ -374,28 +364,34 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
       },
     ],
   ],
-  // 4 — the Curve form field (Phase 2755, the 0.111.0 tier). The F# arm
-  // round-trips all four fixtures on the tier this repo compiles, and the Python
-  // arm's host manifest names the case unmodelled, so only the TypeScript arm
-  // lists them: the @fuaran-ui/* v0.33.6 set this repo pins has no Curve case,
-  // and each entry clears the day an @fuaran-ui/ui release that models it is on
-  // npm and pinned here.
-  ...['filters-curve', 'form-curve', 'form-curve-state', 'form-curve-static'].map(
-    (id): [string, readonly QuarantineEntry[]] => [
-      id,
-      [
-        {
-          arm: 'typescript',
-          construct: 'formFieldKind.curve',
-          class: 'host',
-          owner: 'fuaran-ts',
-          phase: 'fuaran#2755',
-          reason:
-            'the Curve form field is specified from the 0.111.0 tier (its Phase 2755); @fuaran-ui/ui 0.29.0, the newest npm release this repo can pin, has no Curve case, so the projected field falls back to Text',
-        },
-      ],
+  // 4 — the interactive Drawing slots (Phases 3076 and 3077, the 0.114.0 tier,
+  // in scope since Phase 3092 pinned it). The F# and TypeScript arms round-trip
+  // all five fixtures; fuaran-ui 0.12.0 on PyPI has no `manipulation` or
+  // `handles` field on its Drawing record, and its manifest leaves `kindFields`
+  // uncovered, so each stands as a declared residual like the grid entry above.
+  // The projector learns both keywords with the host release that accepts them.
+  ...(
+    [
+      ['drawing-handles', 'handles', 'fuaran#3077'],
+      ['drawing-handles-1d', 'handles', 'fuaran#3077'],
+      ['drawing-manipulation', 'manipulation', 'fuaran#3076'],
+      ['drawing-manipulation-minimal', 'manipulation', 'fuaran#3076'],
+      ['drawing-manipulation-and-handles', 'manipulation', 'fuaran#3076'],
+    ] as const
+  ).map(([id, field, phase]): [string, readonly QuarantineEntry[]] => [
+    id,
+    [
+      {
+        arm: 'python',
+        construct: `Drawing.${field}`,
+        class: 'host',
+        owner: 'fuaran-py',
+        phase,
+        reason: `Drawing.${field} is specified from the 0.114.0 tier (its Phase ${phase.slice(7)}); fuaran-ui 0.12.0 on PyPI, the pinned Python host, has no ${field} field`,
+        residual: { family: 'kindFields', scopeKey: 'Drawing' },
+      },
     ],
-  ),
+  ]),
 ]);
 
 /** Every entry this arm owns, keyed by fixture id. */
@@ -427,8 +423,8 @@ const emptyTally = (): ArmTally => ({ host: 0, projector: 0, both: 0 });
  * each carried their own counts; prose cannot be wrong out loud.
  */
 export const QUARANTINE_CENSUS: Readonly<Record<Arm, ArmTally>> = {
-  typescript: { host: 7, projector: 0, both: 0 },
-  python: { host: 5, projector: 0, both: 0 },
+  typescript: { host: 2, projector: 0, both: 0 },
+  python: { host: 10, projector: 0, both: 0 },
   // The F# arm holds NONE, and its emptiness is an assertion of its own
   // (fuaran#1657) — every node fixture is required to compile, execute and
   // re-encode byte-identically there. See `fsharp.test.ts`.

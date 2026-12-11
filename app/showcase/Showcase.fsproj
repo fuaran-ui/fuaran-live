@@ -157,6 +157,10 @@
          and refinable table fragments (Phases 2752, 2753), compiled from the
          fable/ sources the package carries since 0.109.1 (Phase 2874). -->
     <PackageReference Include="Fuaran.UI.Fragments" Version="$(FuaranUIVersion)" />
+    <!-- The theme manifest and its stylesheet bridge (ThemeBridge.emitCss),
+         whose value floor shipped at 0.114.0 (Phase 3091). Fable-source-packed;
+         referenced here so the pages that draw on it compile against the tier. -->
+    <PackageReference Include="Fuaran.UI.ThemeManifest" Version="$(FuaranUIVersion)" />
     <!-- The Pattern Bank's signature search and the Versioning Envelope page's
          negotiation substrate. Fable-source-packed; at FuaranCoreVersion, the
          Core version the tier declares. -->

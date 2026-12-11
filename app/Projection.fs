@@ -1829,6 +1829,40 @@ let private tsFieldKindLit (ab: AutoBind) (v: JsonValue) : string =
          | None -> [])
       @ [ "value", value ]
     )
+  // Phase 2755 — the curve editor (modelled by @fuaran-ui/ui from 0.30.0).
+  // `method` is required in memory and omitted on the wire at `linear`. A form
+  // field's auto-binding default is the seeded two-knot line across the
+  // declared scales (`seededCurve`), so it is rebuilt from `x` and `y` here
+  // rather than read from `ctrlDefault`, which knows only the kind.
+  | "Curve" ->
+    let xs = fieldReq "x" v
+    let ys = fieldReq "y" v
+
+    let scale (s: JsonValue) =
+      tsInline [ "min", numLit (numOf "min" s); "max", numLit (numOf "max" s) ]
+
+    let value =
+      match JsonValue.tryField "value" v, ab with
+      | None, AutoBind.Form id ->
+        "binding.state("
+        + qs id
+        + ", [["
+        + numLit (numOf "min" xs)
+        + ", "
+        + numLit (numOf "min" ys)
+        + "], ["
+        + numLit (numOf "max" xs)
+        + ", "
+        + numLit (numOf "max" ys)
+        + "]])"
+      | _ -> value
+
+    tsInline (
+      [ "kind", qs "Curve"
+        "method", qs (optStr "method" v |> Option.defaultValue "linear") ]
+      @ handler "onChange"
+      @ [ "value", value; "x", scale xs; "y", scale ys ]
+    )
   | _ -> tsInline ([ "kind", qs "Text" ] @ handler "onChange" @ [ "value", value ])
 
 /// A `FormField`'s declared constraint (Phase 864) — the ACCEPTED SET, where
@@ -2216,12 +2250,22 @@ let private tsGridColumnErased (v: JsonValue) : string =
 /// `Drawing` (Phase 524) has no smart ctor, so it projects as the typed in-memory
 /// spec literal: the wire tree is walked structurally (`$type` → `kind`; `Static`
 /// bindings ride `{ kind: 'Static', value }`); the `text` / `description` /
-/// `title` slots — and a `DrawStyle.tip` — are `TextSource`, wrapped as
-/// `Literal` from their bare string. A `tip` already in envelope form
-/// (`Bound` / `I18n`) walks structurally and needs no wrapping.
+/// `title` slots — a `DrawStyle.tip` and a `DrawingHandle.label` too — are
+/// `TextSource`, wrapped as `Literal` from their bare string. One already in
+/// envelope form (`Bound` / `I18n`) walks structurally and needs no wrapping.
+/// A handle's `xBounds` / `yBounds` is the wire's `{min, max}` pair, held in
+/// memory as the `[min, max]` tuple (the `Range` precedent).
 let rec private tsDrawingConv (key: string) (v: JsonValue) : string =
   match v with
-  | JString s when key = "text" || key = "description" || key = "title" || key = "tip" ->
+  | JObject _ when key = "xBounds" || key = "yBounds" ->
+    "[" + numLit (numOf "min" v) + ", " + numLit (numOf "max" v) + "]"
+  | JString s when
+    key = "text"
+    || key = "description"
+    || key = "title"
+    || key = "tip"
+    || key = "label"
+    ->
     "{ kind: 'Literal', value: " + qs s + " }"
   | JNull -> "undefined"
   | JBool b -> boolLit b
@@ -6296,9 +6340,39 @@ let private fsRecordTable: (string * string * string list) list =
        "StrokeWidth|strokeWidth|?|B<f>"
        "TextAnchor|textAnchor|?|E:TextAnchor"
        "Tip|tip|?|U:TextSource" ])
+    ("DrawingAxisBinding",
+     "",
+     [ "Initial|initial|?|f"
+       "Max|max|?|f"
+       "Min|min|?|f"
+       "Sensitivity|sensitivity|?|f"
+       "StateKey|stateKey|!|s"
+       "Step|step|?|f" ])
+    ("DrawingHandle",
+     "",
+     [ "HitRadius|hitRadius|?|f"
+       "Id|id|!|s"
+       "Label|label|!|U:TextSource"
+       "Step|step|?|f"
+       "X|x|?|f"
+       "XBounds|xBounds|?|R:RangePair"
+       "XStateKey|xStateKey|?|s"
+       "Y|y|?|f"
+       "YBounds|yBounds|?|R:RangePair"
+       "YStateKey|yStateKey|?|s" ])
+    ("DrawingManipulation",
+     "",
+     [ "PanX|panX|?|R:DrawingAxisBinding"
+       "PanY|panY|?|R:DrawingAxisBinding"
+       "Reset|reset|=false|b"
+       "X|x|?|R:DrawingAxisBinding"
+       "Y|y|?|R:DrawingAxisBinding"
+       "Zoom|zoom|?|R:DrawingAxisBinding" ])
     ("DrawingSpec",
      "Drawing",
      [ "Description|description|?|U:TextSource"
+       "Handles|handles|=[]|L<R:DrawingHandle>"
+       "Manipulation|manipulation|?|R:DrawingManipulation"
        "Shapes|shapes|!|L<U:Shape>"
        "Style|style|!|R:DrawStyle"
        "Title|title|?|U:TextSource"

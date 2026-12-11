@@ -9,26 +9,26 @@ importers:
   .:
     dependencies:
       '@fuaran-ui/ai-tools':
-        specifier: ^0.14.4
-        version: 0.14.4(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)(react@19.2.8)
+        specifier: ^0.14.5
+        version: 0.14.5(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)(react@19.2.8)
       '@fuaran-ui/charts':
-        specifier: ^0.16.0
-        version: 0.16.0(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)
+        specifier: ^0.17.0
+        version: 0.17.0(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)
       '@fuaran-ui/op-stream':
-        specifier: ^0.12.3
-        version: 0.12.3(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)
+        specifier: ^0.12.4
+        version: 0.12.4(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)
       '@fuaran-ui/ops':
-        specifier: ^0.34.0
-        version: 0.34.0(@fuaran-ui/schema@0.29.0)
+        specifier: ^0.35.0
+        version: 0.35.0(@fuaran-ui/schema@0.30.0)
       '@fuaran-ui/renderer':
-        specifier: ^0.30.0
-        version: 0.30.0(@fuaran-ui/ai-tools@0.14.4(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)(react@19.2.8))(@fuaran-ui/charts@0.16.0(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0))(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        specifier: ^0.31.0
+        version: 0.31.0(@fuaran-ui/ai-tools@0.14.5(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)(react@19.2.8))(@fuaran-ui/charts@0.17.0(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0))(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@fuaran-ui/schema':
-        specifier: ^0.29.0
-        version: 0.29.0
+        specifier: ^0.30.0
+        version: 0.30.0
       '@fuaran-ui/ui':
-        specifier: ^0.29.0
-        version: 0.29.0(@fuaran-ui/schema@0.29.0)
+        specifier: ^0.30.0
+        version: 0.30.0(@fuaran-ui/schema@0.30.0)
       katex:
         specifier: ^0.16.11
         version: 0.16.47
@@ -455,41 +455,41 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fuaran-ui/ai-tools@0.14.4':
-    resolution: {integrity: sha512-L/ZIVfL3eqlcqT4n7/C77G6vcqDzbq7ZCsmgYusjZ+j8+2+FBhJ619iutj890Le1A1TChFGPM7pXfoFBYeRLaA==}
+  '@fuaran-ui/ai-tools@0.14.5':
+    resolution: {integrity: sha512-3L+mOAAcUqZO4AE132cLzAjZPTqWSAFFYNtWyMgNoS5DlkU4B5q+C2qL5+VuGf2lCXpqviQghsBYSrZgOxP8dQ==}
     peerDependencies:
-      '@fuaran-ui/ops': ^0.34.0
-      '@fuaran-ui/schema': ^0.29.0
+      '@fuaran-ui/ops': ^0.35.0
+      '@fuaran-ui/schema': ^0.30.0
       react: ^19.0.0
     peerDependenciesMeta:
       react:
         optional: true
 
-  '@fuaran-ui/charts@0.16.0':
-    resolution: {integrity: sha512-bdQMG30zHSEiqlT9Q6a7A3tbgvCCUvBCiG0OLqxlGCXsORrPVmOh2d0tevkyxJICnwQFL77noEA4CximdDY9Qg==}
+  '@fuaran-ui/charts@0.17.0':
+    resolution: {integrity: sha512-JnsN0u1gY5JGv1cPl4YSN8mg3Tcg1TsPEmp2Zt/QXW9t3lT1SyCqkphoyoJSY6MNI9kmiOJCJzALSqwYjJSN7w==}
     peerDependencies:
-      '@fuaran-ui/ops': ^0.34.0
-      '@fuaran-ui/schema': ^0.29.0
+      '@fuaran-ui/ops': ^0.35.0
+      '@fuaran-ui/schema': ^0.30.0
 
-  '@fuaran-ui/op-stream@0.12.3':
-    resolution: {integrity: sha512-dnRDbu3yBn7mSGoty/7ll1O+zbs4ewUEdTt+JHcexEOKgpOeyVlBEG5iNLET0coWHlUmi6T2z+3JzpFSh4GFrg==}
+  '@fuaran-ui/op-stream@0.12.4':
+    resolution: {integrity: sha512-jGOilSPWEafw1LnI4wpFEXO2spkgRiDr8QHu7KarVCZw+wtD7g5j73wTXKr5ktpmTYKAHh/PDRsCAyE5YuBYiA==}
     peerDependencies:
-      '@fuaran-ui/ops': ^0.34.0
-      '@fuaran-ui/schema': ^0.29.0
+      '@fuaran-ui/ops': ^0.35.0
+      '@fuaran-ui/schema': ^0.30.0
 
-  '@fuaran-ui/ops@0.34.0':
-    resolution: {integrity: sha512-SJchDa6TiOW5HHbNzosO6oJWmR4F/d8GH+X3mPrY/TgqQOcgoSKkARwbsfCzDW7kOgC8kDSGon7rm8mFId7VaQ==}
+  '@fuaran-ui/ops@0.35.0':
+    resolution: {integrity: sha512-wXsPPqsDX60HPS4DufLmE38NBmriHCm0R+EQXKYOxpRCQgxFxhh6mde79JIu329WzBFiuGTNV2ktbpaSS4/n9g==}
     peerDependencies:
-      '@fuaran-ui/schema': ^0.29.0
+      '@fuaran-ui/schema': ^0.30.0
 
-  '@fuaran-ui/renderer@0.30.0':
-    resolution: {integrity: sha512-Z/AFSQeqjp4OOwzpoaxP/NDlbagQQtBjqzEfSOshLPLIR4wpqIK6F+rMai8bxg18x9czTVRfJUMSTvoywYd3+w==}
+  '@fuaran-ui/renderer@0.31.0':
+    resolution: {integrity: sha512-ndcoR8AJoLpADZK2PQO+jO89WmToLEMXT/QM0weXjCPe/1SBcYQynU79JDSA/moBDrzRSnTbapL7TsuYKtCE4Q==}
     peerDependencies:
-      '@fuaran-ui/ai-tools': ^0.14.4
-      '@fuaran-ui/charts': ^0.16.0
-      '@fuaran-ui/ops': ^0.34.0
-      '@fuaran-ui/schema': ^0.29.0
-      '@fuaran-ui/telemetry': ^0.11.1
+      '@fuaran-ui/ai-tools': ^0.14.5
+      '@fuaran-ui/charts': ^0.17.0
+      '@fuaran-ui/ops': ^0.35.0
+      '@fuaran-ui/schema': ^0.30.0
+      '@fuaran-ui/telemetry': ^0.12.0
       react: ^19.0.0
       react-dom: ^19.0.0
     peerDependenciesMeta:
@@ -498,13 +498,13 @@ packages:
       '@fuaran-ui/telemetry':
         optional: true
 
-  '@fuaran-ui/schema@0.29.0':
-    resolution: {integrity: sha512-y3dRvEDQ4AWqHeabvcbdw6AV882Jh+muGZaUBrhh+Tx/mFzcFfCB8jshsDK9BoLefhqrmqZPA4uBXkyMsB0zxA==}
+  '@fuaran-ui/schema@0.30.0':
+    resolution: {integrity: sha512-qjz8ZazaqcpGpTNLjl6uv+cJmPfRUnBBgqcsfzHMT+IrscPG6xYhVIm3fbJfsDbFAPGfdG2GzdWb6VlCnpVwLw==}
 
-  '@fuaran-ui/ui@0.29.0':
-    resolution: {integrity: sha512-7O81KUDrN9794T7dGkrhzeUYapaIDpcOdebs3ZGRhJjCrejqAU9Vc9yzUGsKJj0hI0MrEjkTfdwVCXdEjOMGog==}
+  '@fuaran-ui/ui@0.30.0':
+    resolution: {integrity: sha512-Q/cFAcqGd+8Ws7njJQ+QpszFanBXqYhS9EXH1vo3waM2T/cfiqkiVQe31bOa19ElHmwBStMU9RUDzXjQ+e3ubQ==}
     peerDependencies:
-      '@fuaran-ui/schema': ^0.29.0
+      '@fuaran-ui/schema': ^0.30.0
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1370,43 +1370,43 @@ snapshots:
   '@esbuild/win32-x64@0.25.12':
     optional: true
 
-  '@fuaran-ui/ai-tools@0.14.4(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)(react@19.2.8)':
+  '@fuaran-ui/ai-tools@0.14.5(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)(react@19.2.8)':
     dependencies:
-      '@fuaran-ui/ops': 0.34.0(@fuaran-ui/schema@0.29.0)
-      '@fuaran-ui/schema': 0.29.0
+      '@fuaran-ui/ops': 0.35.0(@fuaran-ui/schema@0.30.0)
+      '@fuaran-ui/schema': 0.30.0
     optionalDependencies:
       react: 19.2.8
 
-  '@fuaran-ui/charts@0.16.0(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)':
+  '@fuaran-ui/charts@0.17.0(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)':
     dependencies:
-      '@fuaran-ui/ops': 0.34.0(@fuaran-ui/schema@0.29.0)
-      '@fuaran-ui/schema': 0.29.0
+      '@fuaran-ui/ops': 0.35.0(@fuaran-ui/schema@0.30.0)
+      '@fuaran-ui/schema': 0.30.0
 
-  '@fuaran-ui/op-stream@0.12.3(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)':
+  '@fuaran-ui/op-stream@0.12.4(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)':
     dependencies:
-      '@fuaran-ui/ops': 0.34.0(@fuaran-ui/schema@0.29.0)
-      '@fuaran-ui/schema': 0.29.0
+      '@fuaran-ui/ops': 0.35.0(@fuaran-ui/schema@0.30.0)
+      '@fuaran-ui/schema': 0.30.0
 
-  '@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0)':
+  '@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0)':
     dependencies:
-      '@fuaran-ui/schema': 0.29.0
+      '@fuaran-ui/schema': 0.30.0
 
-  '@fuaran-ui/renderer@0.30.0(@fuaran-ui/ai-tools@0.14.4(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)(react@19.2.8))(@fuaran-ui/charts@0.16.0(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0))(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@fuaran-ui/renderer@0.31.0(@fuaran-ui/ai-tools@0.14.5(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)(react@19.2.8))(@fuaran-ui/charts@0.17.0(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0))(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@fuaran-ui/ai-tools': 0.14.4(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)(react@19.2.8)
-      '@fuaran-ui/ops': 0.34.0(@fuaran-ui/schema@0.29.0)
-      '@fuaran-ui/schema': 0.29.0
+      '@fuaran-ui/ai-tools': 0.14.5(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)(react@19.2.8)
+      '@fuaran-ui/ops': 0.35.0(@fuaran-ui/schema@0.30.0)
+      '@fuaran-ui/schema': 0.30.0
       katex: 0.16.47
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
     optionalDependencies:
-      '@fuaran-ui/charts': 0.16.0(@fuaran-ui/ops@0.34.0(@fuaran-ui/schema@0.29.0))(@fuaran-ui/schema@0.29.0)
+      '@fuaran-ui/charts': 0.17.0(@fuaran-ui/ops@0.35.0(@fuaran-ui/schema@0.30.0))(@fuaran-ui/schema@0.30.0)
 
-  '@fuaran-ui/schema@0.29.0': {}
+  '@fuaran-ui/schema@0.30.0': {}
 
-  '@fuaran-ui/ui@0.29.0(@fuaran-ui/schema@0.29.0)':
+  '@fuaran-ui/ui@0.30.0(@fuaran-ui/schema@0.30.0)':
     dependencies:
-      '@fuaran-ui/schema': 0.29.0
+      '@fuaran-ui/schema': 0.30.0
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

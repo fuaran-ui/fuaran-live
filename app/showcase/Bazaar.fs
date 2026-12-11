@@ -197,7 +197,8 @@ let private BazaarView () : ReactElement =
                         [ prop.className "bz-manifest"
                           prop.children
                             [ Html.span [ prop.className "bz-manifest-tag"; prop.text "asks for:" ]
-                              for c in s.Manifest -> Html.span [ prop.className "bz-cap"; prop.text (plainLabel c) ] ] ]
+                              for c in s.Manifest do
+                                Html.span [ prop.className "bz-cap"; prop.text (plainLabel c) ] ] ]
                       Html.button
                         [ prop.className "bz-add-btn"
                           prop.text "Mount →"

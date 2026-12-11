@@ -29,7 +29,6 @@ module Fuaran.Showcase.BringYourOwnTokens
 //  else: every output below is recomputed from the bound manifest alone.
 // ============================================================================
 
-open Fable.Core.JsInterop
 open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -310,42 +309,6 @@ let sampleApp: Node<unit> =
               [ Fuaran.markdown "byot-c1" "**Notes written:** 23"
                 Fuaran.markdown "byot-c2" "**Shared with:** 4 people" ] } ]
 
-// ─── The real style observer, read back from the DOM ────────────────────────
-
-let private readNodeStyles: string -> obj array =
-  import "readNodeStyles" "./infinite-skins-audit.ts"
-
-let private toRgba (o: obj) : Rgba =
-  let r: float = o?r
-  let g: float = o?g
-  let b: float = o?b
-  let a: float = o?a
-  Rgba.rgba r g b a
-
-/// The shipped WCAG derivation over the stage's computed colours: one entry
-/// per flagged text-painting element, labelled by its text.
-let private auditStage () : (string * StyleFlag) list =
-  readNodeStyles ("." + StageClass)
-  |> Array.toList
-  |> List.collect (fun o ->
-    let label: string = o?label
-    let layers: obj array = o?bgLayers
-
-    let input: Flags.StyleInput =
-      { Foreground = toRgba (o?fg)
-        BackgroundLayers = layers |> Array.toList |> List.map toRgba
-        FontFamily = None
-        EmittedTone = None }
-
-    Flags.derive StyleObserverOptions.defaults input |> List.map (fun f -> label, f))
-
-let private flagText (flag: StyleFlag) : string =
-  match flag with
-  | StyleFlag.ContrastBelowAA ratio -> sprintf "ContrastBelowAA – %.2f:1 (needs 4.5:1)" ratio
-  | StyleFlag.InvisibleText ratio -> sprintf "InvisibleText – %.2f:1" ratio
-  | StyleFlag.AccentIndistinct ratio -> sprintf "AccentIndistinct – %.2f:1" ratio
-  | other -> sprintf "%A" other
-
 // ─── The page ───────────────────────────────────────────────────────────────
 
 let private roleLabel (role: ManifestRole) : string =
@@ -419,7 +382,10 @@ let private BringYourOwnTokensView () : ReactElement =
 
   // Re-audit after React commits the new stylesheet; reading computed styles
   // forces the recalc, so the colours read back are the ones on screen.
-  React.useEffect ((fun () -> setFlags (auditStage ())), [| box format; box text; box bindings |])
+  React.useEffect (
+    (fun () -> setFlags (ContrastReadBack.audit ("." + StageClass))),
+    [| box format; box text; box bindings |]
+  )
 
   let loadPreset (p: Preset) =
     setFormat p.Format
@@ -564,7 +530,7 @@ let private BringYourOwnTokensView () : ReactElement =
                          Html.li
                            [ prop.className "sk-audit-item"
                              prop.children
-                               [ Html.code [ prop.className "sk-audit-flag"; prop.text (flagText f) ]
+                               [ Html.code [ prop.className "sk-audit-flag"; prop.text (ContrastReadBack.flagText f) ]
                                  Html.span [ prop.className "sk-audit-node"; prop.text ("“" + label + "”") ] ] ] ] ]) ] ]
 
   let appPanel =

@@ -19,7 +19,6 @@ module Fuaran.Showcase.Skins
 //  rendered UI, not a guess. Accessibility as a fact about UI-as-data.
 // ============================================================================
 
-open Fable.Core.JsInterop
 open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -27,7 +26,6 @@ open Fuaran.UI.Renderer
 open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.StyleObserver
-open Fuaran.UI.StyleObserver.Flags
 
 // ─── The five design systems (theme values over ONE tree) ───────────────────
 
@@ -186,47 +184,6 @@ let private treeJson: string = CanonicalJson.encodeNode appTree
 let private shortHash (h: string) : string =
   if h.Length > 12 then h.Substring(0, 12) else h
 
-// ─── The real style observer, read back from the DOM ────────────────────────
-
-let private readNodeStyles: unit -> obj array =
-  import "readNodeStyles" "./infinite-skins-audit.ts"
-
-let private toRgba (o: obj) : Rgba =
-  let r: float = o?r
-  let g: float = o?g
-  let b: float = o?b
-  let a: float = o?a
-  Rgba.rgba r g b a
-
-/// Run the shipped manifest-free WCAG derivation over the real computed colours
-/// of every text-painting node. Returns the flagged nodes only.
-let private auditFlags () : (string * StyleFlag) list =
-  readNodeStyles ()
-  |> Array.toList
-  |> List.collect (fun o ->
-    let label: string = o?label
-    let fg = toRgba (o?fg)
-    let layers = (o?bgLayers: obj array) |> Array.toList |> List.map toRgba
-
-    let input: StyleInput =
-      { Foreground = fg
-        BackgroundLayers = layers
-        FontFamily = None
-        EmittedTone = None }
-
-    Flags.derive StyleObserverOptions.defaults input |> List.map (fun f -> label, f))
-
-let private flagText (flag: StyleFlag) : string =
-  match flag with
-  | StyleFlag.ContrastBelowAA ratio -> sprintf "ContrastBelowAA – %.2f:1 (needs 4.5:1)" ratio
-  | StyleFlag.InvisibleText ratio -> sprintf "InvisibleText – %.2f:1 (all but invisible)" ratio
-  | StyleFlag.AccentIndistinct ratio -> sprintf "AccentIndistinct – %.2f:1" ratio
-  | StyleFlag.TokenResolutionFailed slot -> sprintf "TokenResolutionFailed – %s" slot
-  | StyleFlag.OffPaletteColour value -> sprintf "OffPaletteColour – %s" value
-  | StyleFlag.UsageBudgetExceeded(t, _, o) -> sprintf "UsageBudgetExceeded – %s (%.0f%%)" t o
-  | StyleFlag.ContrastBelowDeclaredFloor(role, ratio, floor) ->
-    sprintf "ContrastBelowDeclaredFloor – %s %.2f:1 < %.2f:1" role ratio floor
-
 // ─── The page (a Feliz function component with its own hooks) ────────────────
 
 [<ReactComponent>]
@@ -247,15 +204,11 @@ let private SkinsView () : ReactElement =
     | Some hex -> hex
     | None -> skin.BrandFg
 
-  // Re-audit after the browser has actually repainted the new theme / brand.
-  // A double requestAnimationFrame waits for style recalc + paint, so the
-  // computed colours we read back are the ones the visitor now sees (a fixed
-  // timeout races React 19's concurrent re-render).
   // Re-audit whenever the skin or brand changes. The effect runs after React
   // has committed the new theme <style>, and reading getComputedStyle forces a
   // synchronous style recalc – so the colours we read back are the ones the
   // visitor now sees, with no timer race.
-  React.useEffect ((fun () -> setFlags (auditFlags ())), [| box activeIdx; box brandOverride |])
+  React.useEffect ((fun () -> setFlags (ContrastReadBack.audit ".sk-stage")), [| box activeIdx; box brandOverride |])
 
   let themeRail =
     Html.div
@@ -343,7 +296,7 @@ let private SkinsView () : ReactElement =
                          Html.li
                            [ prop.className "sk-audit-item"
                              prop.children
-                               [ Html.code [ prop.className "sk-audit-flag"; prop.text (flagText f) ]
+                               [ Html.code [ prop.className "sk-audit-flag"; prop.text (ContrastReadBack.flagText f) ]
                                  Html.span [ prop.className "sk-audit-node"; prop.text ("“" + label + "”") ] ] ] ] ]) ] ]
 
   let wireDrawer =

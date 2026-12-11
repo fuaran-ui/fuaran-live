@@ -105,7 +105,7 @@ let private items: TreeItem list =
 let private catalogue: Node<obj> =
   Fuaran.treeSpec
     "ol-tree"
-    { Defaults.tree<obj> with
+    { Defaults.tree with
         Items = items
         ExpandedStateKey = Some kExpanded
         SelectionStateKey = Some kSelected }

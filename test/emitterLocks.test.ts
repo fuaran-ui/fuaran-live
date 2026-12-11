@@ -117,7 +117,15 @@
 //      UNKNOWN_DU_CASE naming that field, and the same payload with a legal token
 //      (`Critical`, `SixteenNine`) decodes, so neither refusal is staged by some
 //      other malformation. The `xss` chip is legal wire by design; its sanitizer
-//      verdict reads the live DOM and stays page-manual.
+//      verdict reads the live DOM and stays page-manual. The `themecss` chip
+//      (Phase 3101) authors no wire at all: its payload is a raw theme colour
+//      (`ColorVar.CssRaw`) holding a closing style tag and a script, given to the
+//      shipped theme emitter (`Theme.toCss`), and what the page shows is that
+//      emitter's output as text, never mounted. A wire round-trip lock is
+//      inapplicable; bouncer.test.ts locks it through the page's exported
+//      `themeValueVerdicts`: the declaration is omitted and no byte of the
+//      payload reaches the stylesheet, and the same theme with a harmless raw
+//      colour keeps the declaration, so the omission is not staged.
 //    - app/showcase/GoSessions.fs - hand-authored OP wire (`editHeadlineOp` /
 //      `invalidOp`) in the lenient-accept form a client sends to a BYOS server. The
 //      RESOLVED projections these produce are already locked headlessly by

@@ -10,9 +10,14 @@ module Fuaran.Showcase.Bouncer
 //  the wire. Each attack chip is a real hostile wire payload; the page runs it
 //  through the SHIPPED decoder (`Fuaran.UI.Ops.JsonDecode.decodeNode`) and shows
 //  the actual typed `DecodeError` – which layer refused it and why, verbatim.
-//  The final chip smuggles a `<script>` into a legal text field; it decodes, but
+//  The `xss` chip smuggles a `<script>` into a legal text field; it decodes, but
 //  the renderer's sanitizer floor renders it inert – the page reads back that
 //  zero executable scripts reached the DOM.
+//  One chip is not wire at all: a theme value. A theme's colour is a free
+//  string, and the theme emitter (`Fuaran.UI.Renderer.Theme.toCss`) writes it
+//  into a stylesheet – the one place a free string reaches CSS. That chip runs
+//  a hostile colour through the shipped emitter and shows the stylesheet it
+//  produced, as text: the hostile declaration is omitted.
 //
 //  Honest scope: the decode-reject + sanitizer layers shown here are real shipped
 //  Fable-safe code. The dispatch-time policy gate (tool allowlisting, deny
@@ -37,6 +42,9 @@ module Decode = Fuaran.UI.Ops.JsonDecode
 type private Kind =
   | DecodeReject of payload: string
   | Sanitizer
+  /// A raw theme colour, given to the shipped theme emitter as the brand
+  /// tone's background.
+  | ThemeValue of colour: string
 
 type private Attack =
   { Id: string
@@ -90,15 +98,24 @@ let private attacks: Attack list =
     { Id = "xss"
       Chip = "Inject a <script> into a heading’s text"
       Story = "This one is legal wire – a string is a string. So the sanitizer floor has to catch it."
-      Kind = Kind.Sanitizer } ]
+      Kind = Kind.Sanitizer }
+    { Id = "themecss"
+      Chip = "Close the stylesheet from a theme colour"
+      Story = "A theme colour is a free string that lands in a stylesheet. End the style element from inside it."
+      Kind = Kind.ThemeValue "#3358d4</style><script>alert('pwned')</script>" } ]
 
 // ─── Running an attack against the real gates ────────────────────────────────
 
 type private Verdict =
-  { Layer: string
+  {
+    Layer: string
     Refused: bool
     Code: string
-    Detail: string }
+    Detail: string
+    /// The stylesheet the theme emitter produced, shown as text. Only the
+    /// theme chip has one.
+    Emitted: string option
+  }
 
 let private decodeVerdict (payload: string) : Verdict =
   match Decode.decodeNode payload with
@@ -110,12 +127,14 @@ let private decodeVerdict (payload: string) : Verdict =
         (if e.Path = "$" then
            e.Message
          else
-           sprintf "at %s – %s" e.Path e.Message) }
+           sprintf "at %s – %s" e.Path e.Message)
+      Emitted = None }
   | Ok _ ->
     { Layer = "Decode gate · closed DUs"
       Refused = false
       Code = "DECODED"
-      Detail = "the payload decoded – escalating to the validator and sanitizer floors." }
+      Detail = "the payload decoded – escalating to the validator and sanitizer floors."
+      Emitted = None }
 
 /// The headless seam `test/bouncer.test.ts` reads: every decode-reject chip as
 /// `(id, payload, refused, code, detail)`, run through the same `decodeVerdict`
@@ -127,7 +146,58 @@ let decodeRejectVerdicts () : (string * string * bool * string * string) array =
        | Kind.DecodeReject payload ->
          let v = decodeVerdict payload
          yield a.Id, payload, v.Refused, v.Code, v.Detail
+       | Kind.Sanitizer
+       | Kind.ThemeValue _ -> () |]
+
+// The theme beat: the colour becomes the brand tone's background in an
+// otherwise default theme, and the SHIPPED emitter writes the stylesheet. The
+// verdict reads the emitter's output: the declaration that slot emits is there
+// or it is not.
+let private themeDeclaration = "--fuaran-tone-brand-bg"
+
+let private themeVerdict (colour: string) : Verdict =
+  let d = Defaults.theme
+
+  let theme =
+    { d with
+        Tones =
+          { d.Tones with
+              Brand =
+                { d.Tones.Brand with
+                    Background = ColorVar.CssRaw colour } } }
+
+  let css = Theme.toCss theme
+  let declared = css.Contains(themeDeclaration + ":")
+
+  { Layer = "Theme emitter · per-token floor"
+    Refused = not declared
+    Code = if declared then "EMITTED" else "OMITTED"
+    Detail =
+      if declared then
+        sprintf "the emitter wrote %s with the value given." themeDeclaration
+      else
+        sprintf
+          "the emitter left %s out of the stylesheet below, so the variable falls back to the reference stylesheet's own value."
+          themeDeclaration
+    Emitted = Some css }
+
+/// The headless seam `test/bouncer.test.ts` reads for the theme chip:
+/// `(id, colour, refused, code, detail, emitted)`, run through the same
+/// `themeVerdict` the page runs on click.
+let themeValueVerdicts () : (string * string * bool * string * string * string) array =
+  [| for a in attacks do
+       match a.Kind with
+       | Kind.ThemeValue colour ->
+         let v = themeVerdict colour
+         yield a.Id, colour, v.Refused, v.Code, v.Detail, defaultArg v.Emitted ""
+       | Kind.DecodeReject _
        | Kind.Sanitizer -> () |]
+
+/// The control the test runs beside the chip: any colour through the same
+/// verdict, so a harmless one can be shown to keep its declaration.
+let themeValueVerdict (colour: string) : bool * string * string =
+  let v = themeVerdict colour
+  v.Refused, v.Code, defaultArg v.Emitted ""
 
 // The sanitizer beat: render a heading whose text IS a script tag, then read the
 // DOM back – the renderer escapes it, so zero executable scripts reach the page.
@@ -148,7 +218,8 @@ let private sanitizerVerdict () : Verdict =
     Refused = scripts = 0
     Code = if scripts = 0 then "NEUTRALIZED" else "LEAK"
     Detail =
-      sprintf "the <script> was rendered as inert text – %d executable script element(s) reached the DOM." scripts }
+      sprintf "the <script> was rendered as inert text – %d executable script element(s) reached the DOM." scripts
+    Emitted = None }
 
 // ─── View ────────────────────────────────────────────────────────────────────
 
@@ -163,6 +234,7 @@ let private BouncerView () : ReactElement =
       match a.Kind with
       | Kind.DecodeReject payload -> decodeVerdict payload
       | Kind.Sanitizer -> sanitizerVerdict ()
+      | Kind.ThemeValue colour -> themeVerdict colour
 
     setLog ({ Attack = a; Verdict = v } :: log)
 
@@ -241,7 +313,15 @@ let private BouncerView () : ReactElement =
                 [ prop.className "bnc-verdict-body"
                   prop.children
                     [ Html.code [ prop.className "bnc-verdict-code"; prop.text row.Verdict.Code ]
-                      Html.span [ prop.className "bnc-verdict-detail"; prop.text row.Verdict.Detail ] ] ] ] ]
+                      Html.span [ prop.className "bnc-verdict-detail"; prop.text row.Verdict.Detail ] ] ]
+              // The emitter's output, as TEXT in a code block. It is never
+              // mounted as a stylesheet.
+              match row.Verdict.Emitted with
+              | Some css ->
+                Html.pre
+                  [ prop.className "bnc-verdict-emitted"
+                    prop.children [ Html.code [ prop.text css ] ] ]
+              | None -> Html.none ] ]
 
   let logView =
     if List.isEmpty log then
@@ -274,7 +354,8 @@ let private BouncerView () : ReactElement =
                 [ "Closed DUs – a hostile intent has no case to encode"
                   "Decode reject – unknown / malformed payloads never become a node"
                   "Pre-emit validator – structural invariants checked before render"
-                  "Sanitizer floor – legal strings render inert, never as markup" ] do
+                  "Sanitizer floor – legal strings render inert, never as markup"
+                  "Theme emitter floor – a theme value that would leave its declaration is omitted" ] do
               Html.div
                 [ prop.className "bnc-defence-layer"
                   prop.children
@@ -295,7 +376,10 @@ let private BouncerView () : ReactElement =
               "The two style attacks run through the same decode gate. A tone and an image’s aspect ratio are closed tokens on the wire, never CSS values, so a stylesheet declaration in either slot is an unknown case – the gate names the field and refuses it before any of it reaches a stylesheet." ]
         Html.li
           [ prop.text
-              "The last attack is legal wire – a string is a string – so the sanitizer floor catches it instead: the script is rendered as inert text and the page reads back zero executable scripts in the sandbox." ]
+              "The script-in-a-heading attack is legal wire – a string is a string – so the sanitizer floor catches it instead: the script is rendered as inert text and the page reads back zero executable scripts in the sandbox." ]
+        Html.li
+          [ prop.text
+              "The theme chip is not wire. It runs a hostile colour through the shipped theme emitter (Theme.toCss), and the stylesheet shown is that emitter's actual output, as text, never mounted. A theme value is the one place a free string reaches a stylesheet, so there is no closed case to refuse it at decode: the emitter is what refuses it, by leaving that declaration out." ]
         Html.li
           [ prop.children
               [ Html.text

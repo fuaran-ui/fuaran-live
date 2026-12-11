@@ -279,6 +279,30 @@ let pages: Page list =
       false
       "One guest document framed three times with three different relaxations, reporting on itself — watch the sandbox bite. An embed that asks for nothing gets nothing: the wire-cheapest document is the safest one."
       (fun () -> importValueDynamic Embedded.page)
+    page
+      "bounded-programs"
+      "Bounded Programs as Data"
+      Pillar.Machine
+      None
+      false
+      "Run a closure-free reactive program decoded straight from canonical wire JSON: step forward across Janus reversible branches, spend a finite 3-effect budget until Action.Require halts cleanly, hit InteractionBudget.MaxActions before a runaway cascade runs, and undo via Bennett traces."
+      (fun () -> importValueDynamic BoundedPrograms.page)
+    page
+      "repair-bench"
+      "The Repair Bench"
+      Pillar.Machine
+      None
+      false
+      "Strict decoding refuses malformed LLM JSON by default (Recovery.Off); deliberate JsonDecode.repair fixes bounded bracket defects with named RepairIds, renders the recovered tree live, and refuses ambiguous or out-of-catalogue inputs by name."
+      (fun () -> importValueDynamic RepairBench.page)
+    page
+      "egress-firewall"
+      "The Egress Firewall"
+      Pillar.Machine
+      None
+      false
+      "Switch Fuaran's ambient default-deny EgressPolicy live and watch undeclared origins and mailto: links rewrite to about:blank#fuaran-egress-refused with host-only markers, while javascript: and protocol-relative payloads fail the scheme floor under every policy."
+      (fun () -> importValueDynamic EgressFirewall.page)
 
     // ── 4. Intent, not implementation (12) ───────────────────────────────────
     page
@@ -443,6 +467,30 @@ let pages: Page list =
       false
       "Four lines of Python in the browser – real pandas – and a serverless interactive dashboard appears, patched by ops on re-run."
       (fun () -> importValueDynamic Pandas.page)
+    page
+      "seeded-reproducibility"
+      "Seeded Reproducibility Lab"
+      Pillar.Compute
+      None
+      false
+      "K-means++ clustering, bootstrap percentile intervals, SplitMix64 streams, and Normal/Chi-Square/Fisher-F quantiles — all replayed byte for byte from one declared integer seed, with a live SHA-256 fingerprint and typed k > rows refusal."
+      (fun () -> importValueDynamic SeededReproducibility.page)
+    page
+      "solver-and-units-bench"
+      "The Solver & Units Bench"
+      Pillar.Compute
+      None
+      false
+      "Watch Root.bisect, Root.bracketedNewton and Minimise.goldenSection narrow brackets live on a pure Drawing with explicit StoppingRule attribution and typed refusals — beside DataFrame dimensional unit checking and exact base-10 Decimal arithmetic."
+      (fun () -> importValueDynamic SolverAndUnitsBench.page)
+    page
+      "git-for-pipelines"
+      "Git for Pipelines"
+      Pillar.Compute
+      None
+      false
+      "Lift a dataframe pipeline into an id-addressed PipelineTree: edit steps by structural ops, watch the static schema walk refuse a broken reorder as UnknownColumn before evaluation, diff branches with PipelineTree.derive, and replay the SHA-256 OpStream from empty."
+      (fun () -> importValueDynamic GitForPipelines.page)
 
     // ── 6. Visualisation, geometry & 3D (6) ──────────────────────────────────
     page
@@ -462,6 +510,14 @@ let pages: Page list =
       "Drag the points of a response curve and watch a table, a chart and a total re-score as they move. The knots are one value the pipeline reads by name, exact at every knot and shown as the bytes the control wrote."
       (fun () -> importValueDynamic DragTheCurve.page)
     page
+      "chart-atlas"
+      "The Chart Atlas"
+      Pillar.Visual
+      gCharts
+      false
+      "All six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — over one clean-grid dataset with zero charting libraries: toggle stacking, sort order, temporal ISO-date scales, legend edges, and binned diverging/sequential heatmap ramps live."
+      (fun () -> importValueDynamic ChartAtlas.page)
+    page
       "geometry"
       "Drag the Points"
       Pillar.Visual
@@ -469,6 +525,14 @@ let pages: Page list =
       false
       "Conformal geometric algebra in your browser: drag the points – the circle through three is one outer product, the inside-or-outside sign for a fourth one more, and the Voronoi cells of all seven that same test over every triple, bit for bit the published answers."
       (fun () -> importValueDynamic Geometry.page)
+    page
+      "viewport-3d"
+      "3D Viewport & Handles"
+      Pillar.Visual
+      gGeo3d
+      false
+      "Domain-neutral 3D CAD preview rendered as typed data: orbit, Shift+drag pan, zoom, and switch Perspective/Orthographic on a braced portal frame in Fuaran.UI.Drawing3D while dragging linked 2D elevation handles reshapes the 3D structure live."
+      (fun () -> importValueDynamic Viewport3D.page)
     page
       "magnetic-bivector"
       "The Magnetic Bivector"

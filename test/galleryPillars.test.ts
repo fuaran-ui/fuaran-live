@@ -31,7 +31,7 @@ describe('Showcase gallery — six-pillar information architecture', () => {
     expect(Pillars.pillarBySlug('nonexistent')).toBeUndefined();
   });
 
-  it('registers all 53 exhibits across the six pillars with unique ids and one featured exhibit per pillar', () => {
+  it('registers all 61 exhibits across the six pillars with unique ids and one featured exhibit per pillar', () => {
     const src = readFileSync(join(repoRoot, 'app/showcase/Registry.fs'), 'utf8');
     const entryRe =
       /^\s*page\s*\n\s*"([^"]+)"\s*\n\s*"[^"]+"\s*\n\s*Pillar\.(\w+)\s*\n\s*(?:None|g\w+)\s*\n\s*(true|false)/gm;
@@ -45,8 +45,8 @@ describe('Showcase gallery — six-pillar information architecture', () => {
       }
     }
 
-    expect(entries.length).toBe(53);
-    expect(new Set(entries.map((e) => e.id)).size).toBe(53);
+    expect(entries.length).toBe(61);
+    expect(new Set(entries.map((e) => e.id)).size).toBe(61);
 
     const byPillar = new Map<string, typeof entries>();
     for (const e of entries) {
@@ -65,22 +65,30 @@ describe('Showcase gallery — six-pillar information architecture', () => {
     ]);
 
     for (const [pillar, list] of byPillar) {
-      expect(list.length, `pillar ${pillar} count`).toBeGreaterThanOrEqual(6);
+      expect(list.length, `pillar ${pillar} count`).toBeGreaterThanOrEqual(7);
       const featured = list.filter((e) => e.featured);
       expect(featured.length, `pillar ${pillar} featured count`).toBe(1);
     }
 
-    // Spot-check key placements for the two new pillars.
+    // Spot-check key placements across the pillars.
     const pillarOf = (id: string) => entries.find((e) => e.id === id)?.pillar;
     expect(pillarOf('living-sheet')).toBe('Compute');
     expect(pillarOf('show-your-working')).toBe('Compute');
     expect(pillarOf('pivot-sandbox')).toBe('Compute');
     expect(pillarOf('scenario-desk')).toBe('Compute');
+    expect(pillarOf('seeded-reproducibility')).toBe('Compute');
+    expect(pillarOf('solver-and-units-bench')).toBe('Compute');
+    expect(pillarOf('git-for-pipelines')).toBe('Compute');
+    expect(pillarOf('chart-atlas')).toBe('Visual');
     expect(pillarOf('chart-as-data')).toBe('Visual');
     expect(pillarOf('drag-the-curve')).toBe('Visual');
     expect(pillarOf('geometry')).toBe('Visual');
+    expect(pillarOf('viewport-3d')).toBe('Visual');
     expect(pillarOf('magnetic-bivector')).toBe('Visual');
     expect(pillarOf('method-of-images')).toBe('Visual');
     expect(pillarOf('wavefront-trilateration')).toBe('Visual');
+    expect(pillarOf('bounded-programs')).toBe('Machine');
+    expect(pillarOf('repair-bench')).toBe('Machine');
+    expect(pillarOf('egress-firewall')).toBe('Machine');
   });
 });

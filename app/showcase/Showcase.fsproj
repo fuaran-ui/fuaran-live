@@ -124,6 +124,14 @@
     <Compile Include="testing\ScenarioDeskProbes.fs" />
     <Compile Include="testing\DragTheCurveProbes.fs" />
     <Compile Include="testing\BringYourOwnTokensProbes.fs" />
+    <Compile Include="testing\SeededReproducibilityProbes.fs" />
+    <Compile Include="testing\SolverAndUnitsBenchProbes.fs" />
+    <Compile Include="testing\GitForPipelinesProbes.fs" />
+    <Compile Include="testing\Viewport3DProbes.fs" />
+    <Compile Include="testing\ChartAtlasProbes.fs" />
+    <Compile Include="testing\BoundedProgramsProbes.fs" />
+    <Compile Include="testing\RepairBenchProbes.fs" />
+    <Compile Include="testing\EgressFirewallProbes.fs" />
     <!-- The page registry: after the pages, because it names each page's value;
          it loads each one as its own chunk. -->
     <Compile Include="Registry.fs" />
@@ -169,15 +177,26 @@
          near-plane clipping, painter's sorting, and DrawingManipulation wiring.
          Fable-source-packed; member of the published language tier. -->
     <PackageReference Include="Fuaran.UI.Drawing3D" Version="$(FuaranUIVersion)" />
+    <!-- Ops & Program packages for the Repair Bench (JsonDecode.repair) and
+         Bounded Programs as Data exhibits. Fable-source-packed; tier members. -->
+    <PackageReference Include="Fuaran.UI.Ops" Version="$(FuaranUIVersion)" />
+    <PackageReference Include="Fuaran.UI.Program" Version="$(FuaranUIVersion)" />
     <!-- The Pattern Bank's signature search and the Versioning Envelope page's
          negotiation substrate. Fable-source-packed; at FuaranCoreVersion, the
          Core version the tier declares. -->
     <PackageReference Include="Fuaran.Core.Function" Version="$(FuaranCoreVersion)" />
     <PackageReference Include="Fuaran.Core.OpStream" Version="$(FuaranCoreVersion)" />
     <PackageReference Include="Fuaran.Core.Wire" Version="$(FuaranCoreVersion)" />
-    <!-- The geometry pages: the pinned conformal geometric algebra package and
-         its parametric op-stream algebra, compiled from their fable/ sources
-         like every package here. -->
+    <!-- Domain-generic bounded program runtime for Bounded Programs as Data. -->
+    <PackageReference Include="Fuaran.Program.Runtime" Version="$(FuaranProgramVersion)" />
+    <!-- The Compute packages (public, nuget.org): DataFrame, Elementary,
+         Distributions, Solvers, PipelineTree, and GeometricAlgebra / Ops,
+         compiled from their fable/ sources like every package here. -->
+    <PackageReference Include="Fuaran.Compute.DataFrame" Version="$(FuaranComputeVersion)" />
+    <PackageReference Include="Fuaran.Compute.Elementary" Version="$(FuaranComputeVersion)" />
+    <PackageReference Include="Fuaran.Compute.Distributions" Version="$(FuaranComputeVersion)" />
+    <PackageReference Include="Fuaran.Compute.Solvers" Version="$(FuaranComputeVersion)" />
+    <PackageReference Include="Fuaran.Compute.PipelineTree" Version="$(FuaranComputeVersion)" />
     <PackageReference Include="Fuaran.Compute.GeometricAlgebra" Version="$(FuaranComputeVersion)" />
     <PackageReference Include="Fuaran.Compute.GeometricAlgebraOps" Version="$(FuaranComputeVersion)" />
   </ItemGroup>

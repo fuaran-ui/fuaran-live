@@ -8745,3 +8745,75 @@ polygon.gi-dag-pending {
 .byot-stage * {
   box-sizing: border-box;
 }
+
+/* ── Seeded Reproducibility Lab ───────────────────────────────────────────── */
+.px-seeded-reproducibility svg.fuaran-drawing {
+  display: block;
+  width: 100%;
+  max-width: 52rem;
+  height: auto;
+  margin-bottom: 0.9rem;
+  border: var(--ds-border);
+  border-radius: 6px;
+  background: var(--fuaran-color-elevated, #fff);
+}
+
+/* ── The Solver & Units Bench ─────────────────────────────────────────────── */
+.px-solver-and-units-bench svg.fuaran-drawing {
+  display: block;
+  width: 100%;
+  max-width: 52rem;
+  height: auto;
+  margin-bottom: 0.75rem;
+}
+
+/* ── 3D Viewport & Handles ────────────────────────────────────────────────── */
+.px-viewport-3d .fuaran-drawing-interactive {
+  max-width: 48rem;
+  margin-bottom: 0.65rem;
+  border: var(--ds-border);
+  border-radius: 6px;
+  background: var(--fuaran-color-elevated, #fff);
+  overflow: hidden;
+}
+.px-viewport-3d .fuaran-drawing-interactive svg.fuaran-drawing {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (min-width: 60rem) {
+  .px-viewport-3d [data-fuaran-node-id='vp3d-stages'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+}
+
+/* ── The Chart Atlas ──────────────────────────────────────────────────────── */
+.px-chart-atlas .fuaran-chart svg {
+  width: 100%;
+  height: auto;
+}
+
+/* ── The Repair Bench ─────────────────────────────────────────────────────── */
+.px-repair-bench textarea {
+  font-family: var(--ds-font-mono);
+  font-size: 0.82rem;
+}
+.px-repair-bench .fuaran-codeblock pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+/* ── The Egress Firewall ──────────────────────────────────────────────────── */
+.px-egress-firewall .fuaran-table-wrapper,
+.px-egress-firewall .fuaran-grid-container {
+  overflow-x: auto;
+}
+.px-egress-firewall .fuaran-codeblock pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

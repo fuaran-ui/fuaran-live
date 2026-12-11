@@ -97,26 +97,49 @@ body {
   gap: 1.25rem;
 }
 
-/* Wrapping flex rather than an auto-fit grid so card rows self-balance: the
+/* Six pillars sit in a balanced 3×2 grid on desktop (2×3 tablet, 1×6 mobile);
+   the landing page's featured tour strip shares the same 3×2 cadence. */
+.ds-pillar-grid,
+.ds-featured-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (max-width: 64rem) {
+  .ds-pillar-grid,
+  .ds-featured-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 40rem) {
+  .ds-pillar-grid,
+  .ds-featured-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Wrapping flex for variable-length demo grids so card rows self-balance: the
    18.5rem basis caps a row at 4 cards inside the 96rem shell, and the cards on
    a short last row grow to share its width – a leftover card is never stranded
    alone in one narrow grid track. */
-.ds-pillar-grid,
 .ds-demo-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
 }
 
-.ds-pillar-grid > *,
 .ds-demo-grid > * {
   flex: 1 1 18.5rem;
   min-width: 0;
 }
 
 .ds-pillar-card,
+.ds-featured-card,
 .ds-demo-teaser {
   display: block;
+  position: relative;
   text-decoration: none;
   color: inherit;
   border: var(--ds-border);
@@ -129,9 +152,69 @@ body {
 }
 
 .ds-pillar-card:hover,
+.ds-featured-card:hover,
 .ds-demo-teaser:hover {
   border-color: var(--ds-accent);
   transform: translateY(-2px);
+}
+
+.ds-pillar-count,
+.ds-featured-pillar {
+  position: absolute;
+  top: 1.05rem;
+  right: 1rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+.ds-pillar-card .fuaran-card-heading,
+.ds-featured-card .fuaran-card-heading {
+  padding-inline-end: 6.5rem;
+}
+
+.ds-featured-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-top: 0.25rem;
+}
+
+.ds-pillar-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ds-pillar-page-count {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+.ds-pillar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ds-pillar-group + .ds-pillar-group {
+  margin-top: 0.5rem;
+}
+
+.ds-pillar-group-heading {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--fuaran-color-text-muted, #55606b);
+  padding-bottom: 0.35rem;
+  border-bottom: var(--ds-border);
 }
 
 /* ── homepage Evaluation tile (a first-class destination, not a fifth pillar) ── */

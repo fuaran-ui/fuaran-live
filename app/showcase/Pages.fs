@@ -76,7 +76,7 @@ let demoHash (d: Registry.Page) : string = "#/demo/" + d.Id
 
 // ─── chrome (Feliz) ─────────────────────────────────────────────────────────
 
-let private navLink (href: string) (label: string) (active: bool) : ReactElement =
+let private navLink (href: string) (label: string) (titleOpt: string option) (active: bool) : ReactElement =
   Html.a
     [ prop.className (
         if active then
@@ -85,20 +85,30 @@ let private navLink (href: string) (label: string) (active: bool) : ReactElement
           "ds-nav-link"
       )
       prop.href href
+      match titleOpt with
+      | Some t -> prop.title t
+      | None -> ()
       prop.text label ]
 
 let pillarNav (current: Route) : ReactElement =
-  let isPillar p =
+  let activePillar =
     match current with
-    | PillarPage x -> x = p
-    | _ -> false
+    | PillarPage x -> Some x
+    | DemoPage id -> Registry.pageById id |> Option.map _.Pillar
+    | _ -> None
 
   Html.nav
     [ prop.className "ds-nav"
       prop.children
-        [ navLink homeHash "Home" (current = Home)
-          yield! [ for p in Pillars.allPillars -> navLink (pillarHash p) (Pillars.pillarTitle p) (isPillar p) ]
-          navLink evaluationHash "Evaluation" (current = EvaluationPage) ] ]
+        [ navLink homeHash "Home" None (current = Home)
+          yield!
+            [ for p in Pillars.allPillars ->
+                navLink
+                  (pillarHash p)
+                  (Pillars.pillarNavLabel p)
+                  (Some(Pillars.pillarTitle p))
+                  (activePillar = Some p) ]
+          navLink evaluationHash "Evaluation" None (current = EvaluationPage) ] ]
 
 // ─── landing (thesis + pillar map) ──────────────────────────────────────────
 
@@ -131,17 +141,49 @@ let private header: Node<unit> =
                       "Every pixel here – this nav, these cards, this very callout, and each demo – is one app authored in F# and drawn by the exact Fuaran.UI.Renderer the demos showcase. There is no framework underneath. The site is not about UI-as-data; it is UI-as-data." } ] }
 
 let private pillarCard (p: Pillars.Pillar) : ReactElement =
+  let count = Registry.pageCountInPillar p
+
+  let countLabel =
+    if count = 1 then
+      "1 exhibit"
+    else
+      sprintf "%d exhibits" count
+
   Html.a
     [ prop.className "ds-pillar-card"
       prop.href (pillarHash p)
       prop.children
-        [ Exhibit.renderStatic (
+        [ Html.span [ prop.className "ds-pillar-count"; prop.text countLabel ]
+          Exhibit.renderStatic (
             Fuaran.card
               ("ds-pc-" + Pillars.pillarSlug p)
               { Defaults.card with
                   Heading = Some(TextSource.Literal(Pillars.pillarTitle p))
                   Children = [ Fuaran.markdown ("ds-pcb-" + Pillars.pillarSlug p) (Pillars.pillarBlurb p) ] }
           ) ] ]
+
+let private featuredCard (d: Registry.Page) : ReactElement =
+  Html.a
+    [ prop.className "ds-featured-card"
+      prop.href (demoHash d)
+      prop.children
+        [ Html.span [ prop.className "ds-featured-pillar"; prop.text (Pillars.pillarNavLabel d.Pillar) ]
+          Exhibit.renderStatic (
+            Fuaran.card
+              ("ds-fc-" + d.Id)
+              { Defaults.card with
+                  Heading = Some(TextSource.Literal d.Title)
+                  Children = [ Fuaran.markdown ("ds-fcw-" + d.Id) d.Wow ] }
+          ) ] ]
+
+let private featuredTourSection: ReactElement =
+  Html.section
+    [ prop.className "ds-featured-section"
+      prop.children
+        [ Exhibit.renderStatic (headingNode "ds-featured-heading" 2 "Start here – one exhibit from each pillar")
+          Html.div
+            [ prop.className "ds-featured-grid"
+              prop.children [ for d in Registry.featuredPages -> featuredCard d ] ] ] ]
 
 /// A distinct full-width tile under the pillar grid – Evaluation is a live
 /// benchmark dashboard, a first-class destination but not a fifth pillar.
@@ -214,6 +256,7 @@ let landing: ReactElement =
           Html.div
             [ prop.className "ds-pillar-grid"
               prop.children [ for p in Pillars.allPillars -> pillarCard p ] ]
+          featuredTourSection
           evaluationTile
           playgroundDoor
           docsDoor ] ]
@@ -234,14 +277,35 @@ let private demoTeaser (d: Registry.Page) : ReactElement =
           ) ] ]
 
 let pillarPage (p: Pillars.Pillar) : ReactElement =
+  let groups = Registry.groupedPagesInPillar p
+  let count = Registry.pageCountInPillar p
+
+  let renderGroup (idx: int) (groupTitle: string option, items: Registry.Page list) : ReactElement =
+    let grid =
+      Html.div
+        [ prop.className "ds-demo-grid"
+          prop.children [ for d in items -> demoTeaser d ] ]
+
+    match groupTitle with
+    | Some title ->
+      Html.section
+        [ prop.key (sprintf "grp-%d" idx)
+          prop.className "ds-pillar-group"
+          prop.children
+            [ Html.h2 [ prop.className "ds-pillar-group-heading"; prop.text title ]
+              grid ] ]
+    | None -> grid
+
   Html.div
     [ prop.className "ds-pillar-page"
       prop.children
-        [ Exhibit.renderStatic (headingNode "ds-pp-title" 1 (Pillars.pillarTitle p))
+        [ Html.div
+            [ prop.className "ds-pillar-header"
+              prop.children
+                [ Exhibit.renderStatic (headingNode "ds-pp-title" 1 (Pillars.pillarTitle p))
+                  Html.span [ prop.className "ds-pillar-page-count"; prop.text (sprintf "%d exhibits" count) ] ] ]
           Exhibit.renderStatic (Fuaran.markdown "ds-pp-blurb" (Pillars.pillarBlurb p))
-          Html.div
-            [ prop.className "ds-demo-grid"
-              prop.children [ for d in Registry.pagesInPillar p -> demoTeaser d ] ] ] ]
+          yield! (groups |> List.mapi renderGroup) ] ]
 
 let notFoundPage (raw: string) : ReactElement =
   Html.div

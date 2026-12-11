@@ -7,6 +7,7 @@ module Fuaran.Showcase.Testing.MethodOfImagesProbes
 
 open Fuaran.Compute.GeometricAlgebra
 open Fuaran.Compute.GeometricAlgebraOps
+open Fuaran.UI.Drawing3D
 open Fuaran.Showcase.Geo3D
 
 module MI = Fuaran.Showcase.MethodOfImages
@@ -69,3 +70,27 @@ let miOpsAndRefusal () : string array =
 /// Canonical wire JSON of the 3D Drawing node.
 let miFigureWire () : string =
   CJson.encodeNode (MI.figure defaultCamera 1.0 true (MI.initialSession ()))
+
+/// Project a point on the front face of the conducting sphere before and after
+/// positive horizontal (`+10`) and vertical (`+10`) viewBox drags using the
+/// declared `DrawingSpec.Manipulation` sensitivities:
+/// `[| dsxRight; dsyDown; sensX; sensY |]`.
+let miOrbitDragResponse () : float array =
+  let manip = cameraManipulation MI.cameraPrefix
+  let sensX = manip.X |> Option.bind _.Sensitivity |> Option.defaultValue 0.0
+  let sensY = manip.Y |> Option.bind _.Sensitivity |> Option.defaultValue 0.0
+
+  // World point directly on the front face of the conducting sphere at defaultCamera.
+  let c = cos (-defaultCamera.Yaw)
+  let s = sin (-defaultCamera.Yaw)
+  let frontPt = Vec3.create (1.35 * s) (-1.35 * c) 0.0
+
+  let projectScreen (state: CameraState) =
+    Project.projectPointRaw (cameraFor state) defaultViewBox frontPt
+    |> Option.map _.Screen
+    |> Option.defaultValue { X = 0.0; Y = 0.0 }
+
+  let p0 = projectScreen defaultCamera
+  let pRight = projectScreen { defaultCamera with Yaw = defaultCamera.Yaw + 10.0 * sensX }
+  let pDown = projectScreen { defaultCamera with Pitch = defaultCamera.Pitch + 10.0 * sensY }
+  [| pRight.X - p0.X; pDown.Y - p0.Y; sensX; sensY |]

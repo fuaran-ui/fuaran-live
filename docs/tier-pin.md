@@ -447,7 +447,9 @@ the contract compiled against did not move at the switch.
   bare `label` as a `TextSource`. The `@fuaran-ui/*` set moved with it (renderer
   0.31.0 and the peers it names), which models the Curve form field and the grid
   edit record, so the TypeScript arm learns Curve and those quarantine entries
-  clear. The other breaking entries (Phase 2961's required decode members, the
+  clear. The pinned Python host (fuaran-ui 0.12.0) has neither new Drawing
+  field, so the five fixtures the tier brought into scope are declared Python
+  residuals in the quarantine. The other breaking entries (Phase 2961's required decode members, the
   WebSocket reconnect of Phase 2819, the page projections of Phase 3014 and the
   bridge's `CoverageReport.Refused`) touch no project here. The 0.114.0 packages
   declare the same `Fuaran.Core.*` 0.46.0, `Fuaran.Program.Runtime` 0.17.0 and

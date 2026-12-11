@@ -364,6 +364,34 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
       },
     ],
   ],
+  // 4 — the interactive Drawing slots (Phases 3076 and 3077, the 0.114.0 tier,
+  // in scope since Phase 3092 pinned it). The F# and TypeScript arms round-trip
+  // all five fixtures; fuaran-ui 0.12.0 on PyPI has no `manipulation` or
+  // `handles` field on its Drawing record, and its manifest leaves `kindFields`
+  // uncovered, so each stands as a declared residual like the grid entry above.
+  // The projector learns both keywords with the host release that accepts them.
+  ...(
+    [
+      ['drawing-handles', 'handles', 'fuaran#3077'],
+      ['drawing-handles-1d', 'handles', 'fuaran#3077'],
+      ['drawing-manipulation', 'manipulation', 'fuaran#3076'],
+      ['drawing-manipulation-minimal', 'manipulation', 'fuaran#3076'],
+      ['drawing-manipulation-and-handles', 'manipulation', 'fuaran#3076'],
+    ] as const
+  ).map(([id, field, phase]): [string, readonly QuarantineEntry[]] => [
+    id,
+    [
+      {
+        arm: 'python',
+        construct: `Drawing.${field}`,
+        class: 'host',
+        owner: 'fuaran-py',
+        phase,
+        reason: `Drawing.${field} is specified from the 0.114.0 tier (its Phase ${phase.slice(7)}); fuaran-ui 0.12.0 on PyPI, the pinned Python host, has no ${field} field`,
+        residual: { family: 'kindFields', scopeKey: 'Drawing' },
+      },
+    ],
+  ]),
 ]);
 
 /** Every entry this arm owns, keyed by fixture id. */
@@ -396,7 +424,7 @@ const emptyTally = (): ArmTally => ({ host: 0, projector: 0, both: 0 });
  */
 export const QUARANTINE_CENSUS: Readonly<Record<Arm, ArmTally>> = {
   typescript: { host: 2, projector: 0, both: 0 },
-  python: { host: 5, projector: 0, both: 0 },
+  python: { host: 10, projector: 0, both: 0 },
   // The F# arm holds NONE, and its emptiness is an assertion of its own
   // (fuaran#1657) — every node fixture is required to compile, execute and
   // re-encode byte-identically there. See `fsharp.test.ts`.

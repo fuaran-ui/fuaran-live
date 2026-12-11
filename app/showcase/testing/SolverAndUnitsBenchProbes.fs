@@ -60,7 +60,8 @@ let sbNewtonConverges () : string array =
     let name, _ = SB.formatSolverError err
     [| name; "0"; "0"; "0"; name; string run.Steps.Length |]
 
-/// Probe `Minimise.goldenSection` convergence on `(x − 1.35)² + 0.2(x − 1.35)⁴ + 0.35`:
+/// Probe `Minimise.goldenSection` convergence on `g(x) = (x³ − x − 2)²` over `[1.0, 2.0]`:
+/// converges to the exact same root `x* ≈ 1.5213797068` as `Bisect` and `BracketedNewton`.
 /// `[| status; state; value; iterations; arm; stepCount |]`.
 let sbGoldenConverges () : string array =
   let run = SB.runSolver SB.goldenConfig
@@ -69,13 +70,48 @@ let sbGoldenConverges () : string array =
   | Ok s ->
     [| "ok"
        sprintf "%.12f" s.State
-       sprintf "%.12f" s.Value
+       sprintf "%.12e" s.Value
        string s.Iterations
        SB.formatArm s.Arm
        string run.Steps.Length |]
   | Error err ->
     let name, _ = SB.formatSolverError err
     [| name; "0"; "0"; "0"; name; string run.Steps.Length |]
+
+/// Run all three solvers (`Bisect`, `BracketedNewton`, `GoldenSection` on `f(x)²`)
+/// on an arbitrary degree-4 polynomial and bracket:
+/// `[| formula; bisectStatus; bisectX; newtonStatus; newtonX; goldenStatus; goldenX; goldenVal |]`.
+let sbCompareMethodsOnPoly
+  (c4: float)
+  (c3: float)
+  (c2: float)
+  (c1: float)
+  (c0: float)
+  (lo: float)
+  (hi: float)
+  : string array =
+  let poly: SB.PolySpec = { C4 = c4; C3 = c3; C2 = c2; C1 = c1; C0 = c0 }
+
+  let runMethod (m: SB.SolverMethod) =
+    let r =
+      SB.runSolver
+        { Method = m
+          Poly = poly
+          Lo = lo
+          Hi = hi
+          TolExp = 7
+          Cap = 60
+          Stopping = SB.StoppingChoice.AbsoluteStep }
+
+    match r.Outcome with
+    | Ok s -> "ok", sprintf "%.12f" s.State, sprintf "%.12e" s.Value
+    | Error err -> fst (SB.formatSolverError err), "0", "0"
+
+  let bStatus, bX, _ = runMethod SB.SolverMethod.Bisect
+  let nStatus, nX, _ = runMethod SB.SolverMethod.BracketedNewton
+  let gStatus, gX, gVal = runMethod SB.SolverMethod.GoldenSection
+
+  [| SB.formatPoly poly; bStatus; bX; nStatus; nX; gStatus; gX; gVal |]
 
 /// Probe `StoppingTest.BracketUlps` stopping-arm attribution (`StoppingArm.Bracket`).
 let sbUlpBracketConverges () : string array =

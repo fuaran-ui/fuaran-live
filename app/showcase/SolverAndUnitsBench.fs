@@ -108,8 +108,24 @@ type StoppingChoice =
   | RelativeChange
   | BracketUlps
 
+type PolySpec =
+  { C4: float
+    C3: float
+    C2: float
+    C1: float
+    C0: float }
+
+type PolyPreset =
+  { Id: string
+    Label: string
+    Note: string
+    Poly: PolySpec
+    Lo: float
+    Hi: float }
+
 type SolverConfig =
   { Method: SolverMethod
+    Poly: PolySpec
     Lo: float
     Hi: float
     TolExp: int
@@ -131,28 +147,127 @@ type SolverRun =
     Outcome: Result<Stopped<float>, SolverError<float, unit>>
     Steps: BracketStep list }
 
-/// Root-finding polynomial: `f(x) = x³ − x − 2`, unique real root near `1.5213797068`.
-/// Pure `+ − ×` so every evaluation is bit-pinned across hosts.
-let rootFn (x: float) : float = x * x * x - x - 2.0
+/// Pure Horner polynomial evaluation using only `+` and `×` so every evaluation
+/// stays bit-pinned across hosts: `f(x) = c₄x⁴ + c₃x³ + c₂x² + c₁x + c₀`.
+let evalPoly (p: PolySpec) (x: float) : float =
+  (((p.C4 * x + p.C3) * x + p.C2) * x + p.C1) * x + p.C0
 
-/// Derivative `f′(x) = 3x² − 1` paired with `f(x)` for `Root.bracketedNewton`.
-let rootFnDeriv (x: float) : float * float = rootFn x, 3.0 * x * x - 1.0
+/// Exact analytic value and derivative `(f(x), f′(x))` for `Root.bracketedNewton`.
+let evalPolyDeriv (p: PolySpec) (x: float) : float * float =
+  let fx = evalPoly p x
+  let dfx = ((4.0 * p.C4 * x + 3.0 * p.C3) * x + 2.0 * p.C2) * x + p.C1
+  fx, dfx
 
-/// Strictly convex polynomial for `Minimise.goldenSection`:
-/// `g(x) = (x − 1.35)² + 0.2(x − 1.35)⁴ + 0.35`, exact minimum at `x* = 1.35`, `g(x*) = 0.35`.
-let minFn (x: float) : float =
-  let d = x - 1.35
-  let d2 = d * d
-  d2 + 0.2 * d2 * d2 + 0.35
+/// Non-negative squared residual `g(x) = (f(x))²` minimised by `Minimise.goldenSection`.
+/// Minimising `f(x)²` over the same bracket converges to the exact same root `x*` as
+/// `Root.bisect` and `Root.bracketedNewton` (and still finds the closest point when
+/// `f(x) = 0` has no real root in the bracket).
+let evalSquaredResidual (p: PolySpec) (x: float) : float =
+  let fx = evalPoly p x
+  fx * fx
 
-let objectiveFn (m: SolverMethod) (x: float) : float =
+let polyCubicDefault: PolySpec =
+  { C4 = 0.0; C3 = 1.0; C2 = 0.0; C1 = -1.0; C0 = -2.0 }
+
+let polySqrtTwo: PolySpec =
+  { C4 = 0.0; C3 = 0.0; C2 = 1.0; C1 = 0.0; C0 = -2.0 }
+
+let polyGoldenRatio: PolySpec =
+  { C4 = 0.0; C3 = 0.0; C2 = 1.0; C1 = -1.0; C0 = -1.0 }
+
+let polySteepQuartic: PolySpec =
+  { C4 = 1.0; C3 = 0.0; C2 = -3.0; C1 = -1.0; C0 = 1.0 }
+
+let polyFlatInflection: PolySpec =
+  { C4 = 0.0; C3 = 1.0; C2 = -3.0; C1 = 3.0; C0 = -1.125 }
+
+let polyNoRealRoot: PolySpec =
+  { C4 = 0.0; C3 = 0.0; C2 = 1.0; C1 = 0.0; C0 = 1.0 }
+
+let polyPresets: PolyPreset list =
+  [ { Id = "cubic"
+      Label = "x³ − x − 2"
+      Note = "Classic cubic with unique real root x* ≈ 1.5213797"
+      Poly = polyCubicDefault
+      Lo = 1.0
+      Hi = 2.0 }
+    { Id = "sqrt2"
+      Label = "x² − 2 (√2)"
+      Note = "Quadratic root at √2 ≈ 1.4142136"
+      Poly = polySqrtTwo
+      Lo = 1.0
+      Hi = 2.0 }
+    { Id = "phi"
+      Label = "x² − x − 1 (φ)"
+      Note = "Golden ratio root φ ≈ 1.6180340"
+      Poly = polyGoldenRatio
+      Lo = 1.0
+      Hi = 2.0 }
+    { Id = "quartic"
+      Label = "x⁴ − 3x² − x + 1"
+      Note = "Steep quartic with root x* ≈ 1.8019377"
+      Poly = polySteepQuartic
+      Lo = 1.0
+      Hi = 2.5 }
+    { Id = "flat"
+      Label = "(x−1)³ − 0.125"
+      Note = "Flat derivative near x = 1; exact root at x* = 1.5"
+      Poly = polyFlatInflection
+      Lo = 1.0
+      Hi = 2.0 }
+    { Id = "noroot"
+      Label = "x² + 1 (no real root)"
+      Note = "Strictly positive: root finders refuse BracketInvalid; Golden-section finds min residual at x* = 0"
+      Poly = polyNoRealRoot
+      Lo = -2.0
+      Hi = 2.0 } ]
+
+let private formatCoeff (v: float) : string =
+  let av = abs v
+  let rounded = Math.Round av
+  if abs (av - rounded) < 1e-9 then sprintf "%.0f" rounded else sprintf "%.4g" av
+
+let private formatTerms (terms: (float * string) list) : string =
+  let nonZero = terms |> List.filter (fun (c, _) -> abs c > 1e-12)
+
+  match nonZero with
+  | [] -> "0"
+  | _ ->
+    nonZero
+    |> List.mapi (fun i (c, varStr) ->
+      let neg = c < 0.0
+      let av = abs c
+
+      let mag =
+        if varStr = "" then formatCoeff av
+        elif abs (av - 1.0) < 1e-9 then varStr
+        else formatCoeff av + varStr
+
+      if i = 0 then (if neg then "−" + mag else mag)
+      else (if neg then " − " + mag else " + " + mag))
+    |> String.concat ""
+
+let formatPoly (p: PolySpec) : string =
+  formatTerms [ p.C4, "x⁴"; p.C3, "x³"; p.C2, "x²"; p.C1, "x"; p.C0, "" ]
+
+let formatPolyDeriv (p: PolySpec) : string =
+  formatTerms [ 4.0 * p.C4, "x³"; 3.0 * p.C3, "x²"; 2.0 * p.C2, "x"; p.C1, "" ]
+
+let formatObjective (m: SolverMethod) (p: PolySpec) : string =
   match m with
-  | SolverMethod.GoldenSection -> minFn x
+  | SolverMethod.GoldenSection -> sprintf "g(x) = (%s)²" (formatPoly p)
   | SolverMethod.Bisect
-  | SolverMethod.BracketedNewton -> rootFn x
+  | SolverMethod.BracketedNewton -> sprintf "f(x) = %s" (formatPoly p)
+
+let objectiveFn (m: SolverMethod) (p: PolySpec) (x: float) : float =
+  match m with
+  | SolverMethod.GoldenSection -> evalSquaredResidual p x
+  | SolverMethod.Bisect
+  | SolverMethod.BracketedNewton -> evalPoly p x
 
 let defaultConfig: SolverConfig =
   { Method = SolverMethod.Bisect
+    Poly = polyCubicDefault
     Lo = 1.0
     Hi = 2.0
     TolExp = 6
@@ -161,6 +276,7 @@ let defaultConfig: SolverConfig =
 
 let newtonConfig: SolverConfig =
   { Method = SolverMethod.BracketedNewton
+    Poly = polyCubicDefault
     Lo = 1.0
     Hi = 2.0
     TolExp = 10
@@ -169,14 +285,16 @@ let newtonConfig: SolverConfig =
 
 let goldenConfig: SolverConfig =
   { Method = SolverMethod.GoldenSection
-    Lo = 0.0
-    Hi = 3.0
+    Poly = polyCubicDefault
+    Lo = 1.0
+    Hi = 2.0
     TolExp = 6
     Cap = 60
     Stopping = StoppingChoice.AbsoluteStep }
 
 let ulpBracketConfig: SolverConfig =
   { Method = SolverMethod.Bisect
+    Poly = polyCubicDefault
     Lo = 1.0
     Hi = 2.0
     TolExp = 4
@@ -185,6 +303,7 @@ let ulpBracketConfig: SolverConfig =
 
 let notConvergedConfig: SolverConfig =
   { Method = SolverMethod.Bisect
+    Poly = polyCubicDefault
     Lo = 1.0
     Hi = 2.0
     TolExp = 10
@@ -193,6 +312,7 @@ let notConvergedConfig: SolverConfig =
 
 let bracketInvalidConfig: SolverConfig =
   { Method = SolverMethod.Bisect
+    Poly = polyCubicDefault
     Lo = 0.0
     Hi = 1.0
     TolExp = 6
@@ -337,7 +457,7 @@ let runSolver (cfg: SolverConfig) : SolverRun =
       let mutable trace: (float * float) list = []
 
       let f x =
-        let fx = rootFn x
+        let fx = evalPoly cfg.Poly x
         trace <- (x, fx) :: trace
         fx
 
@@ -349,7 +469,7 @@ let runSolver (cfg: SolverConfig) : SolverRun =
       let mutable trace: (float * float * float) list = []
 
       let fdf x =
-        let fx, dfx = rootFnDeriv x
+        let fx, dfx = evalPolyDeriv cfg.Poly x
         trace <- (x, fx, dfx) :: trace
         fx, dfx
 
@@ -363,7 +483,7 @@ let runSolver (cfg: SolverConfig) : SolverRun =
       let mutable trace: (float * float) list = []
 
       let f x =
-        let fx = minFn x
+        let fx = evalSquaredResidual cfg.Poly x
         trace <- (x, fx) :: trace
         fx
 
@@ -458,7 +578,7 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
   let xMin = rawMinX - 0.18 * span
   let xMax = rawMaxX + 0.18 * span
 
-  let fn = objectiveFn run.Config.Method
+  let fn = objectiveFn run.Config.Method run.Config.Poly
   let sampleCount = 72
 
   let samples =
@@ -508,10 +628,7 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
         drawLabel
           (padL + plotW * 0.5)
           (vbH - 3.2)
-          (if run.Config.Method = SolverMethod.GoldenSection then
-             "x · g(x) = (x−1.35)² + 0.2(x−1.35)⁴ + 0.35"
-           else
-             "x · f(x) = x³ − x − 2")
+          ("x · " + formatObjective run.Config.Method run.Config.Poly)
           "#334155"
           2.5
           TextAnchor.Middle ]
@@ -904,6 +1021,8 @@ let formatRoundingMode (m: RoundingMode) : string =
 [<RequireQualifiedAccess>]
 type private Msg =
   | ApplyPreset of SolverConfig
+  | SelectPolyPreset of PolyPreset
+  | SetCoeff of int * float
   | SetMethod of SolverMethod
   | SetStopping of StoppingChoice
   | SetLo of float
@@ -979,16 +1098,28 @@ let private SolverAndUnitsBenchView () : ReactElement =
     | Msg.ApplyPreset preset ->
       setCfg preset
       setFocusStep None
-    | Msg.SetMethod m ->
-      let next =
-        match m with
-        | SolverMethod.GoldenSection when cfg.Method <> SolverMethod.GoldenSection ->
-          { cfg with Method = m; Lo = 0.0; Hi = 3.0 }
-        | _ when cfg.Method = SolverMethod.GoldenSection && m <> SolverMethod.GoldenSection ->
-          { cfg with Method = m; Lo = 1.0; Hi = 2.0 }
-        | _ -> { cfg with Method = m }
+    | Msg.SelectPolyPreset preset ->
+      setCfg
+        { cfg with
+            Poly = preset.Poly
+            Lo = preset.Lo
+            Hi = preset.Hi }
+      setFocusStep None
+    | Msg.SetCoeff(deg, v) when not (Double.IsNaN v || Double.IsInfinity v) ->
+      let clamped = max (-10.0) (min 10.0 v)
 
-      setCfg next
+      let nextPoly =
+        match deg with
+        | 4 -> { cfg.Poly with C4 = clamped }
+        | 3 -> { cfg.Poly with C3 = clamped }
+        | 2 -> { cfg.Poly with C2 = clamped }
+        | 1 -> { cfg.Poly with C1 = clamped }
+        | _ -> { cfg.Poly with C0 = clamped }
+
+      setCfg { cfg with Poly = nextPoly }
+      setFocusStep None
+    | Msg.SetMethod m ->
+      setCfg { cfg with Method = m }
       setFocusStep None
     | Msg.SetStopping st ->
       setCfg { cfg with Stopping = st }
@@ -1081,15 +1212,127 @@ let private SolverAndUnitsBenchView () : ReactElement =
         let name, _ = formatSolverError err
         "—", "—", "0", name
 
+    let matchedPreset =
+      polyPresets |> List.tryFind (fun p -> p.Poly = cfg.Poly)
+
+    let activePresetNote =
+      match matchedPreset with
+      | Some p -> p.Note
+      | None -> "Custom polynomial built from your coefficients — all three solvers evaluate the exact same formula."
+
+    let flo = evalPoly cfg.Poly cfg.Lo
+    let fhi = evalPoly cfg.Poly cfg.Hi
+
+    let bracketSignBadge =
+      if cfg.Lo >= cfg.Hi then
+        BadgeVariant.Critical, sprintf "Invalid order: lo (%.2f) >= hi (%.2f)" cfg.Lo cfg.Hi
+      elif flo = 0.0 || fhi = 0.0 then
+        BadgeVariant.Success, sprintf "Exact endpoint root: f(lo)=%.3g, f(hi)=%.3g" flo fhi
+      elif (flo < 0.0) <> (fhi < 0.0) then
+        BadgeVariant.Success, sprintf "Sign change bracketed: f(lo)=%.3g, f(hi)=%.3g" flo fhi
+      else
+        BadgeVariant.Warning, sprintf "Same sign: f(lo)=%.3g, f(hi)=%.3g (root finders refuse)" flo fhi
+
+    let comparisonRows =
+      [ SolverMethod.Bisect, "Solve f(x) = 0"
+        SolverMethod.BracketedNewton, "Solve f(x) = 0 with f′(x)"
+        SolverMethod.GoldenSection, "Minimise g(x) = f(x)²" ]
+      |> List.map (fun (m, problem) ->
+        let r = if m = cfg.Method then run else runSolver { cfg with Method = m }
+        let label = if m = cfg.Method then "**" + formatMethod m + "**" else formatMethod m
+
+        match r.Outcome with
+        | Ok s ->
+          let fxAt = evalPoly cfg.Poly s.State
+          [ label; problem; "Ok · " + formatArm s.Arm; sprintf "%.8f" s.State; sprintf "%.3e" fxAt; string s.Iterations ]
+        | Error(SolverError.NotConverged last) ->
+          let fxAt = evalPoly cfg.Poly last.State
+          [ label
+            problem
+            "NotConverged · " + formatArm last.Arm
+            sprintf "%.8f" last.State
+            sprintf "%.3e" fxAt
+            sprintf "%d (cap)" last.Iterations ]
+        | Error err ->
+          let name, _ = formatSolverError err
+          [ label; problem; "Refused · " + name; "—"; "—"; "0" ])
+
     uiStack
       "sb-solver-controls"
       10
       [ uiRow
+          "sb-poly-presets"
+          6
+          (polyPresets
+           |> List.map (fun p ->
+             let variant =
+               if matchedPreset |> Option.exists (fun m -> m.Id = p.Id) then
+                 ButtonVariant.Primary
+               else
+                 ButtonVariant.Secondary
+
+             uiButton ("sb-poly-" + p.Id) p.Label variant false (Msg.SelectPolyPreset p)))
+        Fuaran.filters
+          "sb-poly-builder"
+          [ { Name = "coeff4"
+              Label = TextSource.Literal "c₄ (x⁴)"
+              Kind =
+                FormFieldKind.rangedNumber
+                  (Binding.Static(Some cfg.Poly.C4))
+                  (fun v -> Action.dispatch (Msg.SetCoeff(4, v)))
+                  (Some(-10.0))
+                  (Some 10.0)
+                  (Some 0.25) }
+            { Name = "coeff3"
+              Label = TextSource.Literal "c₃ (x³)"
+              Kind =
+                FormFieldKind.rangedNumber
+                  (Binding.Static(Some cfg.Poly.C3))
+                  (fun v -> Action.dispatch (Msg.SetCoeff(3, v)))
+                  (Some(-10.0))
+                  (Some 10.0)
+                  (Some 0.25) }
+            { Name = "coeff2"
+              Label = TextSource.Literal "c₂ (x²)"
+              Kind =
+                FormFieldKind.rangedNumber
+                  (Binding.Static(Some cfg.Poly.C2))
+                  (fun v -> Action.dispatch (Msg.SetCoeff(2, v)))
+                  (Some(-10.0))
+                  (Some 10.0)
+                  (Some 0.25) }
+            { Name = "coeff1"
+              Label = TextSource.Literal "c₁ (x)"
+              Kind =
+                FormFieldKind.rangedNumber
+                  (Binding.Static(Some cfg.Poly.C1))
+                  (fun v -> Action.dispatch (Msg.SetCoeff(1, v)))
+                  (Some(-10.0))
+                  (Some 10.0)
+                  (Some 0.25) }
+            { Name = "coeff0"
+              Label = TextSource.Literal "c₀ (const)"
+              Kind =
+                FormFieldKind.rangedNumber
+                  (Binding.Static(Some cfg.Poly.C0))
+                  (fun v -> Action.dispatch (Msg.SetCoeff(0, v)))
+                  (Some(-10.0))
+                  (Some 10.0)
+                  (Some 0.25) } ]
+        uiRow
+          "sb-formula-facts"
+          12
+          [ uiFact "sb-f-poly" "f(x)" (formatPoly cfg.Poly) true
+            uiFact "sb-f-deriv" "f′(x)" (formatPolyDeriv cfg.Poly) false
+            uiFact "sb-f-obj" "Active objective" (formatObjective cfg.Method cfg.Poly) false
+            uiBadge "sb-sign-badge" (fst bracketSignBadge) (snd bracketSignBadge) ]
+        uiCallout "sb-poly-note" ToneVariant.Info None activePresetNote
+        uiRow
           "sb-presets"
           6
-          [ uiButton "sb-pre-bisect" "Bisect converges" ButtonVariant.Primary false (Msg.ApplyPreset defaultConfig)
+          [ uiButton "sb-pre-bisect" "Bisect converges" ButtonVariant.Secondary false (Msg.ApplyPreset defaultConfig)
             uiButton "sb-pre-newton" "Newton converges" ButtonVariant.Secondary false (Msg.ApplyPreset newtonConfig)
-            uiButton "sb-pre-golden" "Golden-section min" ButtonVariant.Secondary false (Msg.ApplyPreset goldenConfig)
+            uiButton "sb-pre-golden" "Golden-section on f(x)²" ButtonVariant.Secondary false (Msg.ApplyPreset goldenConfig)
             uiButton "sb-pre-ulps" "ULP bracket" ButtonVariant.Secondary false (Msg.ApplyPreset ulpBracketConfig)
             uiButton
               "sb-pre-notconv"
@@ -1199,7 +1442,11 @@ let private SolverAndUnitsBenchView () : ReactElement =
             uiFact "sb-f-arm" "StoppingArm / Error" armText true
             uiFact "sb-f-state" "Estimate x" stateText true
             uiFact "sb-f-val" "Objective" valText false
-            uiFact "sb-f-iters" "Iterations" iterText false ] ]
+            uiFact "sb-f-iters" "Iterations" iterText false ]
+        uiTable
+          "sb-method-compare"
+          [ "Method (same polynomial & bracket)"; "Problem"; "Outcome / Arm"; "Estimate x*"; "f(x*)"; "Iters" ]
+          comparisonRows ]
 
   let traceRows =
     let shown =
@@ -1235,8 +1482,8 @@ let private SolverAndUnitsBenchView () : ReactElement =
 
   let solverPanel =
     Exhibit.panel
-      "Interactive solver bench — narrowing brackets on a pure Drawing"
-      "Select Root.bisect, Root.bracketedNewton, or Minimise.goldenSection; edit the bracket, tolerance, or iteration cap; or trigger typed NotConverged and BracketInvalid refusals directly."
+      "Interactive solver bench — polynomial builder & narrowing brackets on a pure Drawing"
+      "Choose a preset function or adjust the polynomial coefficients c₄…c₀ live. Root.bisect and Root.bracketedNewton solve f(x) = 0 while Minimise.goldenSection minimises g(x) = f(x)² on the exact same bracket — converging to the same x* whenever a root lies inside, and illustrating typed BracketInvalid refusals when it does not."
       [ Exhibit.renderStatic drawingNode
         renderTree dispatch solverControlsTree
         renderTree dispatch traceTableNode ]
@@ -1424,7 +1671,7 @@ let private SolverAndUnitsBenchView () : ReactElement =
       Exhibit.Claim.Verified
         "Unit conversions (ColExpr.Convert), derived physical rates (m/s), exact rational factors (Unit.conversionFactor), EvalError.UnitMismatch refusals, and exact Decimal pipelines (Binary, Quotient, Rounded) all evaluate live through Fuaran.Compute.DataFrame and Fuaran.Core."
       Exhibit.Claim.Limit
-        "The solver bench evaluates two fixed polynomial objectives so every step stays bit-pinned across hosts; arbitrary user-typed formula strings are not parsed here."
+        "The interactive formula builder supports polynomials up to degree 4 evaluated via Horner's method (+ and × only) so every evaluation stays bit-pinned across hosts; transcendental functions (sin, exp, log) are intentionally outside the polynomial builder."
       Exhibit.Claim.Limit
         "Fuaran.Core.Unit models ratio-scaled dimensions only, so affine temperatures such as degrees Celsius (Cel) are refused at Unit.parse as NonRatioUnit while Kelvin (K) is admitted." ]
 

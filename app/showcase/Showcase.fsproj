@@ -124,6 +124,14 @@
     <Compile Include="testing\ScenarioDeskProbes.fs" />
     <Compile Include="testing\DragTheCurveProbes.fs" />
     <Compile Include="testing\BringYourOwnTokensProbes.fs" />
+    <Compile Include="testing\SeededReproducibilityProbes.fs" />
+    <Compile Include="testing\SolverAndUnitsBenchProbes.fs" />
+    <Compile Include="testing\GitForPipelinesProbes.fs" />
+    <Compile Include="testing\Viewport3DProbes.fs" />
+    <Compile Include="testing\ChartAtlasProbes.fs" />
+    <Compile Include="testing\BoundedProgramsProbes.fs" />
+    <Compile Include="testing\RepairBenchProbes.fs" />
+    <Compile Include="testing\EgressFirewallProbes.fs" />
     <!-- The page registry: after the pages, because it names each page's value;
          it loads each one as its own chunk. -->
     <Compile Include="Registry.fs" />

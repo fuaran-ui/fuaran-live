@@ -153,6 +153,13 @@
 //      canonical round-trip lock is inapplicable to it. Its own contract - every member,
 //      the embedded op's `$type`, and the members that must NOT be there - is pinned in
 //      corpusSink.test.ts.
+//    - app/showcase/BringYourOwnTokens.fs (Phase 3093) - authors no Node wire: its
+//      sample app is built through the real `Fuaran.*` constructors. Its presets
+//      are a custom-property block and a DTCG token document, read by the
+//      published theme-manifest projectors, not wire-format documents; what the
+//      page mounts is the bridge emitter's output. Both presets, the hostile
+//      value the page offers and the emitter's refusal of it are locked in
+//      bringYourOwnTokens.test.ts.
 //    - Every .fs showcase page built through the real `Fuaran.*` constructors +
 //      `Fuaran.UI.Renderer` - canon-by-construction, the phase's explicit out-of-scope
 //      class (the reference encoder is its own oracle).

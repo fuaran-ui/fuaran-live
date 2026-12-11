@@ -48,14 +48,34 @@ describe('Wavefront Trilateration – pure Fuaran-UI, canonical wire, zero egres
   it('renders controls, verdicts and tables as Fuaran.UI nodes with zero raw Html elements', () => {
     const pageSrc = readFileSync(join(repoRoot, 'app/showcase/WavefrontTrilateration.fs'), 'utf8');
     expect(pageSrc).not.toMatch(/\bHtml\.(button|table|ul|ol|p|span|div)\b/);
+    expect(pageSrc).not.toContain('OrbitStage');
+    expect(pageSrc).toContain('open Fuaran.UI.Drawing3D');
   });
-  it('encodes the 3D scene as a canonical Drawing node', () => {
+  it('encodes the 3D scene as a canonical Drawing node with declarative Manipulation', () => {
     const wire = P.wtFigureWire() as string;
-    const parsed = JSON.parse(wire);
+    const parsed = JSON.parse(wire) as {
+      kind: {
+        $type: string;
+        manipulation?: {
+          x?: { stateKey: string };
+          y?: { stateKey: string };
+          panX?: { stateKey: string };
+          panY?: { stateKey: string };
+          zoom?: { stateKey: string };
+          reset?: boolean;
+        };
+      };
+    };
     expect(typeof parsed).toBe('object');
-    expect(wire).toContain('Drawing');
+    expect(parsed.kind.$type).toBe('Drawing');
     expect(wire).toContain('Circle');
     expect(wire).toContain('Line');
+    expect(parsed.kind.manipulation?.x?.stateKey).toBe('wt-cam.yaw');
+    expect(parsed.kind.manipulation?.y?.stateKey).toBe('wt-cam.pitch');
+    expect(parsed.kind.manipulation?.panX?.stateKey).toBe('wt-cam.panX');
+    expect(parsed.kind.manipulation?.panY?.stateKey).toBe('wt-cam.panY');
+    expect(parsed.kind.manipulation?.zoom?.stateKey).toBe('wt-cam.zoom');
+    expect(parsed.kind.manipulation?.reset).toBe(true);
   });
 
   it('opens no network connection and stays within the publication boundary', () => {

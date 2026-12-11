@@ -1,32 +1,35 @@
 module Fuaran.Showcase.Geo3D
 
 // ============================================================================
-//  Shared 3D conformal-rotor camera, depth-sorted `Drawing` projection and
-//  `Fuaran.Compute.GeometricAlgebraOps` stream helpers for the 3D geometric-
-//  algebra physics exhibits (Magnetic Bivector, Method of Images, Wavefront
-//  Trilateration).
+//  Thin consumer-side CGA-to-`Fuaran.UI.Drawing3D` adapter, declarative
+//  `DrawingSpec.Manipulation` camera wiring, and `GeometricAlgebraOps` stream
+//  helpers for the 3D geometric-algebra physics exhibits (Magnetic Bivector,
+//  Method of Images, Wavefront Trilateration).
 //
 //  Every geometric object, product, versor and op-stream transition comes from
 //  `Fuaran.Compute.GeometricAlgebra`, `Fuaran.Compute.GeometricAlgebraOps` and
-//  `Fuaran.Core.OpStream`. Only the perspective screen projection and painter's
-//  depth ordering are this module's ordinary arithmetic for placing SVG pixels.
+//  `Fuaran.Core.OpStream`. All 3D projection, near-plane clipping, directional
+//  shading, painter's depth sorting, and camera-space pan/zoom math delegate
+//  directly to `Fuaran.UI.Drawing3D`, with a CGA `Rotor` sandwich product
+//  supplied as `Camera3D.Orient`.
 // ============================================================================
 
 open System
-open Fable.Core
 open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.Drawing3D
 open Fuaran.UI.Renderer
 open Fuaran.UI.Renderer.Feliz
 open Fuaran.Compute.GeometricAlgebra
 open Fuaran.Compute.GeometricAlgebraOps
 
-// ─── basic 3D vector helpers (pixel-projection only) ─────────────────────────
+// ─── basic 3D vector helpers ─────────────────────────────────────────────────
 
 type V3 = float * float * float
 
+let toVec3 ((x, y, z): V3) : Vec3 = Vec3.create x y z
 let vAdd ((ax, ay, az): V3) ((bx, by, bz): V3) : V3 = ax + bx, ay + by, az + bz
 let vSub ((ax, ay, az): V3) ((bx, by, bz): V3) : V3 = ax - bx, ay - by, az - bz
 let vScale (s: float) ((x, y, z): V3) : V3 = s * x, s * y, s * z
@@ -62,12 +65,10 @@ let bitsOf (x: float) : string =
     let nibble = int ((u >>> (60 - 4 * i)) &&& 15UL)
     string hexDigits.[nibble])
 
-let round2 (x: float) : float = Math.Round(x * 100.0) / 100.0
-
 let fmt3 ((x, y, z): V3) : string = sprintf "(%.2f, %.2f, %.2f)" x y z
 
 // ─── Cl(4,1) Euclidean multivector helpers ───────────────────────────────────
-// Basis order (D85 item 2):
+// Basis order:
 //   grade 1: 1=n0, 2=e1, 3=e2, 4=e3, 5=n∞
 //   grade 2: 10=e1∧e2, 11=e1∧e3, 13=e2∧e3
 //   grade 3: 22=e1∧e2∧e3 (Euclidean pseudoscalar I3)
@@ -114,377 +115,281 @@ let pseudoscalar3: Multivector = Multivector.basis idxI3
 let bivectorNormal (b: Multivector) : V3 =
   Multivector.geometricProduct b pseudoscalar3 |> mvToVec
 
-// ─── 3D camera driven by a CGA Rotor ─────────────────────────────────────────
+// ─── CGA Rotor camera adapter over Fuaran.UI.Drawing3D ───────────────────────
 
-/// Orbit camera angles (radians) and projection constants.
-type Camera =
-  { Yaw: float
-    Pitch: float
-    Distance: float
-    Scale: float
-    Width: float
-    Height: float }
-
-let defaultCamera: Camera =
-  { Yaw = -0.58
-    Pitch = 0.42
-    Distance = 12.0
-    Scale = 120.0
+let defaultViewBox: ViewBox =
+  { MinX = 0.0
+    MinY = 0.0
     Width = 100.0
     Height = 68.0 }
 
-/// Build the camera's rotation as a composed CGA `Rotor`: yaw about the world
-/// z-axis, then pitch about the screen's horizontal x-axis.
-let cameraRotor (cam: Camera) : Rotor =
+/// Default initial camera channel values for the 3D physics exhibits.
+let defaultCamera: CameraState =
+  { Yaw = -0.58
+    Pitch = 0.42
+    PanX = 0.0
+    PanY = 0.0
+    Zoom = 1.0 }
+
+/// Build the camera's rotation as a composed CGA `Rotor`: yaw about world `e3`,
+/// then pitch about camera horizontal `e1`.
+let cgaRotor (yaw: float) (pitch: float) : Rotor =
   let rYaw =
-    match Rotor.ofAxisAngle (0.0, 0.0, 1.0) cam.Yaw with
+    match Rotor.ofAxisAngle (0.0, 0.0, 1.0) yaw with
     | Ok r -> r
     | Error _ -> Rotor.ofMultivector (Multivector.ofScalar 1.0)
 
   let rPitch =
-    match Rotor.ofAxisAngle (1.0, 0.0, 0.0) (cam.Pitch - Math.PI / 2.0) with
+    match Rotor.ofAxisAngle (1.0, 0.0, 0.0) (pitch - Math.PI / 2.0) with
     | Ok r -> r
     | Error _ -> Rotor.ofMultivector (Multivector.ofScalar 1.0)
 
   Rotor.compose rPitch rYaw
 
-/// Rotate a 3D point into camera space through the CGA `Rotor` sandwich, then
-/// apply perspective projection to SVG viewBox coordinates plus camera depth `z`.
-type Projected =
-  { X: float
-    Y: float
-    Depth: float
-    Scale: float }
-
-let project (cam: Camera) (r: Rotor) (p: V3) : Projected =
-  let cx, cy, cz =
-    match Point.up p with
+/// Lift a CGA `Rotor` sandwich product into `Camera3D.Orient`.
+let rotorOrient (rotor: Rotor) : Vec3 -> Vec3 =
+  fun (v: Vec3) ->
+    match Point.up (v.X, v.Y, v.Z) with
     | Ok cp ->
-      match Rotor.applyToPoint r cp |> Point.coordinates with
-      | Ok coords -> coords
-      | Error _ -> p
-    | Error _ -> p
+      match Rotor.applyToPoint rotor cp |> Point.coordinates with
+      | Ok(cx, cy, cz) -> Vec3.create cx cy cz
+      | Error _ -> v
+    | Error _ -> v
 
-  let zCam = cam.Distance - cz
-  let denom = if zCam < 1.5 then 1.5 else zCam
-  let f = cam.Scale / denom
-  let sx = cam.Width * 0.5 + cx * f
-  let sy = cam.Height * 0.5 - cy * f
+/// Construct a `Fuaran.UI.Drawing3D.Camera3D` driven by the CGA `Rotor` for
+/// `(Yaw, Pitch)` with camera-space `(PanX, PanY)` and `Zoom` applied.
+let cameraFor (state: CameraState) : Camera3D =
+  Camera3D.defaults
+  |> Camera3D.withOrient (rotorOrient (cgaRotor state.Yaw state.Pitch))
+  |> Camera3D.withDistance 12.0
+  |> Camera3D.withProjection (ProjectionMode.Perspective 32.0)
+  |> Camera3D.applyPanZoom state.PanX state.PanY state.Zoom
 
-  { X = sx
-    Y = sy
-    Depth = cz
-    Scale = f }
+let cameraManipulationConfig: CameraManipulationConfig =
+  { CameraManipulationConfig.defaults with
+      InitialYaw = defaultCamera.Yaw
+      InitialPitch = defaultCamera.Pitch
+      MinPitch = -1.35
+      MaxPitch = 1.35
+      OrbitSensitivity = 0.025
+      OrbitStep = 0.14
+      PanLimit = Some 8.0
+      PanSensitivity = 0.04
+      PanStep = 0.2
+      InitialZoom = defaultCamera.Zoom
+      MinZoom = 0.4
+      MaxZoom = 3.0
+      Reset = true }
 
-// ─── depth-sorted `Drawing` shapes ───────────────────────────────────────────
+let cameraKeys (prefix: string) : CameraManipulationKeys =
+  CameraManipulationKeys.withPrefix prefix
 
-type DepthShape =
-  { Depth: float
-    Shape: Fuaran.UI.Types.Shape }
+let private cameraStateKeySet (keys: CameraManipulationKeys) : Set<string> =
+  [ keys.YawKey; keys.PitchKey; keys.PanXKey; keys.PanYKey; keys.ZoomKey ]
+  |> List.choose id
+  |> Set.ofList
 
-let paint
-  (fill: string option)
-  (stroke: string option)
-  (strokeWidth: float option)
-  (opacity: float option)
-  : DrawStyle =
-  let bind v =
-    v |> Option.map (fun x -> Binding.Static(Some x))
+/// Declarative five-channel orbit/pan/zoom/reset `DrawingManipulation` slot
+/// bound to `<prefix>.{yaw,pitch,panX,panY,zoom}`.
+let cameraManipulation (prefix: string) : DrawingManipulation =
+  Camera3D.manipulation (cameraKeys prefix) cameraManipulationConfig
 
-  { Defaults.drawStyle with
-      Fill = bind fill
-      Stroke = bind stroke
-      StrokeWidth = bind strokeWidth
-      Opacity = bind opacity }
+/// Read the current `CameraState` from reactive `StateStore` keys for `prefix`.
+let readCameraState (prefix: string) : CameraState =
+  let keys = cameraKeys prefix
 
-let labelStyle (colour: string) (size: float) (anchor: TextAnchor) : DrawStyle =
-  { paint (Some colour) None None None with
-      FontSize = Some size
-      TextAnchor = Some anchor }
+  let sources =
+    { BindingResolver.empty with
+        State = StateStore.snapshot () }
 
-let sortShapes (items: DepthShape list) : Fuaran.UI.Types.Shape list =
-  items |> List.sortBy (fun d -> d.Depth) |> List.map (fun d -> d.Shape)
+  let tryRead (key: string) : float option =
+    match BindingResolver.resolveScalarFloat sources (Binding.State(key, None)) with
+    | BindingResolver.Resolved v when Limits.isFinite v -> Some v
+    | _ -> None
 
-/// Subtle 3D world axes tripod (x, y, z).
-let axesShapes (cam: Camera) (r: Rotor) (extent: float) : DepthShape list =
-  let o = project cam r (0.0, 0.0, 0.0)
+  CameraState.fromReader keys defaultCamera tryRead
 
-  let axis (dir: V3) (lbl: string) (colour: string) =
-    let tip = project cam r (vScale extent dir)
-    let neg = project cam r (vScale (-extent * 0.5) dir)
-    let lblP = project cam r (vScale (extent + 0.35) dir)
+/// Subscribe to reactive camera state keys under `prefix` and return the live
+/// `CameraState` driven by `DrawingSpec.Manipulation` (`Action.SetState`).
+let useCameraState (prefix: string) : CameraState =
+  StateStore.useStateKeys (cameraStateKeySet (cameraKeys prefix)) |> ignore
+  readCameraState prefix
 
-    [ { Depth = (neg.Depth + tip.Depth) * 0.5 - 20.0
-        Shape =
-          Shape.Line(
-            round2 neg.X,
-            round2 neg.Y,
-            round2 tip.X,
-            round2 tip.Y,
-            paint None (Some colour) (Some 0.28) (Some 0.45)
-          ) }
-      { Depth = lblP.Depth - 19.0
-        Shape =
-          Shape.Label(round2 lblP.X, round2 lblP.Y, TextSource.Literal lbl, labelStyle colour 2.8 TextAnchor.Middle) } ]
+// ─── thin CGA-to-Primitive3D adapter ─────────────────────────────────────────
 
-  [ yield! axis (1.0, 0.0, 0.0) "e₁" "#c25a4a"
-    yield! axis (0.0, 1.0, 0.0) "e₂" "#3a8f5c"
-    yield! axis (0.0, 0.0, 1.0) "e₃" "#3c6fb8"
-    { Depth = o.Depth - 19.5
-      Shape = Shape.Circle(round2 o.X, round2 o.Y, 0.55, paint (Some "#6c7682") None None (Some 0.6)) } ]
+/// Orthogonal world axes (`e₁`, `e₂`, `e₃`) plus an origin marker.
+let axesPrimitives (extent: float) : Primitive3D list =
+  let axisStyle =
+    Style3D.defaults
+    |> Style3D.withoutStroke
+    |> Style3D.withStrokeWidth 0.32
+    |> Style3D.withOpacity 0.55
+    |> Style3D.withFontSize 2.8
+
+  [ Primitive3D.Axes3D(Vec3.zero, extent, Some("e₁", "e₂", "e₃"), axisStyle)
+    Primitive3D.point
+      Vec3.zero
+      0.55
+      (Style3D.defaults
+       |> Style3D.withFill "#6c7682"
+       |> Style3D.withoutStroke
+       |> Style3D.withOpacity 0.6) ]
 
 /// 3D line segment between two world points.
-let segmentShape
-  (cam: Camera)
-  (r: Rotor)
-  (a: V3)
-  (b: V3)
-  (colour: string)
-  (width: float)
-  (opacity: float)
-  : DepthShape =
-  let pa = project cam r a
-  let pb = project cam r b
+let segmentPrimitive (a: V3) (b: V3) (colour: string) (width: float) (opacity: float) : Primitive3D =
+  Style3D.defaults
+  |> Style3D.withStroke colour
+  |> Style3D.withStrokeWidth width
+  |> Style3D.withOpacity opacity
+  |> Primitive3D.segment (toVec3 a) (toVec3 b)
 
-  { Depth = (pa.Depth + pb.Depth) * 0.5
-    Shape =
-      Shape.Line(
-        round2 pa.X,
-        round2 pa.Y,
-        round2 pb.X,
-        round2 pb.Y,
-        paint None (Some colour) (Some width) (Some opacity)
-      ) }
-
-/// 3D arrow from `origin` to `origin + vec`, with a 2D-projected arrowhead and optional label.
-let arrowShapes
-  (cam: Camera)
-  (r: Rotor)
+/// 3D arrow from `origin` to `origin + vec`, with an optional tip label.
+let arrowPrimitives
   (origin: V3)
   (vec: V3)
   (colour: string)
   (width: float)
   (opacity: float)
   (label: string option)
-  : DepthShape list =
-  let tip3 = vAdd origin vec
-  let pa = project cam r origin
-  let pb = project cam r tip3
-  let dx = pb.X - pa.X
-  let dy = pb.Y - pa.Y
-  let len = sqrt (dx * dx + dy * dy)
-  let depth = (pa.Depth + pb.Depth) * 0.5 + 0.1
+  : Primitive3D list =
+  let tip = vAdd origin vec
 
-  let shaft =
-    { Depth = depth
-      Shape =
-        Shape.Line(
-          round2 pa.X,
-          round2 pa.Y,
-          round2 pb.X,
-          round2 pb.Y,
-          paint None (Some colour) (Some width) (Some opacity)
-        ) }
+  let style =
+    Style3D.defaults
+    |> Style3D.withStroke colour
+    |> Style3D.withFill colour
+    |> Style3D.withStrokeWidth width
+    |> Style3D.withOpacity opacity
 
-  let head =
-    if len > 1.0 then
-      let ux, uy = dx / len, dy / len
-      let px, py = -uy, ux
-      let hl = Math.Min(2.4, len * 0.35)
-      let hw = hl * 0.45
-      let p1: DrawPoint = { X = round2 pb.X; Y = round2 pb.Y }
-
-      let p2: DrawPoint =
-        { X = round2 (pb.X - ux * hl + px * hw)
-          Y = round2 (pb.Y - uy * hl + py * hw) }
-
-      let p3: DrawPoint =
-        { X = round2 (pb.X - ux * hl - px * hw)
-          Y = round2 (pb.Y - uy * hl - py * hw) }
-
-      [ { Depth = pb.Depth + 0.15
-          Shape = Shape.Polygon([ p1; p2; p3 ], paint (Some colour) None None (Some opacity)) } ]
-    else
-      []
-
-  let lbl =
+  [ yield Primitive3D.Arrow3D(toVec3 origin, toVec3 tip, 2.4, style)
     match label with
-    | Some text when len > 0.5 ->
-      let ux, uy = dx / len, dy / len
+    | Some text ->
+      let labelPos = vAdd origin (vScale 1.12 vec)
 
-      [ { Depth = pb.Depth + 0.2
-          Shape =
-            Shape.Label(
-              round2 (pb.X + ux * 2.6),
-              round2 (pb.Y + uy * 2.6),
-              TextSource.Literal text,
-              labelStyle colour 3.1 TextAnchor.Middle
-            ) } ]
-    | _ -> []
+      yield
+        Primitive3D.label
+          (toVec3 labelPos)
+          (TextSource.Literal text)
+          (0.0, 0.0)
+          (Style3D.defaults
+           |> Style3D.withFill colour
+           |> Style3D.withoutStroke
+           |> Style3D.withFontSize 3.1
+           |> Style3D.withTextAnchor TextAnchor.Middle)
+    | None -> () ]
 
-  shaft :: head @ lbl
-
-/// 3D point marker (depth-scaled dot + optional ring + optional label).
-let pointShapes
-  (cam: Camera)
-  (r: Rotor)
+/// 3D point marker (dot + optional highlight ring + optional label).
+let pointPrimitives
   (pos: V3)
   (radius: float)
   (fill: string)
   (ring: string option)
   (label: string option)
-  : DepthShape list =
-  let p = project cam r pos
-  let sr = Math.Max(0.8, radius * (p.Scale / 10.0))
+  : Primitive3D list =
+  let p = toVec3 pos
 
   [ match ring with
     | Some rc ->
-      { Depth = p.Depth + 0.22
-        Shape =
-          Shape.Circle(round2 p.X, round2 p.Y, round2 (sr * 1.75), paint (Some "none") (Some rc) (Some 0.55) (Some 0.9)) }
+      yield
+        Primitive3D.point
+          p
+          (radius * 1.75)
+          (Style3D.defaults
+           |> Style3D.withFill "none"
+           |> Style3D.withStroke rc
+           |> Style3D.withStrokeWidth 0.55
+           |> Style3D.withOpacity 0.9)
     | None -> ()
-    { Depth = p.Depth + 0.25
-      Shape = Shape.Circle(round2 p.X, round2 p.Y, round2 sr, paint (Some fill) (Some "#ffffff") (Some 0.35) None) }
+    yield
+      Primitive3D.point
+        p
+        radius
+        (Style3D.defaults
+         |> Style3D.withFill fill
+         |> Style3D.withStroke "#ffffff"
+         |> Style3D.withStrokeWidth 0.35)
     match label with
     | Some text ->
-      { Depth = p.Depth + 0.3
-        Shape =
-          Shape.Label(
-            round2 (p.X + sr + 1.4),
-            round2 (p.Y - sr * 0.6),
-            TextSource.Literal text,
-            labelStyle fill 3.0 TextAnchor.Start
-          ) }
+      yield
+        Primitive3D.label
+          p
+          (TextSource.Literal text)
+          (radius + 1.4, -radius * 0.6)
+          (Style3D.defaults
+           |> Style3D.withFill fill
+           |> Style3D.withoutStroke
+           |> Style3D.withFontSize 3.0
+           |> Style3D.withTextAnchor TextAnchor.Start)
     | None -> () ]
 
-/// 3D polyline split into depth-sorted segments so curves wrap naturally around spheres/planes.
-let curveShapes
-  (cam: Camera)
-  (r: Rotor)
-  (pts: V3 list)
-  (colour: string)
-  (width: float)
-  (frontOpacity: float)
-  (backOpacity: float)
-  (refDepth: float)
-  : DepthShape list =
-  let arr = Array.ofList pts
+/// Depth-faded 3D polyline curve.
+let curvePrimitive (pts: V3 list) (colour: string) (width: float) (opacity: float) : Primitive3D =
+  Style3D.defaults
+  |> Style3D.withStroke colour
+  |> Style3D.withoutFill
+  |> Style3D.withStrokeWidth width
+  |> Style3D.withOpacity opacity
+  |> Style3D.withDepthFade true
+  |> Primitive3D.polyline (pts |> List.map toVec3)
 
-  [ for i in 0 .. arr.Length - 2 do
-      let pa = project cam r arr.[i]
-      let pb = project cam r arr.[i + 1]
-      let d = (pa.Depth + pb.Depth) * 0.5
-      let op = if d >= refDepth then frontOpacity else backOpacity
-
-      yield
-        { Depth = d
-          Shape =
-            Shape.Line(
-              round2 pa.X,
-              round2 pa.Y,
-              round2 pb.X,
-              round2 pb.Y,
-              paint None (Some colour) (Some width) (Some op)
-            ) } ]
-
-/// 3D circle given by centre, radius and normal vector, rendered as depth-sorted segments.
-let circleRingShapes
-  (cam: Camera)
-  (r: Rotor)
+/// 3D wireframe circle given by centre, radius and normal vector.
+let circleRingPrimitive
   (centre: V3)
   (radius: float)
   (normal: V3)
   (segments: int)
   (colour: string)
   (width: float)
-  (frontOpacity: float)
-  (backOpacity: float)
-  : DepthShape list =
-  let u, v = tangentFrame normal
-  let cProj = project cam r centre
+  (opacity: float)
+  (dashed: bool)
+  : Primitive3D =
+  let baseStyle =
+    Style3D.defaults
+    |> Style3D.withStroke colour
+    |> Style3D.withoutFill
+    |> Style3D.withStrokeWidth width
+    |> Style3D.withOpacity opacity
+    |> Style3D.withDepthFade true
 
-  let pts =
-    [ for i in 0..segments do
-        let a = 2.0 * Math.PI * float i / float segments
-        let p = vAdd centre (vAdd (vScale (radius * cos a) u) (vScale (radius * sin a) v))
-        yield p ]
+  let style =
+    if dashed then
+      Style3D.withDashPattern 1.4 1.0 baseStyle
+    else
+      baseStyle
 
-  curveShapes cam r pts colour width frontOpacity backOpacity cProj.Depth
+  Primitive3D.Circle3D(toVec3 centre, toVec3 normal, radius, segments, style)
 
-/// Render a CGA `Circle` directly (when it is a finite real round circle).
-let cgaCircleShapes
-  (cam: Camera)
-  (r: Rotor)
+/// Adapt a CGA `Circle` into a `Primitive3D` when it is a finite real round circle.
+let cgaCirclePrimitives
   (c: Circle)
   (segments: int)
   (colour: string)
   (width: float)
-  (frontOpacity: float)
-  (backOpacity: float)
-  : DepthShape list =
+  (opacity: float)
+  : Primitive3D list =
   match Circle.kind 0.0 c, Circle.centre c, Circle.squaredRadius c with
   | Ok(CircleKind.Round Reality.Real), Ok centre, Ok r2 when r2 > 1e-8 && not (Double.IsInfinity r2) ->
     let n = Circle.plane c |> Plane.normal
-    circleRingShapes cam r centre (sqrt r2) n segments colour width frontOpacity backOpacity
+    [ circleRingPrimitive centre (sqrt r2) n segments colour width opacity false ]
   | _ -> []
 
-/// Render a 3D sphere as a translucent silhouette disk plus equator and meridian rings.
-let sphereShapes
-  (cam: Camera)
-  (r: Rotor)
-  (centre: V3)
-  (radius: float)
-  (fill: string)
-  (stroke: string)
-  (fillOpacity: float)
-  (strokeOpacity: float)
-  : DepthShape list =
-  let cProj = project cam r centre
-  let screenR = radius * cProj.Scale
-
-  if screenR < 0.3 || Double.IsNaN screenR || Double.IsInfinity screenR then
-    []
-  else
-    let disk =
-      { Depth = cProj.Depth - 0.05
-        Shape =
-          Shape.Circle(
-            round2 cProj.X,
-            round2 cProj.Y,
-            round2 screenR,
-            paint (Some fill) (Some stroke) (Some 0.55) (Some fillOpacity)
-          ) }
-
-    let eq =
-      circleRingShapes cam r centre radius (0.0, 0.0, 1.0) 32 stroke 0.32 strokeOpacity (strokeOpacity * 0.28)
-
-    let m1 =
-      circleRingShapes cam r centre radius (1.0, 0.0, 0.0) 28 stroke 0.25 (strokeOpacity * 0.7) (strokeOpacity * 0.22)
-
-    let m2 =
-      circleRingShapes cam r centre radius (0.0, 1.0, 0.0) 28 stroke 0.25 (strokeOpacity * 0.7) (strokeOpacity * 0.22)
-
-    disk :: eq @ m1 @ m2
-
-/// Render a CGA `Sphere` directly (when it is a finite real round sphere).
-let cgaSphereShapes
-  (cam: Camera)
-  (r: Rotor)
-  (s: Sphere)
-  (fill: string)
-  (stroke: string)
-  (fillOpacity: float)
-  (strokeOpacity: float)
-  : DepthShape list =
+/// Adapt a CGA `Sphere` into a shaded wireframe `Primitive3D.Sphere3D` when real.
+let cgaSpherePrimitives (s: Sphere) (fill: string) (stroke: string) (opacity: float) : Primitive3D list =
   match Sphere.kind 0.0 s, Sphere.centre s, Sphere.squaredRadius s with
   | Ok(SphereKind.Round Reality.Real), Ok centre, Ok r2 when r2 > 1e-8 && not (Double.IsInfinity r2) ->
-    sphereShapes cam r centre (sqrt r2) fill stroke fillOpacity strokeOpacity
+    let style =
+      Style3D.defaults
+      |> Style3D.withFill fill
+      |> Style3D.withStroke stroke
+      |> Style3D.withStrokeWidth 0.32
+      |> Style3D.withOpacity opacity
+      |> Style3D.withShaded true
+
+    [ Primitive3D.Sphere3D(toVec3 centre, sqrt r2, 2, style) ]
   | _ -> []
 
-/// Render a finite patch of a 3D plane (translucent quad + light grid lines).
-let planePatchShapes
-  (cam: Camera)
-  (r: Rotor)
+/// Adapt a bounded 3D plane patch into `Primitive3D.PlanePatch3D`.
+let planePatchPrimitive
   (origin: V3)
   (normal: V3)
   (halfExtent: float)
@@ -492,75 +397,40 @@ let planePatchShapes
   (stroke: string)
   (fillOpacity: float)
   (gridSteps: int)
-  : DepthShape list =
-  let u, v = tangentFrame normal
+  : Primitive3D =
+  let style =
+    Style3D.defaults
+    |> Style3D.withFill fill
+    |> Style3D.withStroke stroke
+    |> Style3D.withStrokeWidth 0.35
+    |> Style3D.withOpacity fillOpacity
+    |> Style3D.withShaded true
 
-  let pt a b =
-    vAdd origin (vAdd (vScale a u) (vScale b v))
+  Primitive3D.PlanePatch3D(toVec3 origin, toVec3 normal, halfExtent, halfExtent, gridSteps, style)
 
-  let corners =
-    [ pt -halfExtent -halfExtent
-      pt halfExtent -halfExtent
-      pt halfExtent halfExtent
-      pt -halfExtent halfExtent ]
-
-  let projCorners = corners |> List.map (project cam r)
-  let avgDepth = (projCorners |> List.averageBy (fun p -> p.Depth)) - 0.15
-
-  let quad =
-    { Depth = avgDepth
-      Shape =
-        Shape.Polygon(
-          projCorners
-          |> List.map (fun p -> ({ X = round2 p.X; Y = round2 p.Y }: DrawPoint)),
-          paint (Some fill) (Some stroke) (Some 0.45) (Some fillOpacity)
-        ) }
-
-  let grid =
-    if gridSteps <= 1 then
-      []
-    else
-      [ for i in 1 .. gridSteps - 1 do
-          let t = -halfExtent + 2.0 * halfExtent * (float i / float gridSteps)
-          yield segmentShape cam r (pt t -halfExtent) (pt t halfExtent) stroke 0.18 0.28
-          yield segmentShape cam r (pt -halfExtent t) (pt halfExtent t) stroke 0.18 0.28 ]
-
-  quad :: grid
-
-/// Render a 3D oriented bivector as a translucent disk in its plane with circulation
-/// arrows showing orientation directly (no axial-vector right-hand-rule cheat).
-/// `sign` > 0 circulates +u -> +v; `sign` < 0 circulates +v -> +u.
-let bivectorDiskShapes
-  (cam: Camera)
-  (r: Rotor)
+/// Adapt an oriented 3D bivector into a shaded `Primitive3D.OrientedDisk3D`
+/// surrounded by four tangential circulation arrows showing orientation directly.
+let bivectorDiskPrimitives
   (centre: V3)
   (normal: V3)
   (radius: float)
   (circulationSign: float)
   (fill: string)
   (stroke: string)
-  : DepthShape list =
+  : Primitive3D list =
   let u, v = tangentFrame normal
-  let steps = 32
+  let dirSign = if circulationSign >= 0.0 then 1.0 else -1.0
 
-  let rimPts =
-    [ for i in 0 .. steps - 1 do
-        let a = 2.0 * Math.PI * float i / float steps
-        yield vAdd centre (vAdd (vScale (radius * cos a) u) (vScale (radius * sin a) v)) ]
-
-  let projRim = rimPts |> List.map (project cam r)
-  let cProj = project cam r centre
+  let diskStyle =
+    Style3D.defaults
+    |> Style3D.withFill fill
+    |> Style3D.withStroke stroke
+    |> Style3D.withStrokeWidth 0.55
+    |> Style3D.withOpacity 0.24
+    |> Style3D.withShaded true
 
   let disk =
-    { Depth = cProj.Depth - 0.12
-      Shape =
-        Shape.Polygon(
-          projRim |> List.map (fun p -> ({ X = round2 p.X; Y = round2 p.Y }: DrawPoint)),
-          paint (Some fill) (Some stroke) (Some 0.55) (Some 0.22)
-        ) }
-
-  // Four tangential circulation arrows around the disk rim showing the bivector's orientation.
-  let dirSign = if circulationSign >= 0.0 then 1.0 else -1.0
+    Primitive3D.OrientedDisk3D(toVec3 centre, toVec3 normal, radius, 32, false, diskStyle)
 
   let arrows =
     [ 0; 1; 2; 3 ]
@@ -568,99 +438,42 @@ let bivectorDiskShapes
       let a = (float k + 0.25) * Math.PI * 0.5
       let p = vAdd centre (vAdd (vScale (radius * cos a) u) (vScale (radius * sin a) v))
       let tangent = vAdd (vScale (-sin a * dirSign) u) (vScale (cos a * dirSign) v)
-      arrowShapes cam r p (vScale (radius * 0.42) tangent) stroke 0.6 0.92 None)
+      arrowPrimitives p (vScale (radius * 0.42) tangent) stroke 0.6 0.92 None)
 
   disk :: arrows
 
-/// Render a CGA `Line` as a clipped finite 3D segment through its nearest point.
-let cgaLineShapes
-  (cam: Camera)
-  (r: Rotor)
+/// Adapt a CGA `Line` into a finite `Primitive3D.Segment3D` through its nearest point.
+let cgaLinePrimitives
   (line: Line)
   (halfLen: float)
   (colour: string)
   (width: float)
   (opacity: float)
-  : DepthShape list =
+  : Primitive3D list =
   match Line.nearestPoint line with
   | Ok p0 ->
     let d = Line.direction line |> vUnit
     let a = vSub p0 (vScale halfLen d)
     let b = vAdd p0 (vScale halfLen d)
-    [ segmentShape cam r a b colour width opacity ]
+    [ segmentPrimitive a b colour width opacity ]
   | Error _ -> []
 
-// ─── orbit stage (pointer drag + keyboard orbit) ─────────────────────────────
+/// Project `primitives` through `Fuaran.UI.Drawing3D` using the CGA `Rotor`
+/// camera and attach declarative `DrawingSpec.Manipulation` for `camPrefix`.
+let projectScene
+  (id: string)
+  (camPrefix: string)
+  (camState: CameraState)
+  (title: string)
+  (description: string)
+  (primitives: Primitive3D list)
+  : Node<obj> =
+  let cam = cameraFor camState
 
-[<Emit("(function(el,id){ try { el.setPointerCapture(id); } catch(e) {} })($0,$1)")>]
-let private capturePointer (el: obj) (id: float) : unit = jsNative
-
-let clampPitch (p: float) : float = Math.Max(-1.35, Math.Min(1.35, p))
-
-/// Interactive 3D orbit stage wrapping a `Fuaran.UI` `Drawing` node.
-[<ReactComponent>]
-let OrbitStage
-  (cam: Camera)
-  (onCamera: Camera -> unit)
-  (resetCamera: Camera)
-  (ariaLabel: string)
-  (drawingNode: Node<obj>)
-  : ReactElement =
-  let dragRef = React.useRef<(float * float * float * float) option> None
-
-  Html.div
-    [ prop.className "geo3d-stage"
-      prop.tabIndex 0
-      prop.ariaLabel ariaLabel
-      prop.onPointerDown (fun e ->
-        dragRef.current <- Some(e.clientX, e.clientY, cam.Yaw, cam.Pitch)
-        capturePointer e.currentTarget e.pointerId
-        e.preventDefault ())
-      prop.onPointerMove (fun e ->
-        match dragRef.current with
-        | Some(x0, y0, yaw0, pitch0) ->
-          let dx = e.clientX - x0
-          let dy = e.clientY - y0
-
-          onCamera
-            { cam with
-                Yaw = yaw0 - dx * 0.008
-                Pitch = clampPitch (pitch0 + dy * 0.008) }
-        | None -> ())
-      prop.onPointerUp (fun _ -> dragRef.current <- None)
-      prop.onPointerCancel (fun _ -> dragRef.current <- None)
-      prop.onKeyDown (fun e ->
-        match e.key with
-        | "ArrowLeft" ->
-          onCamera { cam with Yaw = cam.Yaw - 0.14 }
-          e.preventDefault ()
-        | "ArrowRight" ->
-          onCamera { cam with Yaw = cam.Yaw + 0.14 }
-          e.preventDefault ()
-        | "ArrowUp" ->
-          onCamera
-            { cam with
-                Pitch = clampPitch (cam.Pitch + 0.12) }
-
-          e.preventDefault ()
-        | "ArrowDown" ->
-          onCamera
-            { cam with
-                Pitch = clampPitch (cam.Pitch - 0.12) }
-
-          e.preventDefault ()
-        | "r"
-        | "R" ->
-          onCamera resetCamera
-          e.preventDefault ()
-        | _ -> ())
-      prop.children
-        [ Exhibit.renderStatic drawingNode
-          Render.renderWithSources
-            BindingResolver.empty
-            ignore
-            (Fuaran.text "geo3d-orbit-hint" "Drag or use arrow keys to orbit (CGA Rotor) · R to reset view")
-          |> Rendered.toReact ] ]
+  Scene3D.create defaultViewBox primitives
+  |> Scene3D.withTitleText title
+  |> Scene3D.withDescriptionText description
+  |> Project.toInteractiveDrawing id cam (cameraManipulation camPrefix)
 
 // ─── pure Fuaran.UI composition helpers ──────────────────────────────────────
 
@@ -699,6 +512,19 @@ let uiStack (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
       BreakBefore = false
       Heading = None
       Children = children }
+
+/// Render a 3D `Drawing` node with live `StateStore` dispatch for declarative
+/// `DrawingSpec.Manipulation` plus a pure-`Fuaran.UI` interaction hint.
+let interactiveStage (hintId: string) (drawingNode: Node<obj>) : ReactElement =
+  Exhibit.renderLive (
+    uiStack
+      (hintId + "-stage")
+      6
+      [ drawingNode
+        Fuaran.text
+          hintId
+          "Drag or arrow keys to orbit (CGA Rotor) · Shift+drag to pan · Ctrl+wheel or +/− to zoom · Double-click or 0 to reset" ]
+  )
 
 /// A titled Fuaran `Card` box.
 let uiCard (id: string) (heading: string) (children: Node<'msg> list) : Node<'msg> =
@@ -912,7 +738,7 @@ let invertLastOp (s: OpSession) : OpSession =
 
 /// Extract the viewed ops list (up to `Cursor`) and its compacted form via `GeometricOps.compact`.
 let compactedOps (s: OpSession) : GeometricOp<string> list * GeometricOp<string> list =
-  let raw = viewedRecords s |> List.map (fun r -> r.Op)
+  let raw = viewedRecords s |> List.map _.Op
   raw, GeometricOps.compact raw s.BaseState
 
 /// Check chain integrity via `OpStream.verifyChain` and replay parity via `OpStream.replay`.
@@ -1068,7 +894,7 @@ let streamNode (prefix: string) (session: OpSession) : Node<obj> =
 /// Render the live `GeometricAlgebraOps` hash-chained op-stream and compaction
 /// inspector as a pure `Fuaran.UI` tree inside `Exhibit.panel`.
 let streamPanel (prefix: string) (title: string) (note: string) (session: OpSession) : ReactElement =
-  let allOps = session.Records |> List.map (fun r -> r.Op)
+  let allOps = session.Records |> List.map _.Op
 
   Exhibit.panel
     title

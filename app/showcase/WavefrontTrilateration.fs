@@ -28,6 +28,7 @@ open System
 open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.Drawing3D
 open Fuaran.Compute.GeometricAlgebra
 open Fuaran.Compute.GeometricAlgebraOps
 open Fuaran.Showcase.Geo3D
@@ -182,46 +183,45 @@ let analyze (st: GeometricState<string>) : TrilaterationReadout =
 let private emitterPalette =
   [| "#3b82f6", "#1d4ed8"; "#10b981", "#047857"; "#f59e0b", "#b45309" |]
 
-let figure (cam: Camera) (showHorizonRings: bool) (session: OpSession) : Node<obj> =
-  let r = cameraRotor cam
+let cameraPrefix = "wt-cam"
+
+let figure (cam: CameraState) (showHorizonRings: bool) (session: OpSession) : Node<obj> =
   let info = analyze (viewedState session)
 
-  let shapes =
-    [ yield! axesShapes cam r 2.8
+  let primitives: Primitive3D list =
+    [ yield! axesPrimitives 2.8
       // Receiver-horizon plane
       match info.Horizon with
       | Some pl ->
         let n = Plane.normal pl |> vUnit
         let d = Plane.distance pl
-        yield! planePatchShapes cam r (vScale d n) n 3.0 "#94a3b8" "#475569" 0.09 4
+        yield planePatchPrimitive (vScale d n) n 3.0 "#94a3b8" "#475569" 0.11 4
       | None -> ()
       // Expanding wavefront spheres and their emitter centres
       for i, (name, sp, ctr, _) in List.indexed info.Spheres do
         let fill, stroke = emitterPalette.[i % emitterPalette.Length]
-        yield! cgaSphereShapes cam r sp fill stroke 0.09 0.52
-        yield! pointShapes cam r ctr 1.1 stroke None (Some(name.ToUpperInvariant()))
+        yield! cgaSpherePrimitives sp fill stroke 0.22
+        yield! pointPrimitives ctr 1.1 stroke None (Some(name.ToUpperInvariant()))
 
         if showHorizonRings then
           match info.Horizon with
           | Some pl ->
             let ring = Sphere.meetPlane sp pl
-            yield! cgaCircleShapes cam r ring 36 stroke 0.32 0.55 0.25
+            yield! cgaCirclePrimitives ring 36 stroke 0.32 0.55
           | None -> ()
       // S1 ∩ S2 intersection circle (glowing purple ring)
       match info.Circle12 with
-      | Some c12 -> yield! cgaCircleShapes cam r c12 48 "#9333ea" 0.72 0.95 0.35
+      | Some c12 -> yield! cgaCirclePrimitives c12 48 "#9333ea" 0.72 0.95
       | None -> ()
       // S1 ∩ S2 ∩ S3 point pair (Real / Tangent / Imaginary)
       match info.Fix with
       | FixClass.Real(a, b) ->
-        yield segmentShape cam r a b "#dc2626" 0.42 0.75
+        yield segmentPrimitive a b "#dc2626" 0.42 0.75
         let aUpper = info.UpperFix = Some a
         let bUpper = info.UpperFix = Some b
 
         yield!
-          pointShapes
-            cam
-            r
+          pointPrimitives
             a
             (if aUpper then 1.6 else 1.25)
             "#dc2626"
@@ -229,49 +229,33 @@ let figure (cam: Camera) (showHorizonRings: bool) (session: OpSession) : Node<ob
             (Some(if aUpper then "Fix (above)" else "Ghost (below)"))
 
         yield!
-          pointShapes
-            cam
-            r
+          pointPrimitives
             b
             (if bUpper then 1.6 else 1.25)
             "#dc2626"
             (if bUpper then Some "#f59e0b" else None)
             (Some(if bUpper then "Fix (above)" else "Ghost (below)"))
-      | FixClass.Tangent p -> yield! pointShapes cam r p 1.7 "#d97706" (Some "#fbbf24") (Some "Tangent lock")
+      | FixClass.Tangent p -> yield! pointPrimitives p 1.7 "#d97706" (Some "#fbbf24") (Some "Tangent lock")
       | FixClass.Imaginary(ctr, r2) ->
-        // Draw the dual imaginary radius as a faint dashed-feel ring around the closest approach centre.
+        // Draw the dual imaginary radius as a dashed 3D ring around the closest approach centre.
         let imagR = sqrt (abs r2)
 
         if imagR > 0.04 then
-          yield! circleRingShapes cam r ctr imagR (0.0, 1.0, 0.0) 24 "#64748b" 0.42 0.65 0.3
+          yield circleRingPrimitive ctr imagR (0.0, 1.0, 0.0) 24 "#64748b" 0.42 0.65 true
 
-        yield! pointShapes cam r ctr 1.15 "#64748b" (Some "#94a3b8") (Some "Imaginary (r² < 0)")
+        yield! pointPrimitives ctr 1.15 "#64748b" (Some "#94a3b8") (Some "Imaginary (r² < 0)")
       | FixClass.Degenerate _ -> () ]
-    |> sortShapes
 
-  Fuaran.drawingSpec
+  let desc =
+    sprintf "Three spherical wavefronts, S1 meet S2 is %s, %d ops in stream." info.Circle12Kind session.Records.Length
+
+  projectScene
     "wavefront-trilateration-figure"
-    { Defaults.drawing with
-        ViewBox =
-          { MinX = 0.0
-            MinY = 0.0
-            Width = cam.Width
-            Height = cam.Height }
-        Shapes = shapes
-        Title =
-          Some(
-            TextSource.Literal
-              "3D expanding spherical wavefronts, sphere-sphere intersection circle, and three-way point-pair fix"
-          )
-        Description =
-          Some(
-            TextSource.Literal(
-              sprintf
-                "Three spherical wavefronts, S1 meet S2 is %s, %d ops in stream."
-                info.Circle12Kind
-                session.Records.Length
-            )
-          ) }
+    cameraPrefix
+    cam
+    "3D expanding spherical wavefronts, sphere-sphere intersection circle, and three-way point-pair fix"
+    desc
+    primitives
 
 // ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
 
@@ -287,7 +271,7 @@ type private Msg =
 
 [<ReactComponent>]
 let private WavefrontTrilaterationView () : ReactElement =
-  let cam, setCam = React.useState defaultCamera
+  let cam = useCameraState cameraPrefix
   let session, setSession = React.useState initialSession
   let showHorizonRings, setShowHorizonRings = React.useState true
 
@@ -364,12 +348,7 @@ let private WavefrontTrilaterationView () : ReactElement =
     Exhibit.panel
       "Expanding spherical wavefronts and 3D blade meets"
       "Blue, green and amber spheres: expanding wavefronts from E1, E2, E3. Purple ring: S1 ∩ S2 (Sphere.meet). Red/amber/grey markers: S1 ∩ S2 ∩ S3 (Blade.meet -> PointPair). Horizon rings: Sphere.meetPlane."
-      [ OrbitStage
-          cam
-          setCam
-          defaultCamera
-          "3D expanding spherical wavefronts, circle intersection and three-way trilateration point pair. Drag or press arrow keys to orbit."
-          node
+      [ interactiveStage "wt-orbit-hint" node
         renderTree dispatch controlsAndVerdictTree ]
 
   let meetRows =
@@ -426,9 +405,7 @@ let private WavefrontTrilaterationView () : ReactElement =
         "Every control button, verdict callout, meet-chain table, op-stream scrubber, and the 3D Drawing itself is rendered as a typed Fuaran.UI tree through Fuaran.UI.Renderer."
       Exhibit.Claim.Verified
         "Wavefront expansion uses GeometricOp.Scale (Dilator.ofCentreFactor), emitter moves use GeometricOp.Translate, stepping backwards/forwards replays any prefix via OpStream.replay, Invert calls GeometricOps.invert, Compact calls GeometricOps.compact, and Scale ×0 surfaces Geometry(NonPositiveFactor)."
-      Exhibit.Claim.Limit
-        "Perspective screen projection and depth ordering are ordinary page arithmetic for placing SVG shapes; all intersections and classifications come from the published packages."
-      Exhibit.Claim.Limit
-        "Pointer-drag orbit is host-side event handling around the Drawing node because Fuaran.UI carries no drag gesture." ]
+      Exhibit.Claim.Verified
+        "3D perspective projection, near-plane clipping, directional shading, painter's depth sorting, and interactive orbit/pan/zoom/reset all run declaratively through Fuaran.UI.Drawing3D and DrawingSpec.Manipulation (Action.SetState) with the CGA Rotor supplied as Camera3D.Orient." ]
 
 let page: ReactElement = WavefrontTrilaterationView()

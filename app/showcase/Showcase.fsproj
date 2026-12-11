@@ -93,8 +93,8 @@
          and the two render seams every page is built out of. Compiled ahead of
          every page that uses it. -->
     <Compile Include="Exhibit.fs" />
-    <!-- Shared 3D conformal-rotor camera, SVG projection and GeometricAlgebraOps
-         stream helpers for the 3D geometric-algebra physics exhibits. -->
+    <!-- Thin CGA-to-Fuaran.UI.Drawing3D adapter, declarative camera manipulation
+         helpers, and GeometricAlgebraOps stream helpers for the 3D exhibits. -->
     <Compile Include="Geo3D.fs" />
     <!-- The CI conformance panel - shell chrome, not a page. -->
     <Compile Include="Conformance.fs" />
@@ -165,6 +165,10 @@
          whose value floor shipped at 0.114.0 (Phase 3091). Fable-source-packed;
          referenced here so the pages that draw on it compile against the tier. -->
     <PackageReference Include="Fuaran.UI.ThemeManifest" Version="$(FuaranUIVersion)" />
+    <!-- Domain-neutral 3D-to-Drawing projection engine with camera-space shading,
+         near-plane clipping, painter's sorting, and DrawingManipulation wiring.
+         Fable-source-packed; member of the published language tier. -->
+    <PackageReference Include="Fuaran.UI.Drawing3D" Version="$(FuaranUIVersion)" />
     <!-- The Pattern Bank's signature search and the Versioning Envelope page's
          negotiation substrate. Fable-source-packed; at FuaranCoreVersion, the
          Core version the tier declares. -->

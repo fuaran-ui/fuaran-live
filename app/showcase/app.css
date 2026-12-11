@@ -8077,32 +8077,24 @@ polygon.gi-dag-pending {
   margin-bottom: 0.9rem;
 }
 
-/* ─── Drag the Points (Phase 2851) ─────────────────────────────────────── */
-.geo-stage {
+/* ─── Drag the Points ──────────────────────────────────────────────────── */
+.px-geometry .fuaran-drawing-interactive {
   max-width: 46rem;
   border: var(--ds-border);
   border-radius: 6px;
   background: var(--fuaran-color-elevated, #fff);
-  /* The drag is the page's own pointer handling: a touch on the stage moves a
-     point rather than scrolling the page. */
-  touch-action: none;
-  cursor: grab;
 }
-.geo-stage:focus-visible {
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 2px;
-}
-.geo-stage svg {
+.px-geometry .fuaran-drawing-interactive > svg.fuaran-drawing {
   display: block;
   width: 100%;
   height: auto;
 }
 /* Point labels and the Delaunay triangles' edges (the drawing's only lines)
    follow the theme's text colour, so both read on a light or a dark stage. */
-.geo-stage svg text {
+.px-geometry svg.fuaran-drawing text {
   fill: var(--fuaran-color-text, #1a1a1f);
 }
-.geo-stage svg line {
+.px-geometry svg.fuaran-drawing line {
   stroke: var(--fuaran-color-text, #1a1a1f);
   stroke-width: 0.3;
 }
@@ -8531,25 +8523,19 @@ polygon.gi-dag-pending {
 }
 
 /* ── 3D Geometric Algebra & GeometricAlgebraOps exhibits ─────────────────── */
-.geo3d-stage {
-  position: relative;
+.px-magnetic-bivector .fuaran-drawing-interactive,
+.px-method-of-images .fuaran-drawing-interactive,
+.px-wavefront-trilateration .fuaran-drawing-interactive {
   max-width: 48rem;
   margin-bottom: 0.9rem;
   border: var(--ds-border);
   border-radius: 6px;
   background: var(--fuaran-color-elevated, #fff);
-  touch-action: none;
-  cursor: grab;
   overflow: hidden;
 }
-.geo3d-stage:active {
-  cursor: grabbing;
-}
-.geo3d-stage:focus-visible {
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 2px;
-}
-.geo3d-stage svg {
+.px-magnetic-bivector .fuaran-drawing-interactive > svg.fuaran-drawing,
+.px-method-of-images .fuaran-drawing-interactive > svg.fuaran-drawing,
+.px-wavefront-trilateration .fuaran-drawing-interactive > svg.fuaran-drawing {
   display: block;
   width: 100%;
   height: auto;

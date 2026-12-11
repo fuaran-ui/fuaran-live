@@ -72,14 +72,45 @@ describe('Magnetic Bivector – pure Fuaran-UI, canonical wire, zero egress, pub
   it('renders controls, verdicts and tables as Fuaran.UI nodes with zero raw Html elements', () => {
     const pageSrc = readFileSync(join(repoRoot, 'app/showcase/MagneticBivector.fs'), 'utf8');
     expect(pageSrc).not.toMatch(/\bHtml\.(button|table|ul|ol|p|span|div)\b/);
+    expect(pageSrc).not.toContain('OrbitStage');
+    expect(pageSrc).toContain('open Fuaran.UI.Drawing3D');
   });
-  it('encodes the 3D scene as a canonical Drawing node', () => {
+
+  it('delegates 3D projection and manipulation in Geo3D.fs to Fuaran.UI.Drawing3D with zero host drag handlers', () => {
+    const geo3dSrc = readFileSync(join(repoRoot, 'app/showcase/Geo3D.fs'), 'utf8');
+    expect(geo3dSrc).toContain('open Fuaran.UI.Drawing3D');
+    expect(geo3dSrc).toContain('Project.toInteractiveDrawing');
+    expect(geo3dSrc).toContain('Camera3D.manipulation');
+    expect(geo3dSrc).not.toMatch(
+      /OrbitStage|DepthShape|sortShapes|onPointerDown|onPointerMove|setPointerCapture|\[<Emit\b/,
+    );
+  });
+
+  it('encodes the 3D scene as a canonical Drawing node with declarative Manipulation', () => {
     const wire = P.mbFigureWire() as string;
-    const parsed = JSON.parse(wire);
+    const parsed = JSON.parse(wire) as {
+      kind: {
+        $type: string;
+        manipulation?: {
+          x?: { stateKey: string };
+          y?: { stateKey: string };
+          panX?: { stateKey: string };
+          panY?: { stateKey: string };
+          zoom?: { stateKey: string };
+          reset?: boolean;
+        };
+      };
+    };
     expect(typeof parsed).toBe('object');
-    expect(wire).toContain('Drawing');
+    expect(parsed.kind.$type).toBe('Drawing');
     expect(wire).toContain('Polygon');
     expect(wire).toContain('Line');
+    expect(parsed.kind.manipulation?.x?.stateKey).toBe('mb-cam.yaw');
+    expect(parsed.kind.manipulation?.y?.stateKey).toBe('mb-cam.pitch');
+    expect(parsed.kind.manipulation?.panX?.stateKey).toBe('mb-cam.panX');
+    expect(parsed.kind.manipulation?.panY?.stateKey).toBe('mb-cam.panY');
+    expect(parsed.kind.manipulation?.zoom?.stateKey).toBe('mb-cam.zoom');
+    expect(parsed.kind.manipulation?.reset).toBe(true);
   });
 
   it('opens no network connection and stays within the publication boundary', () => {

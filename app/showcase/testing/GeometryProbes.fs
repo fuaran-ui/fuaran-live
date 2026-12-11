@@ -60,4 +60,4 @@ let geoOfBits (hex: string) : float = G.ofBits hex
 
 /// The figure's canonical wire, for the page's starting points.
 let geoFigureWire () : string =
-  Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeNode (G.figure G.initialPoints 3)
+  Fuaran.UI.OpStream.Abstractions.CanonicalJson.encodeNode (G.figure G.initialPoints)

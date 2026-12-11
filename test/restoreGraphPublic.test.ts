@@ -41,6 +41,8 @@
 //    fable/Stdlib.fs since 0.109.1, Phase 2874)
 //    Fuaran.UI.ThemeManifest 0.114.0 (served with fable/Fuaran.UI.ThemeManifest.fsproj
 //    and its sources, ThemeBridge.fs among them; depends on Fuaran.UI alone)
+//    Fuaran.UI.Drawing3D 0.114.0 (served with fable/Fuaran.UI.Drawing3D.fsproj
+//    and its sources Types.fs, Camera.fs, Project.fs; depends on Fuaran.UI alone)
 //    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.46.0 (a floor; the 0.114.0
 //    tier declares 0.46.0 too — see Directory.Build.props)
 //    Fuaran.Program.Runtime 0.17.0 (the floor Fuaran.UI.Program 0.114.0 declares)
@@ -130,6 +132,9 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // The theme manifest and its stylesheet bridge, whose value floor shipped at
   // 0.114.0 (Phase 3091). Fable-source-packed; a member of the tier release.
   'Fuaran.UI.ThemeManifest',
+  // Domain-neutral 3D-to-Drawing lowering engine (Types, Camera, Project) with
+  // declarative DrawingManipulation wiring. Fable-source-packed; tier member.
+  'Fuaran.UI.Drawing3D',
   // The shared substrate spine (public, nuget.org).
   'Fuaran.Core.Tree',
   'Fuaran.Core.Ops',

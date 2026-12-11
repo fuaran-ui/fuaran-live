@@ -28,6 +28,7 @@ open System
 open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.Drawing3D
 open Fuaran.Compute.GeometricAlgebra
 open Fuaran.Compute.GeometricAlgebraOps
 open Fuaran.Showcase.Geo3D
@@ -204,9 +205,11 @@ let bivectorFromAxis (axisDir: V3) : Multivector =
   Multivector.geometricProduct (vecMv (vUnit axisDir)) negI3
   |> Multivector.grade 2
 
-/// Build the 3D `Drawing` node for the magnetic bivector scene at `session.Cursor`.
-let figure (cam: Camera) (cfg: SceneConfig) (session: OpSession) : Node<obj> =
-  let r = cameraRotor cam
+let cameraPrefix = "mb-cam"
+
+/// Build the 3D `Drawing` node for the magnetic bivector scene at `session.Cursor`,
+/// projected by `Fuaran.UI.Drawing3D` with declarative `DrawingSpec.Manipulation`.
+let figure (cam: CameraState) (cfg: SceneConfig) (session: OpSession) : Node<obj> =
   let st = viewedState session
 
   let axisDir =
@@ -239,57 +242,45 @@ let figure (cam: Camera) (cfg: SceneConfig) (session: OpSession) : Node<obj> =
 
   let refBivCentre = reflectVector nMv (vecMv bivCentre) |> mvToVec
   let helixPts = helicalPreview pos axisDir cfg.ChargeSign cfg.Drift 1.0 42
-  let originProj = project cam r (0.0, 0.0, 0.0)
 
-  let shapes =
-    [ yield! axesShapes cam r 2.6
+  let primitives: Primitive3D list =
+    [ yield! axesPrimitives 2.6
       if cfg.ShowReflection then
-        yield! planePatchShapes cam r (0.0, 0.0, 0.0) mNorm 2.7 "#7f8fa6" "#4a6583" 0.13 4
+        yield planePatchPrimitive (0.0, 0.0, 0.0) mNorm 2.7 "#7f8fa6" "#4a6583" 0.13 4
       match readLine "axis" st with
-      | Some l -> yield! cgaLineShapes cam r l 2.8 "#3c6fb8" 0.35 0.55
+      | Some l -> yield! cgaLinePrimitives l 2.8 "#3c6fb8" 0.35 0.55
       | None -> ()
       match readCircle "orbit" st with
-      | Some c -> yield! cgaCircleShapes cam r c 40 "#2b5fa8" 0.48 0.85 0.3
+      | Some c -> yield! cgaCirclePrimitives c 40 "#2b5fa8" 0.48 0.85
       | None -> ()
-      yield! curveShapes cam r helixPts "#2f9e5b" 0.52 0.88 0.35 originProj.Depth
-      yield! bivectorDiskShapes cam r bivCentre axisDir 1.15 -1.0 "#3b82f6" "#1d4ed8"
+      yield curvePrimitive helixPts "#2f9e5b" 0.52 0.88
+      yield! bivectorDiskPrimitives bivCentre axisDir 1.15 -1.0 "#3b82f6" "#1d4ed8"
       if cfg.ShowReflection then
         let refAxis = bivectorNormal bRef |> vUnit
-        yield! bivectorDiskShapes cam r refBivCentre refAxis 1.15 -1.0 "#a855f7" "#7e22ce"
-      yield! pointShapes cam r pos 1.45 "#e11d48" (Some "#f59e0b") (Some "q")
-      yield! arrowShapes cam r pos (vScale 0.72 vel) "#0d9488" 0.65 0.95 (Some "v")
-      yield! arrowShapes cam r pos (vScale 0.72 forceVec) "#dc2626" 0.75 0.98 (Some "F = q(v⌋B)")
+        yield! bivectorDiskPrimitives refBivCentre refAxis 1.15 -1.0 "#a855f7" "#7e22ce"
+      yield! pointPrimitives pos 1.45 "#e11d48" (Some "#f59e0b") (Some "q")
+      yield! arrowPrimitives pos (vScale 0.72 vel) "#0d9488" 0.65 0.95 (Some "v")
+      yield! arrowPrimitives pos (vScale 0.72 forceVec) "#dc2626" 0.75 0.98 (Some "F = q(v⌋B)")
       if cfg.ShowReflection then
-        yield! pointShapes cam r refPos 1.15 "#9333ea" None (Some "q′")
-        yield! arrowShapes cam r refPos (vScale 0.65 vRef) "#0f766e" 0.48 0.72 (Some "v′")
-        yield! arrowShapes cam r refPos (vScale 0.65 fRef) "#b91c1c" 0.52 0.75 (Some "F′") ]
-    |> sortShapes
+        yield! pointPrimitives refPos 1.15 "#9333ea" None (Some "q′")
+        yield! arrowPrimitives refPos (vScale 0.65 vRef) "#0f766e" 0.48 0.72 (Some "v′")
+        yield! arrowPrimitives refPos (vScale 0.65 fRef) "#b91c1c" 0.52 0.75 (Some "F′") ]
 
-  Fuaran.drawingSpec
+  let desc =
+    sprintf
+      "Magnetic bivector B, charge %+.0f, mirror %s, viewing step %d of %d."
+      cfg.ChargeSign
+      (mirrorLabel cfg.Mirror)
+      session.Cursor
+      session.Records.Length
+
+  projectScene
     "magnetic-bivector-figure"
-    { Defaults.drawing with
-        ViewBox =
-          { MinX = 0.0
-            MinY = 0.0
-            Width = cam.Width
-            Height = cam.Height }
-        Shapes = shapes
-        Title =
-          Some(
-            TextSource.Literal
-              "3D magnetic field bivector, Lorentz force contraction, helical motor path and mirror reflection"
-          )
-        Description =
-          Some(
-            TextSource.Literal(
-              sprintf
-                "Magnetic bivector B, charge %+.0f, mirror %s, viewing step %d of %d."
-                cfg.ChargeSign
-                (mirrorLabel cfg.Mirror)
-                session.Cursor
-                session.Records.Length
-            )
-          ) }
+    cameraPrefix
+    cam
+    "3D magnetic field bivector, Lorentz force contraction, helical motor path and mirror reflection"
+    desc
+    primitives
 
 // ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
 
@@ -307,7 +298,7 @@ type private Msg =
 
 [<ReactComponent>]
 let private MagneticBivectorView () : ReactElement =
-  let cam, setCam = React.useState defaultCamera
+  let cam = useCameraState cameraPrefix
   let cfg, setCfg = React.useState initialConfig
   let session, setSession = React.useState initialSession
 
@@ -453,12 +444,7 @@ let private MagneticBivectorView () : ReactElement =
     Exhibit.panel
       "A magnetic field is a plane, not an arrow"
       "Blue disk: the magnetic bivector B (circulation arrows show its orientation). Red arrow: the Lorentz force F = q(v ⌋ B) computed by one left contraction. Green helix: the exact Motor trajectory. Purple disk: the mirror image B′ = +n B n."
-      [ OrbitStage
-          cam
-          setCam
-          defaultCamera
-          "3D magnetic bivector, Lorentz force, helical motor trajectory and mirror image. Drag or press arrow keys to orbit."
-          node
+      [ interactiveStage "mb-orbit-hint" node
         renderTree dispatch controlsAndVerdictTree ]
 
   let b12, b13, b23 = mvToBiv b
@@ -511,9 +497,7 @@ let private MagneticBivectorView () : ReactElement =
         "Every control button, verdict callout, readout table, op-stream scrubber, and the 3D Drawing itself is rendered as a typed Fuaran.UI tree through Fuaran.UI.Renderer."
       Exhibit.Claim.Verified
         "Every Screw, Rotate and Reflect action appends a parametric op to a SHA-256 OpStream via GeometricOps.streamWitness; stepping backwards/forwards replays any prefix via OpStream.replay, Invert calls GeometricOps.invert, and Compact runs GeometricOps.compact live."
-      Exhibit.Claim.Limit
-        "Perspective screen projection, depth sorting, and arrowhead placement are ordinary page arithmetic that place SVG pixels; no algebraic claim rests on them."
-      Exhibit.Claim.Limit
-        "Pointer-drag orbit is host-side event handling around the Drawing node because Fuaran.UI carries no drag gesture." ]
+      Exhibit.Claim.Verified
+        "3D perspective projection, near-plane clipping, directional shading, painter's depth sorting, and interactive orbit/pan/zoom/reset all run declaratively through Fuaran.UI.Drawing3D and DrawingSpec.Manipulation (Action.SetState) with the CGA Rotor supplied as Camera3D.Orient." ]
 
 let page: ReactElement = MagneticBivectorView()

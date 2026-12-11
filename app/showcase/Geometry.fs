@@ -29,13 +29,13 @@ module Fuaran.Showcase.Geometry
 //  orders a cell's corners, and the clipping of each cell to the frame. They
 //  place pixels; no claim on the page rests on them.
 //
-//  The figure is a `Drawing` node rendered by the shipped renderer. The drag is
-//  host-side pointer handling on the stage around it, because the language
-//  carries no drag gesture.
+//  The figure is a `Drawing` node rendered by `Fuaran.UI.Renderer`. Dragging
+//  and keyboard nudging of all seven control points are declarative via
+//  `DrawingSpec.Handles` bound to reactive `StateStore` keys through
+//  `Action.SetState`, with zero host-side pointer or drag handling.
 // ============================================================================
 
 open System
-open Fable.Core
 open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -312,9 +312,48 @@ let private sideColour (s: Side option) : string =
   | Some Side.Outside -> "#d0453a"
   | None -> "#888888"
 
-/// The figure, as a `Drawing` node: the cells, the triangles, the circle through
-/// A, B and C, and the points.
-let figure (points: Pt list) (selected: int) : Node<obj> =
+/// Reactive `StateStore` keys and declarative `DrawingHandle` definitions for
+/// all seven control points.
+let handleKeyX (i: int) : string = sprintf "geo.pt.%d.x" i
+let handleKeyY (i: int) : string = sprintf "geo.pt.%d.y" i
+
+let private handleKeySet: Set<string> =
+  [ for i in 0 .. initialPoints.Length - 1 do
+      yield handleKeyX i
+      yield handleKeyY i ]
+  |> Set.ofList
+
+let pointHandles: DrawingHandle list =
+  initialPoints
+  |> List.mapi (fun i (x0, y0) ->
+    { Fuaran.drawingHandle
+        ("pt-" + names.[i].ToLowerInvariant())
+        ("Point " + names.[i])
+        (Some(handleKeyX i))
+        (Some(handleKeyY i)) with
+        X = Some x0
+        Y = Some y0
+        XBounds = Some { Min = 1.0; Max = width - 1.0 }
+        YBounds = Some { Min = 1.0; Max = height - 1.0 }
+        HitRadius = Some 4.5
+        Step = Some 1.0 })
+
+let private readPoints () : Pt list =
+  let sources =
+    { BindingResolver.empty with
+        State = StateStore.snapshot () }
+
+  let readCoord (key: string) (fallback: float) : float =
+    match BindingResolver.resolveScalarFloat sources (Binding.State(key, None)) with
+    | BindingResolver.Resolved v when not (Double.IsNaN v) && not (Double.IsInfinity v) -> v
+    | _ -> fallback
+
+  initialPoints
+  |> List.mapi (fun i (x0, y0) -> readCoord (handleKeyX i) x0, readCoord (handleKeyY i) y0)
+
+/// The figure, as a `Drawing` node with declarative `Handles`: the cells, the
+/// triangles, the circle through A, B and C, and the seven draggable points.
+let figure (points: Pt list) : Node<obj> =
   let tris = delaunay points
   let cellPolys = cells points tris
   let pts = Array.ofList points
@@ -355,22 +394,15 @@ let figure (points: Pt list) (selected: int) : Node<obj> =
         elif i = 3 then sideColour side
         else "#3c434d"
 
-      let ring =
-        if i = selected then
-          [ Shape.Circle(round2 x, round2 y, 3.2, paint (Some "none") (Some "#f2b705") (Some 0.6) None) ]
-        else
-          []
-
-      ring
-      @ [ Shape.Circle(round2 x, round2 y, 1.7, paint (Some fill) (Some "#ffffff") (Some 0.4) None)
-          Shape.Label(
-            round2 (x + 2.6),
-            round2 (y - 2.2),
-            TextSource.Literal names.[i],
-            { paint (Some "#1d2329") None None None with
-                FontSize = Some 3.6
-                TextAnchor = Some TextAnchor.Start }
-          ) ])
+      [ Shape.Circle(round2 x, round2 y, 1.7, paint (Some fill) (Some "#ffffff") (Some 0.4) None)
+        Shape.Label(
+          round2 (x + 2.6),
+          round2 (y - 2.2),
+          TextSource.Literal names.[i],
+          { paint (Some "#1d2329") None None None with
+              FontSize = Some 3.6
+              TextAnchor = Some TextAnchor.Start }
+        ) ])
     |> List.concat
 
   Fuaran.drawingSpec
@@ -395,27 +427,7 @@ let figure (points: Pt list) (selected: int) : Node<obj> =
               + " the circle through A, B and C."
             )
           ) }
-
-// ─── pointer handling (host-side: the language carries no drag gesture) ──────
-
-/// Client coordinates to the drawing's own coordinates, through the SVG's
-/// current transform. `null` when the SVG is not mounted.
-[<Emit("(function(el,x,y){ var s=el && el.querySelector('svg'); if(!s || !s.getScreenCTM) return null; var m=s.getScreenCTM(); if(!m) return null; var p=new DOMPoint(x,y).matrixTransform(m.inverse()); return [p.x,p.y]; })($0,$1,$2)")>]
-let private toDrawing (el: obj) (x: float) (y: float) : float array = jsNative
-
-[<Emit("(function(el,id){ try { el.setPointerCapture(id); } catch(e) {} })($0,$1)")>]
-let private capture (el: obj) (id: float) : unit = jsNative
-
-let private clampPt ((x, y): Pt) : Pt =
-  Math.Max(1.0, Math.Min(width - 1.0, x)), Math.Max(1.0, Math.Min(height - 1.0, y))
-
-let private nearest (points: Pt list) ((x, y): Pt) : int option =
-  points
-  |> List.mapi (fun i (px, py) -> i, (px - x) * (px - x) + (py - y) * (py - y))
-  |> List.filter (fun (_, d2) -> d2 <= 36.0)
-  |> List.sortBy snd
-  |> List.tryHead
-  |> Option.map fst
+  |> Fuaran.withHandles pointHandles
 
 let private sideWord (s: Side option) : string =
   match s with
@@ -428,70 +440,14 @@ let private sideWord (s: Side option) : string =
 
 [<ReactComponent>]
 let private GeometryView () : ReactElement =
-  let points, setPoints = React.useState initialPoints
-  let selected, setSelected = React.useState 3
-  let dragging, setDragging = React.useState false
-
-  let move (i: int) (p: Pt) =
-    setPoints (points |> List.mapi (fun j q -> if j = i then clampPt p else q))
-
-  let at (e: Browser.Types.PointerEvent) : Pt option =
-    let v = toDrawing e.currentTarget e.clientX e.clientY
-
-    if isNull (box v) then None else Some(v.[0], v.[1])
-
+  StateStore.useStateKeys handleKeySet |> ignore
+  let points = readPoints ()
   let pts = Array.ofList points
   let circle = circleThrough pts.[0] pts.[1] pts.[2]
   let side = circle |> Option.bind (sideOf pts.[3])
   let power = circle |> Option.bind (powerOf pts.[3])
-  let node = figure points selected
-
-  let stage =
-    Html.div
-      [ prop.className "geo-stage"
-        prop.tabIndex 0
-        prop.ariaLabel (
-          "Drawing of seven points. Point "
-          + names.[selected]
-          + " is selected; press 1 to 7 to choose a point and the arrow keys to move it."
-        )
-        prop.onPointerDown (fun e ->
-          match at e with
-          | Some p ->
-            match nearest points p with
-            | Some i ->
-              setSelected i
-              setDragging true
-              capture e.currentTarget e.pointerId
-              e.preventDefault ()
-            | None -> ()
-          | None -> ())
-        prop.onPointerMove (fun e ->
-          if dragging then
-            match at e with
-            | Some p -> move selected p
-            | None -> ())
-        prop.onPointerUp (fun _ -> setDragging false)
-        prop.onPointerCancel (fun _ -> setDragging false)
-        prop.onKeyDown (fun e ->
-          let (x, y) = pts.[selected]
-
-          match e.key with
-          | "ArrowLeft" ->
-            move selected (x - 1.0, y)
-            e.preventDefault ()
-          | "ArrowRight" ->
-            move selected (x + 1.0, y)
-            e.preventDefault ()
-          | "ArrowUp" ->
-            move selected (x, y - 1.0)
-            e.preventDefault ()
-          | "ArrowDown" ->
-            move selected (x, y + 1.0)
-            e.preventDefault ()
-          | k when k.Length = 1 && k >= "1" && k <= "7" -> setSelected (int k - 1)
-          | _ -> ())
-        prop.children [ Exhibit.renderStatic node ] ]
+  let node = figure points
+  let stage = Exhibit.renderLive node
 
   let verdict =
     Html.p
@@ -600,14 +556,12 @@ let private GeometryView () : ReactElement =
       Exhibit.Claim.Verified
         "The published example is recomputed here from its published inputs, and each of its ten coefficients is compared with the published bits on the page."
       Exhibit.Claim.Verified
-        "The figure is a Drawing node rendered by the shipped renderer; the wire drawer holds its canonical bytes."
+        "The figure is a Drawing node with declarative DrawingSpec.Handles rendered by Fuaran.UI.Renderer; pointer dragging and keyboard nudging of all seven points run strictly through Action.SetState on reactive StateStore keys with zero host-side pointer or drag code, and the wire drawer holds its canonical bytes."
       Exhibit.Claim.Limit
         "The .NET side of 'the same bits' is the published law vector, which the package's own tests replay on .NET. This page does not run .NET."
       Exhibit.Claim.Limit
         "The drawing's coordinates (the centre and radius read back for the picture, the order of a cell's corners and the clipping to the frame) are this page's ordinary arithmetic, not the pinned package's. They place pixels; no claim rests on them."
       Exhibit.Claim.Limit
-        "The triangles are found by testing every triple, which suits seven points and is not how a triangulation of thousands would be built."
-      Exhibit.Claim.Limit
-        "Dragging is this page's own pointer handling around the drawing: the language has no drag gesture." ]
+        "The triangles are found by testing every triple, which suits seven points and is not how a triangulation of thousands would be built." ]
 
 let page: ReactElement = GeometryView()

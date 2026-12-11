@@ -128,13 +128,43 @@ describe('Phase 2851 – the triangles and cells are the side test over every tr
 });
 
 describe('Phase 2851 – the figure is canonical wire and the page stays on the page', () => {
-  it('encodes the figure as a Drawing node of polygons, lines and circles', () => {
+  it('encodes the figure as a Drawing node with declarative Handles for all seven points', () => {
     const wire = P.geoFigureWire() as string;
-    const parsed = JSON.parse(wire);
+    const parsed = JSON.parse(wire) as {
+      kind: {
+        $type: string;
+        handles?: Array<{
+          id: string;
+          xStateKey?: string;
+          yStateKey?: string;
+          xBounds?: { min: number; max: number };
+          yBounds?: { min: number; max: number };
+        }>;
+      };
+    };
     expect(typeof parsed).toBe('object');
-    expect(wire).toContain('Drawing');
+    expect(parsed.kind.$type).toBe('Drawing');
     expect(wire).toContain('Polygon');
     expect(wire).toContain('Circle');
+    expect(parsed.kind.handles).toHaveLength(7);
+    const ids = parsed.kind.handles?.map((h) => h.id);
+    expect(ids).toEqual(['pt-a', 'pt-b', 'pt-c', 'pt-d', 'pt-e', 'pt-f', 'pt-g']);
+    for (const h of parsed.kind.handles ?? []) {
+      expect(h.xStateKey).toMatch(/^geo\.pt\.\d+\.x$/);
+      expect(h.yStateKey).toMatch(/^geo\.pt\.\d+\.y$/);
+      expect(h.xBounds).toEqual({ min: 1, max: 99 });
+      expect(h.yBounds).toEqual({ min: 1, max: 63 });
+    }
+  });
+
+  it('carries zero host-side pointer/drag stage wrappers or custom drag JS interop', () => {
+    const src = readFileSync(join(repoRoot, 'app/showcase/Geometry.fs'), 'utf8');
+    expect(src).toContain('Fuaran.withHandles');
+    expect(src).toContain('Fuaran.drawingHandle');
+    expect(src).not.toMatch(/onPointerDown|onPointerMove|onPointerUp|onPointerCancel|onKeyDown/);
+    expect(src).not.toMatch(/setPointerCapture|getScreenCTM|getBoundingClientRect|DOMPoint/);
+    expect(src).not.toMatch(/\[<Emit\b/);
+    expect(src).not.toContain('geo-stage');
   });
 
   it('opens no connection', () => {

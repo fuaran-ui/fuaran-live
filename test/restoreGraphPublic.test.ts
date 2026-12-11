@@ -144,8 +144,14 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // The program/logic domain runtime (public, nuget.org): the domain-generic
   // core. Its UI adapter is pinned with the UI family above.
   'Fuaran.Program.Runtime',
-  // The pinned conformal geometric algebra packages (public, nuget.org): the
-  // showcase's geometry pages, compiled from their fable/ sources.
+  // The pinned Compute packages (public, nuget.org): DataFrame, Elementary,
+  // Distributions, Solvers, PipelineTree, and GeometricAlgebra / Ops,
+  // compiled from their fable/ sources at FuaranComputeVersion (0.50.1).
+  'Fuaran.Compute.DataFrame',
+  'Fuaran.Compute.Elementary',
+  'Fuaran.Compute.Distributions',
+  'Fuaran.Compute.Solvers',
+  'Fuaran.Compute.PipelineTree',
   'Fuaran.Compute.GeometricAlgebra',
   'Fuaran.Compute.GeometricAlgebraOps',
   // FSharp.Core, pinned directly at the tier's declared floor so the SDK

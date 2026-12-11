@@ -82,6 +82,14 @@ describe('Method of Images – pure Fuaran-UI, canonical wire, zero egress, publ
     expect(parsed.kind.manipulation?.reset).toBe(true);
   });
 
+  it('rotates the front of the 3D scene in the same direction as both horizontal and vertical drag', () => {
+    const [dsxRight, dsyDown, sensX, sensY] = Array.from(P.miOrbitDragResponse() as Float64Array);
+    expect(sensX).toBeGreaterThan(0);
+    expect(sensY).toBeGreaterThan(0);
+    expect(dsxRight).toBeGreaterThan(0.5);
+    expect(dsyDown).toBeGreaterThan(0.5);
+  });
+
   it('opens no network connection and stays within the publication boundary', () => {
     const fsFiles = [
       'app/showcase/MethodOfImages.fs',

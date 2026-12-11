@@ -191,8 +191,18 @@ let private cameraStateKeySet (keys: CameraManipulationKeys) : Set<string> =
 
 /// Declarative five-channel orbit/pan/zoom/reset `DrawingManipulation` slot
 /// bound to `<prefix>.{yaw,pitch,panX,panY,zoom}`.
+/// Positive pitch tilts the CGA rotor's front face downward (`+sy` on screen),
+/// so positive `Y` sensitivity keeps vertical drag aligned with horizontal drag
+/// (grab-the-object feel on both axes).
 let cameraManipulation (prefix: string) : DrawingManipulation =
-  Camera3D.manipulation (cameraKeys prefix) cameraManipulationConfig
+  let m = Camera3D.manipulation (cameraKeys prefix) cameraManipulationConfig
+
+  { m with
+      Y =
+        m.Y
+        |> Option.map (fun y ->
+          { y with
+              Sensitivity = y.Sensitivity |> Option.map abs }) }
 
 /// Read the current `CameraState` from reactive `StateStore` keys for `prefix`.
 let readCameraState (prefix: string) : CameraState =

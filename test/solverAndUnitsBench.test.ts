@@ -40,16 +40,61 @@ describe('The Solver & Units Bench – Fuaran.Compute.Solvers convergence & refu
     expect(Number(stepCountStr)).toBe(Number(iterStr));
   });
 
-  it('finds the exact minimum x* = 1.35 via Minimise.goldenSection', () => {
+  it('converges to the same root via Minimise.goldenSection on f(x)^2', () => {
     const [status, stateStr, valStr, iterStr, arm, stepCountStr] = Array.from(
       P.sbGoldenConverges() as string[],
     );
     expect(status).toBe('ok');
-    expect(Number(stateStr)).toBeCloseTo(1.35, 5);
-    expect(Number(valStr)).toBeCloseTo(0.35, 8);
+    expect(Number(stateStr)).toBeCloseTo(1.5213797068, 5);
+    expect(Number(valStr)).toBeLessThan(1e-10);
     expect(Number(iterStr)).toBeGreaterThan(20);
     expect(arm).toBe('AbsoluteStep');
     expect(Number(stepCountStr)).toBeGreaterThan(20);
+  });
+
+  it('agrees across Bisect, BracketedNewton, and GoldenSection on preset and custom polynomials', () => {
+    // x^2 - 2 on [1, 2] -> sqrt(2)
+    const [f1, bSt1, bX1, nSt1, nX1, gSt1, gX1] = Array.from(
+      P.sbCompareMethodsOnPoly(0, 0, 1, 0, -2, 1, 2) as string[],
+    );
+    expect(f1).toBe('x² − 2');
+    expect([bSt1, nSt1, gSt1]).toEqual(['ok', 'ok', 'ok']);
+    expect(Number(bX1)).toBeCloseTo(Math.SQRT2, 6);
+    expect(Number(nX1)).toBeCloseTo(Math.SQRT2, 6);
+    expect(Number(gX1)).toBeCloseTo(Math.SQRT2, 5);
+
+    // x^2 - x - 1 on [1, 2] -> golden ratio phi
+    const phi = (1 + Math.sqrt(5)) / 2;
+    const [f2, bSt2, bX2, nSt2, nX2, gSt2, gX2] = Array.from(
+      P.sbCompareMethodsOnPoly(0, 0, 1, -1, -1, 1, 2) as string[],
+    );
+    expect(f2).toBe('x² − x − 1');
+    expect([bSt2, nSt2, gSt2]).toEqual(['ok', 'ok', 'ok']);
+    expect(Number(bX2)).toBeCloseTo(phi, 6);
+    expect(Number(nX2)).toBeCloseTo(phi, 6);
+    expect(Number(gX2)).toBeCloseTo(phi, 5);
+
+    // Custom polynomial 2x^2 - 8 on [0, 3] -> exact root 2.0
+    const [f3, bSt3, bX3, nSt3, nX3, gSt3, gX3] = Array.from(
+      P.sbCompareMethodsOnPoly(0, 0, 2, 0, -8, 0, 3) as string[],
+    );
+    expect(f3).toBe('2x² − 8');
+    expect([bSt3, nSt3, gSt3]).toEqual(['ok', 'ok', 'ok']);
+    expect(Number(bX3)).toBeCloseTo(2.0, 6);
+    expect(Number(nX3)).toBeCloseTo(2.0, 6);
+    expect(Number(gX3)).toBeCloseTo(2.0, 5);
+  });
+
+  it('refuses BracketInvalid for root finders on x^2 + 1 while GoldenSection finds the minimum residual at 0', () => {
+    const [formula, bSt, , nSt, , gSt, gX, gVal] = Array.from(
+      P.sbCompareMethodsOnPoly(0, 0, 1, 0, 1, -2, 2) as string[],
+    );
+    expect(formula).toBe('x² + 1');
+    expect(bSt).toBe('BracketInvalid');
+    expect(nSt).toBe('BracketInvalid');
+    expect(gSt).toBe('ok');
+    expect(Number(gX)).toBeCloseTo(0.0, 5);
+    expect(Number(gVal)).toBeCloseTo(1.0, 6);
   });
 
   it('attributes BracketUlps termination to StoppingArm.Bracket', () => {

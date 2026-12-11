@@ -131,13 +131,6 @@ let private themeFor (fault: Fault) : Theme =
 
 let private readSenses: unit -> obj = import "readSenses" "./kintsugi-senses.ts"
 
-let private toRgba (o: obj) : Rgba =
-  let r: float = o?r
-  let g: float = o?g
-  let b: float = o?b
-  let a: float = o?a
-  Rgba.rgba r g b a
-
 [<RequireQualifiedAccess>]
 type private SenseId =
   | Rows
@@ -170,8 +163,10 @@ let private runSenses (fault: Fault) : Sense list =
   let contrastFlag =
     styleInputs
     |> Array.tryPick (fun o ->
-      let fg = toRgba (o?fg)
-      let layers = (o?bgLayers: obj array) |> Array.toList |> List.map toRgba
+      let fg = ContrastReadBack.toRgba (o?fg)
+
+      let layers =
+        (o?bgLayers: obj array) |> Array.toList |> List.map ContrastReadBack.toRgba
 
       let input: SFlags.StyleInput =
         { Foreground = fg

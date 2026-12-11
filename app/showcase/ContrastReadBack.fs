@@ -12,7 +12,8 @@ open Fuaran.UI.StyleObserver.Flags
 let private readNodeStyles: string -> obj array =
   import "readNodeStyles" "./infinite-skins-audit.ts"
 
-let private toRgba (o: obj) : Rgba =
+/// Builds an Rgba from a read-back object carrying numeric r, g, b and a fields.
+let toRgba (o: obj) : Rgba =
   let r: float = o?r
   let g: float = o?g
   let b: float = o?b

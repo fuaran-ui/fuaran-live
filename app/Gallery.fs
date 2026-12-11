@@ -865,7 +865,7 @@ let private fileExplorer: Node<obj> =
               "Which branches are open, and which node is selected, are **state slots** named by the tree itself – so the host writes them, a permalink restores them, and a targeted edit can address them. There is no tree widget holding private state anywhere."
             Fuaran.treeSpec
               "ex-tree-nav"
-              { Defaults.tree<obj> with
+              { Defaults.tree with
                   ExpandedStateKey = Some "explorer.expanded"
                   SelectionStateKey = Some "explorer.selected"
                   Items =

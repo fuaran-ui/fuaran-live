@@ -8166,11 +8166,27 @@ polygon.gi-dag-pending {
   border: var(--ds-border);
   border-radius: 6px;
   background: var(--fuaran-color-elevated, #fff);
+  overflow: hidden;
 }
-.px-geometry .fuaran-drawing-interactive > svg.fuaran-drawing {
+.px-geometry .fuaran-drawing-interactive svg.fuaran-drawing {
   display: block;
   width: 100%;
   height: auto;
+}
+/* Geometry.fs draws semantically coloured point markers (blue A/B/C, side-coded D,
+   charcoal E/F/G) inside DrawingSpec.Shapes. Keep the declarative handle hit-target
+   and keyboard focus active while suppressing the generic opaque dot at rest so
+   each point renders as one circle rather than two stacked dots. */
+.px-geometry .fuaran-drawing-handle-dot {
+  fill: transparent;
+  stroke: none;
+}
+.px-geometry .fuaran-drawing-handle:hover .fuaran-drawing-handle-dot,
+.px-geometry .fuaran-drawing-handle--dragging .fuaran-drawing-handle-dot {
+  fill: transparent;
+  stroke: var(--fuaran-focus-ring-color, #93c5fd);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
 }
 /* Point labels and the Delaunay triangles' edges (the drawing's only lines)
    follow the theme's text colour, so both read on a light or a dark stage. */
@@ -8616,9 +8632,9 @@ polygon.gi-dag-pending {
   background: var(--fuaran-color-elevated, #fff);
   overflow: hidden;
 }
-.px-magnetic-bivector .fuaran-drawing-interactive > svg.fuaran-drawing,
-.px-method-of-images .fuaran-drawing-interactive > svg.fuaran-drawing,
-.px-wavefront-trilateration .fuaran-drawing-interactive > svg.fuaran-drawing {
+.px-magnetic-bivector .fuaran-drawing-interactive svg.fuaran-drawing,
+.px-method-of-images .fuaran-drawing-interactive svg.fuaran-drawing,
+.px-wavefront-trilateration .fuaran-drawing-interactive svg.fuaran-drawing {
   display: block;
   width: 100%;
   height: auto;

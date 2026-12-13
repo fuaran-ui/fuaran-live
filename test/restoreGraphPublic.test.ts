@@ -29,29 +29,29 @@
 //  REGISTRY EVIDENCE (re-checked 2026-12-13, Phase 3157, against the public flat-container
 //  index; recorded here rather than fetched by the test, which stays offline
 //  and deterministic). Every id+version below was served:
-//    Fuaran.UI 0.115.0 · Fuaran.UI.Renderer 0.115.0 · Fuaran.UI.Ops 0.115.0
-//    Fuaran.UI.Renderer.Feliz 0.115.0 (new at 0.110.0, Phase 2514: Rendered.toReact)
-//    Fuaran.UI.OpStream.Abstractions 0.115.0 · Fuaran.UI.OpStream.Replay 0.115.0
-//    Fuaran.UI.ServerDriven 0.115.0 · Fuaran.UI.Program 0.115.0
-//    Fuaran.UI.AiWire 0.115.0 (one version with the family since Phase 2079)
+//    Fuaran.UI 0.115.1 · Fuaran.UI.Renderer 0.115.1 · Fuaran.UI.Ops 0.115.1
+//    Fuaran.UI.Renderer.Feliz 0.115.1 (new at 0.110.0, Phase 2514: Rendered.toReact)
+//    Fuaran.UI.OpStream.Abstractions 0.115.1 · Fuaran.UI.OpStream.Replay 0.115.1
+//    Fuaran.UI.ServerDriven 0.115.1 · Fuaran.UI.Program 0.115.1
+//    Fuaran.UI.AiWire 0.115.1 (one version with the family since Phase 2079)
 //    Fuaran.UI.StyleObserver.Abstractions · Fuaran.UI.LayoutObserver.Abstractions
-//    · Fuaran.UI.OpStream.Dag.Merge 0.115.0 (each still carries its fable/
+//    · Fuaran.UI.OpStream.Dag.Merge 0.115.1 (each still carries its fable/
 //    sources: the showcase's Fable compile reads them from the restore)
-//    Fuaran.UI.Fragments 0.115.0 (served with fable/Fuaran.UI.Fragments.fsproj and
+//    Fuaran.UI.Fragments 0.115.1 (served with fable/Fuaran.UI.Fragments.fsproj and
 //    fable/Stdlib.fs since 0.109.1, Phase 2874)
-//    Fuaran.UI.ThemeManifest 0.115.0 (served with fable/Fuaran.UI.ThemeManifest.fsproj
+//    Fuaran.UI.ThemeManifest 0.115.1 (served with fable/Fuaran.UI.ThemeManifest.fsproj
 //    and its sources, ThemeBridge.fs among them; depends on Fuaran.UI alone)
-//    Fuaran.UI.Drawing3D 0.115.0 (served with fable/Fuaran.UI.Drawing3D.fsproj
+//    Fuaran.UI.Drawing3D 0.115.1 (served with fable/Fuaran.UI.Drawing3D.fsproj
 //    and its sources Types.fs, Camera.fs, Project.fs; depends on Fuaran.UI alone)
-//    Fuaran.UI.ColourDesigner 0.115.0 (served with fable/Fuaran.UI.ColourDesigner.fsproj
+//    Fuaran.UI.ColourDesigner 0.115.1 (served with fable/Fuaran.UI.ColourDesigner.fsproj
 //    and its sources Studio.fs, Compiler.fs, DesignLanguage.fs, Artefacts.fs,
 //    FuaranReference.fs; depends on Fuaran.UI, Fuaran.UI.ThemeManifest, Fuaran.Core.Wire)
-//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.46.0 (a floor; the 0.115.0
+//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.46.0 (a floor; the 0.115.1
 //    tier declares 0.46.0 too — see Directory.Build.props)
-//    Fuaran.Program.Runtime 0.20.0 (the floor Fuaran.UI.Program 0.115.0 declares)
+//    Fuaran.Program.Runtime 0.20.0 (the floor Fuaran.UI.Program 0.115.1 declares)
 //    Fuaran.Compute.GeometricAlgebra 0.50.1 (Phase 2761: served, carries its fable/
 //    sources, and pins no Fuaran.Core.* — its chain is Fuaran.Compute.Elementary
-//    0.50.1 -> Fuaran.Compute.Solvers 0.50.1, both served, the versions the 0.115.0
+//    0.50.1 -> Fuaran.Compute.Solvers 0.50.1, both served, the versions the 0.115.1
 //    tier's own Compute dependencies declare)
 //    Fuaran.Compute.GeometricAlgebraOps 0.50.1 (checked 2026-12-08 against the public
 //    flat-container index: served, Fable-clean, depends on Fuaran.Compute.GeometricAlgebra

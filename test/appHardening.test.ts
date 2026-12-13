@@ -304,6 +304,14 @@ describe('Phase 1940 — Permalink gate, CSP restriction, lazy staticRender, and
     expect(src).toMatch(/script-src[^`]*\$\{pyodideScriptPath\}/);
   });
 
+  it('vite.config.ts includes trustedTypesDirectives in showcaseCsp', () => {
+    const src = readFileSync(join(repoRoot, 'vite.config.ts'), 'utf8');
+    expect(src).toContain(`require-trusted-types-for 'script'`);
+    expect(src).toContain(`trusted-types fuaran-renderer`);
+    const showcaseBlock = src.slice(src.indexOf('const showcaseCsp'), src.indexOf('const devCsp'));
+    expect(showcaseBlock).toContain('...trustedTypesDirectives');
+  });
+
   it('.gitignore ignores .claude/launch.json and drops stale lockfile/vendor lines', () => {
     const gi = readFileSync(join(repoRoot, '.gitignore'), 'utf8');
     expect(gi).toContain('.claude/launch.json');

@@ -130,6 +130,7 @@ const showcaseCsp = (scriptHashes: string) =>
     `base-uri 'none'`,
     `object-src 'none'`,
     `form-action 'none'`,
+    ...trustedTypesDirectives,
   ].join('; ');
 
 // Vite's dev server relies on inline scripts + eval (HMR) and a websocket, so

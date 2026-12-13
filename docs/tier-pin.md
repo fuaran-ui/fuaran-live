@@ -454,6 +454,13 @@ the contract compiled against did not move at the switch.
   bridge's `CoverageReport.Refused`) touch no project here. The 0.114.0 packages
   declare the same `Fuaran.Core.*` 0.46.0, `Fuaran.Program.Runtime` 0.17.0 and
   `Fuaran.Compute.*` 0.50.1, so no floor moved.
+- **v0.115.0** (2026-12-13, Phase 3157) — a minor step over v0.114.0, taken for
+  `Fuaran.UI.ColourDesigner` (Phases 3154–3156), which powers the showcase's
+  interactive `/colour-designer` Studio route. The `Fuaran.UI.Program` 0.115.0
+  adapter declares `Fuaran.Program.Runtime` 0.20.0 (Phase 3115), so
+  `FuaranProgramVersion` moves from `0.17.0` to `0.20.0` alongside it; the
+  0.115.0 nuspecs keep `Fuaran.Core.*` at `0.46.0` and `Fuaran.Compute.*` at
+  `0.50.1`.
 
 ## The package pins — the same release, by package
 
@@ -621,6 +628,15 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   `fable_modules` paths moved with the version (point 4), no declared tier lag
   closed (point 5), and the registry-evidence block was re-checked (point 6).
   The optional `Fuaran.UI.Drawing3D`, new at 0.114.0, is not taken.
+- **0.114.0 → 0.115.0** (Phase 3157) — the same release, by package, plus one
+  new pin: `Fuaran.UI.ColourDesigner` in the showcase, added to the restore
+  lock's exact-id set after the flat-container index served it with its `fable/`
+  sources. `FuaranUIVersion` moves to `0.115.0` (point 1), and
+  `FuaranProgramVersion` moves `0.17.0 → 0.20.0` because `Fuaran.UI.Program`
+  0.115.0 floors `Fuaran.Program.Runtime` at `0.20.0` (point 3). Core (`0.46.0`)
+  and Compute (`0.50.1`) stay unchanged. The `fable_modules` paths moved with
+  the version (point 4), no declared tier lag closed (point 5), and the
+  registry-evidence block was re-checked (point 6).
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

@@ -58,6 +58,7 @@ let parseHash (raw: string) : Route =
     match parts.[0] with
     | "evaluation" -> EvaluationPage
     | "contact" -> ContactPage
+    | "colour-designer" -> DemoPage "colour-designer"
     | "pillar" when parts.Length > 1 ->
       match Pillars.pillarBySlug parts.[1] with
       | Some p -> PillarPage p
@@ -103,11 +104,7 @@ let pillarNav (current: Route) : ReactElement =
         [ navLink homeHash "Home" None (current = Home)
           yield!
             [ for p in Pillars.allPillars ->
-                navLink
-                  (pillarHash p)
-                  (Pillars.pillarNavLabel p)
-                  (Some(Pillars.pillarTitle p))
-                  (activePillar = Some p) ]
+                navLink (pillarHash p) (Pillars.pillarNavLabel p) (Some(Pillars.pillarTitle p)) (activePillar = Some p) ]
           navLink evaluationHash "Evaluation" None (current = EvaluationPage) ] ]
 
 // ─── landing (thesis + pillar map) ──────────────────────────────────────────
@@ -167,7 +164,9 @@ let private featuredCard (d: Registry.Page) : ReactElement =
     [ prop.className "ds-featured-card"
       prop.href (demoHash d)
       prop.children
-        [ Html.span [ prop.className "ds-featured-pillar"; prop.text (Pillars.pillarNavLabel d.Pillar) ]
+        [ Html.span
+            [ prop.className "ds-featured-pillar"
+              prop.text (Pillars.pillarNavLabel d.Pillar) ]
           Exhibit.renderStatic (
             Fuaran.card
               ("ds-fc-" + d.Id)
@@ -291,9 +290,7 @@ let pillarPage (p: Pillars.Pillar) : ReactElement =
       Html.section
         [ prop.key (sprintf "grp-%d" idx)
           prop.className "ds-pillar-group"
-          prop.children
-            [ Html.h2 [ prop.className "ds-pillar-group-heading"; prop.text title ]
-              grid ] ]
+          prop.children [ Html.h2 [ prop.className "ds-pillar-group-heading"; prop.text title ]; grid ] ]
     | None -> grid
 
   Html.div
@@ -303,7 +300,9 @@ let pillarPage (p: Pillars.Pillar) : ReactElement =
             [ prop.className "ds-pillar-header"
               prop.children
                 [ Exhibit.renderStatic (headingNode "ds-pp-title" 1 (Pillars.pillarTitle p))
-                  Html.span [ prop.className "ds-pillar-page-count"; prop.text (sprintf "%d exhibits" count) ] ] ]
+                  Html.span
+                    [ prop.className "ds-pillar-page-count"
+                      prop.text (sprintf "%d exhibits" count) ] ] ]
           Exhibit.renderStatic (Fuaran.markdown "ds-pp-blurb" (Pillars.pillarBlurb p))
           yield! (groups |> List.mapi renderGroup) ] ]
 

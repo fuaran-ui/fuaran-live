@@ -304,7 +304,7 @@ let pages: Page list =
       "Switch Fuaran's ambient default-deny EgressPolicy live and watch undeclared origins and mailto: links rewrite to about:blank#fuaran-egress-refused with host-only markers, while javascript: and protocol-relative payloads fail the scheme floor under every policy."
       (fun () -> importValueDynamic EgressFirewall.page)
 
-    // ── 4. Intent, not implementation (12) ───────────────────────────────────
+    // ── 4. Intent, not implementation (13) ───────────────────────────────────
     page
       "infinite-skins"
       "Infinite Skins"
@@ -321,6 +321,14 @@ let pages: Page list =
       true
       "Paste the design tokens you already ship, bind them to roles, and see the bridge stylesheet, its coverage report and a sample app in your brand, contrast-audited live."
       (fun () -> importValueDynamic BringYourOwnTokens.page)
+    page
+      "colour-designer"
+      "Colour Designer Studio"
+      Pillar.Intent
+      gTheme
+      false
+      "Compile a ChromaticBrief against pure-data DesignLanguageSpec grammars into WCAG-solved CSS variables and DTCG ThemeManifest JSON in your browser — with Machado CVD simulation and 8! chart palette optimisation."
+      (fun () -> importValueDynamic ColourDesignerPage.page)
     page
       "every-screen"
       "Every Screen"
@@ -568,18 +576,14 @@ let pageCountInPillar (p: Pillar) : int = pagesInPillar p |> List.length
 let groupedPagesInPillar (p: Pillar) : (string option * Page list) list =
   let list = pagesInPillar p
 
-  let groupOrder =
-    list
-    |> List.map _.Group
-    |> List.distinct
+  let groupOrder = list |> List.map _.Group |> List.distinct
 
   groupOrder
   |> List.map (fun grp -> grp, list |> List.filter (fun d -> d.Group = grp))
 
 /// One flagship exhibit per pillar in canonical pillar order for the landing tour.
 let featuredPages: Page list =
-  allPillars
-  |> List.choose (fun p -> pagesInPillar p |> List.tryFind _.Featured)
+  allPillars |> List.choose (fun p -> pagesInPillar p |> List.tryFind _.Featured)
 
 let pageById (id: string) : Page option =
   pages |> List.tryFind (fun d -> d.Id = id)

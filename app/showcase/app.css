@@ -8817,3 +8817,103 @@ polygon.gi-dag-pending {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* ── Colour Designer Studio ───────────────────────────────────────────────── */
+.cd-toolbar,
+.cd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.cd-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.cd-toolbar-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.cd-file-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.cd-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.cd-status {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--fuaran-tone-brand-fg, #1d4ed8);
+}
+.cd-studio-host .fuaran-table-wrapper {
+  overflow-x: auto;
+}
+.cd-studio-host .fuaran-codeblock pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+.cd-preview-stage {
+  box-sizing: border-box;
+  margin-bottom: 0.9rem;
+  border: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+.cd-preview-stage * {
+  box-sizing: border-box;
+}
+.cd-preview-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 56rem) {
+  .cd-preview-layout {
+    grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+  }
+}
+.cd-preview-rail {
+  padding: 1rem;
+  background: var(--fuaran-tone-default-bg, #f9fafb);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+  border-bottom: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+}
+@media (min-width: 56rem) {
+  .cd-preview-rail {
+    border-bottom: none;
+    border-right: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+  }
+}
+.cd-preview-canvas {
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+.cd-preview-region,
+.cd-preview-sunken {
+  padding: 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+  background: var(--fuaran-tone-default-bg, #ffffff);
+  color: var(--fuaran-tone-default-fg, #1f2937);
+}
+.cd-preview-sunken .fuaran-chart svg {
+  width: 100%;
+  height: auto;
+}

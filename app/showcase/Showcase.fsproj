@@ -132,6 +132,7 @@
     <Compile Include="testing\BoundedProgramsProbes.fs" />
     <Compile Include="testing\RepairBenchProbes.fs" />
     <Compile Include="testing\EgressFirewallProbes.fs" />
+    <Compile Include="testing\ColourDesignerProbes.fs" />
     <!-- The page registry: after the pages, because it names each page's value;
          it loads each one as its own chunk. -->
     <Compile Include="Registry.fs" />
@@ -173,6 +174,9 @@
          whose value floor shipped at 0.114.0 (Phase 3091). Fable-source-packed;
          referenced here so the pages that draw on it compile against the tier. -->
     <PackageReference Include="Fuaran.UI.ThemeManifest" Version="$(FuaranUIVersion)" />
+    <!-- Perceptual OKLCH colour-math, DesignLanguageSpec compiler, and Studio
+         MVU workbench (Phases 3154-3156). Fable-source-packed; tier member. -->
+    <PackageReference Include="Fuaran.UI.ColourDesigner" Version="$(FuaranUIVersion)" />
     <!-- Domain-neutral 3D-to-Drawing projection engine with camera-space shading,
          near-plane clipping, painter's sorting, and DrawingManipulation wiring.
          Fable-source-packed; member of the published language tier. -->

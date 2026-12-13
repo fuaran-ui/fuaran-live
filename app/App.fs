@@ -192,6 +192,9 @@ type Model =
     SessionCostKnown: bool
     /// Elapsed seconds of the current / most-recent run (reset on each Send).
     Elapsed: int
+    /// Monotonic run epoch; `Tick` carries the epoch of the run that scheduled it
+    /// so a stale tick chain from an earlier run is dropped.
+    RunEpoch: int
     /// The selected tab of the source-projection Output box (Phase 329).
     OutputTab: Projection.Target
     /// Dual-host wire-parity reports (Phase 85 surfaced in-app): the latest
@@ -290,7 +293,7 @@ type Msg =
   | DemoSend
   | StopAgent
   | ClearConversation
-  | Tick
+  | Tick of epoch: int
   // The askUser elicitation surface (Phase 465 §18 in the live loop).
   | AskOpened of envelopeWire: string
   | AskResolved of elicitationId: string * outcome: ElicitationOutcome
@@ -428,12 +431,14 @@ let private startAgentCmd
 
 /// A one-shot ~1s tick: while a run is in flight the `Tick` handler advances the
 /// elapsed timer and re-issues this, giving a live clock without a subscription.
-let private tickCmd: Cmd<Msg> =
+/// Carries the run's epoch so a tick left pending across `AgentDone` -> `Send`
+/// is dropped instead of starting a second parallel tick chain.
+let private tickCmd (epoch: int) : Cmd<Msg> =
   Cmd.ofEffect (fun dispatch ->
     Async.StartImmediate(
       async {
         do! Async.Sleep 1000
-        dispatch Tick
+        dispatch (Tick epoch)
       }
     ))
 
@@ -701,16 +706,49 @@ let private parityListenCmd: Cmd<Msg> =
 [<Emit("(window.location.hash || '')")>]
 let private locationHash () : string = jsNative
 
+let private withSession (broadcast: bool) (nextSession: Session.SessionState) (model: Model) : Model * Cmd<Msg> =
+  let delta =
+    if
+      broadcast
+      && (model.Presenting || model.Pair.Status = WebRtc.PeerState.Connected)
+    then
+      Live.liveDriveDelta model.Session nextSession
+    else
+      []
+
+  { model with
+      Session = nextSession
+      Run = None },
+  Cmd.batch [ mathEnhanceCmd; presentDeltaCmd delta ]
+
+let private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
+  let epoch = model.RunEpoch + 1
+
+  { model with
+      AgentRunning = true
+      RunEpoch = epoch
+      Error = None
+      RunTokensIn = 0
+      RunTokensOut = 0
+      RunIteration = 0
+      Elapsed = 0
+      WorkspaceTab = WorkspaceTab.Conversation
+      ConvUnseen = false },
+  Cmd.batch [ agentCmd; tickCmd epoch ]
+
 let private init () : Model * Cmd<Msg> =
   // Restore a shared creation from the URL fragment on load (client-only – the
-  // link IS the data). A fresh session otherwise.
-  let session =
+  // link IS the data). A fresh session otherwise, surfacing any permalink
+  // decode/validator refusal in `Error`.
+  let session, permalinkError =
     match Permalink.fromHash () with
-    | Some tree ->
+    | Some(Ok tree) ->
       { Session.empty with
           Tree = Some tree
-          Snapshots = [ tree ] }
-    | None -> Session.empty
+          Snapshots = [ tree ] },
+      None
+    | Some(Error msg) -> Session.empty, Some { Source = "permalink"; Message = msg }
+    | None -> Session.empty, None
 
   let isAudience = Live.isAudience ()
 
@@ -733,7 +771,7 @@ let private init () : Model * Cmd<Msg> =
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
     AgentRunning = false
-    Error = None
+    Error = permalinkError
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = Brand.initialDark ()
     Comparing = false
@@ -748,6 +786,7 @@ let private init () : Model * Cmd<Msg> =
     SessionCostUsd = 0.0
     SessionCostKnown = true
     Elapsed = 0
+    RunEpoch = 0
     OutputTab = Projection.Target.Json
     ParityTs = None
     ParityFs = None
@@ -877,7 +916,7 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       | LiveDriveMessage.Op j -> j
 
     match Session.ingest model.Session payload with
-    | Session.Ingested(_, next) -> { model with Session = next }, mathEnhanceCmd
+    | Session.Ingested(_, next) -> withSession false next model
     | Session.IngestFailed _ -> model, Cmd.none
   | StartPairing ->
     { model with
@@ -952,37 +991,24 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   | LoadTree tree ->
     // Loading an example re-points the parity pane at the session tree (a
     // previously picked corpus fixture would otherwise keep overriding it).
-    let prevSession = model.Session
+    let nextSession = Session.rebase tree model.Session
 
-    let model =
+    let cleared =
       { model with
           Error = None
           ParityTs = None
           ParityFs = None
-          ParityFixture = None
-          // A loaded example is a new base — op sequence, snapshots and the
-          // attributed record reset together (Phase 712's `rebase`), so a redo
-          // tail can never survive to be replayed against a tree it was not
-          // recorded against.
-          Session = Session.rebase tree model.Session }
+          ParityFixture = None }
 
-    let delta =
-      if model.Presenting || model.Pair.Status = WebRtc.PeerState.Connected then
-        Live.liveDriveDelta prevSession model.Session
-      else
-        []
-
-    model,
-    Cmd.batch
-      [ parityPostCmd (parityInput model |> Option.map fst)
-        mathEnhanceCmd
-        presentDeltaCmd delta ]
+    let nextModel, sessionCmd = withSession true nextSession cleared
+    nextModel, Cmd.batch [ parityPostCmd (parityInput nextModel |> Option.map fst); sessionCmd ]
   | Share ->
     match model.Session.Tree with
     | Some tree ->
-      effects.WriteToClipboard(Permalink.shareUrl tree)
-      Permalink.writeToHash tree
-      model, Cmd.none
+      model,
+      Cmd.ofEffect (fun _ ->
+        effects.WriteToClipboard(Permalink.shareUrl tree)
+        Permalink.writeToHash tree)
     | None -> model, Cmd.none
   | RunCompare ->
     if model.Comparing || model.Prompt.Trim() = "" || not model.KeyPresent then
@@ -1001,9 +1027,9 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
         Compare = Some result },
     Cmd.none
   | SetKey k ->
-    let store = keyStoreFor model.ProviderId
-    store.Set k
-    { model with KeyPresent = store.Has() }, Cmd.none
+    let providerId = model.ProviderId
+
+    { model with KeyPresent = (k <> "") }, Cmd.ofEffect (fun _ -> (keyStoreFor providerId).Set k)
   | SelectProvider id ->
     if id = model.ProviderId then
       model, Cmd.none
@@ -1017,23 +1043,31 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Error = None },
       Cmd.none
   | ClearConversation ->
-    { model with
-        Session = Session.empty
-        Prompt = ""
-        AgentTimeline = []
-        Panels = Panels.empty
-        Asks = Map.empty
-        AgentMessages = []
-        RunTokensIn = 0
-        RunTokensOut = 0
-        RunIteration = 0
-        SessionTokens = 0
-        SessionCostUsd = 0.0
-        SessionCostKnown = true
-        Elapsed = 0
-        Error = None
-        ConvUnseen = false },
-    Cmd.none
+    let cleared =
+      { model with
+          Prompt = ""
+          AgentTimeline = []
+          Panels = Panels.empty
+          Asks = Map.empty
+          AgentMessages = []
+          RunTokensIn = 0
+          RunTokensOut = 0
+          RunIteration = 0
+          SessionTokens = 0
+          SessionCostUsd = 0.0
+          SessionCostKnown = true
+          Elapsed = 0
+          RunEpoch = model.RunEpoch + 1
+          Error = None
+          ConvUnseen = false
+          Compare = None
+          RefineBaseline = None
+          Site = None
+          ParityFixture = None
+          ParityTs = None
+          ParityFs = None }
+
+    withSession true Session.empty cleared
   | AgentEmit e ->
     // Accumulate the run + session tallies live as each model call reports its
     // usage; append the entry to the streamed transcript. Session cost is priced
@@ -1065,36 +1099,15 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
         ConvUnseen = model.ConvUnseen || model.WorkspaceTab = WorkspaceTab.Editor },
     Cmd.none
   | NavigatorEdit s
-  | AgentSession s ->
-    // While presenting (same-machine window and/or a paired device), push the
-    // delta (new ops, or a full-tree replacement) so the audience re-renders live.
-    let delta =
-      if model.Presenting || model.Pair.Status = WebRtc.PeerState.Connected then
-        Live.liveDriveDelta model.Session s
-      else
-        []
-
-    { model with Session = s }, Cmd.batch [ mathEnhanceCmd; presentDeltaCmd delta ]
+  | AgentSession s -> withSession true s model
   | SiteAction action ->
     // Fold the site action (pure — `SiteView.step` owns the semantics). When
     // the live session changed (a page-set load, a page switch, a cross-page
-    // move's source leg, a paired undo), propagate it exactly as a navigator
-    // edit is propagated: live-drive the delta to any paired audience and
-    // re-run the math enhancer. A refused action changes only the site's
-    // notice, so nothing is pushed anywhere.
+    // move's source leg, a paired undo), propagate it through `withSession`.
     let stepped = SiteView.step action model.Site model.Session
 
     if stepped.SessionChanged then
-      let delta =
-        if model.Presenting || model.Pair.Status = WebRtc.PeerState.Connected then
-          Live.liveDriveDelta model.Session stepped.Session
-        else
-          []
-
-      { model with
-          Site = stepped.Site
-          Session = stepped.Session },
-      Cmd.batch [ mathEnhanceCmd; presentDeltaCmd delta ]
+      withSession true stepped.Session { model with Site = stepped.Site }
     else
       { model with Site = stepped.Site }, Cmd.none
   | AgentPanels store ->
@@ -1109,23 +1122,17 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     if model.AgentRunning then
       model, Cmd.none
     else
-      { model with
-          AgentRunning = true
-          Error = None
-          RunTokensIn = 0
-          RunTokensOut = 0
-          RunIteration = 0
-          Elapsed = 0
-          // The scripted run streams into the transcript – put it on screen.
-          WorkspaceTab = WorkspaceTab.Conversation
-          ConvUnseen = false },
-      Cmd.batch
-        [ startAgentCmd (Demo.createProvider ()) model.Session model.Panels [] Demo.prompt "scripted-demo" ""
-          tickCmd ]
+      beginRun
+        (startAgentCmd (Demo.createProvider ()) model.Session model.Panels [] Demo.prompt "scripted-demo" "")
+        model
   | AgentDone result ->
     { model with
         AgentRunning = false
         AgentMessages = result.FinalMessages
+        RefineBaseline =
+          (match result.ProviderError with
+           | Some _ -> None
+           | None -> model.RefineBaseline)
         Error =
           match result.ProviderError with
           | Some e ->
@@ -1187,8 +1194,6 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
         | None -> ())
     | _ -> model, Cmd.none
   | StopAgent ->
-    agentAbort.Value <- true
-
     // A Stop while a question is pending resolves it as Declined, so the
     // suspended loop can wake, observe the abort flag, and halt cleanly.
     let pendingAsk =
@@ -1196,14 +1201,18 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       |> Map.toList
       |> List.tryPick (fun (id, r) -> if r.Outcome.IsNone then Some id else None)
 
-    match pendingAsk with
-    | Some id when pendingAskResolve.Value.IsSome -> model, Cmd.ofMsg (AskResolved(id, ElicitationOutcome.Declined))
-    | _ -> model, Cmd.none
-  | Tick ->
-    if model.AgentRunning then
+    model,
+    Cmd.ofEffect (fun dispatch ->
+      agentAbort.Value <- true
+
+      match pendingAsk with
+      | Some id when pendingAskResolve.Value.IsSome -> dispatch (AskResolved(id, ElicitationOutcome.Declined))
+      | _ -> ())
+  | Tick epoch ->
+    if model.AgentRunning && epoch = model.RunEpoch then
       { model with
           Elapsed = model.Elapsed + 1 },
-      tickCmd
+      tickCmd epoch
     else
       model, Cmd.none
   | SelectOutputTab t -> { model with OutputTab = t }, Cmd.none
@@ -1230,10 +1239,13 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   | ConsoleRun ->
     let outcome = Console.run model.Console model.Session
 
-    { model with
-        Console = { outcome.State with Input = "" }
-        Session = Option.defaultValue model.Session outcome.Session },
-    Cmd.none
+    let nextModel =
+      { model with
+          Console = { outcome.State with Input = "" } }
+
+    match outcome.Session with
+    | Some next -> withSession true next nextModel
+    | None -> nextModel, Cmd.none
   // ── the opt-in corpus contribution ────────────────────────────────────────
   //
   // Three legs, and the shape of them is the consent model. The tick is state;
@@ -1320,27 +1332,14 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       | Some prov when model.KeyPresent ->
         let prompt = model.Prompt
 
-        { model with
-            AgentRunning = true
-            Error = None
-            Prompt = ""
-            RunTokensIn = 0
-            RunTokensOut = 0
-            RunIteration = 0
-            Elapsed = 0
-            // An ordinary Send is not a refinement: retire any captured
-            // baseline rather than leave the navigator comparing this run's
-            // emission against a version nobody asked about.
-            RefineBaseline = None
-            // A run streams into the transcript – put it on screen.
-            WorkspaceTab = WorkspaceTab.Conversation
-            ConvUnseen = false },
-        // Resume from the accumulated context; do NOT clear the transcript or the
-        // session token/cost tally – the conversation persists across runs. Only
-        // the per-run counters reset (each Send is one budgeted run).
-        Cmd.batch
-          [ startAgentCmd prov model.Session model.Panels model.AgentMessages prompt model.Model ""
-            tickCmd ]
+        beginRun
+          (startAgentCmd prov model.Session model.Panels model.AgentMessages prompt model.Model "")
+          { model with
+              Prompt = ""
+              // An ordinary Send is not a refinement: retire any captured
+              // baseline rather than leave the navigator comparing this run's
+              // emission against a version nobody asked about.
+              RefineBaseline = None }
       | _ ->
         { model with
             Error =
@@ -1370,28 +1369,17 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       match Map.tryFind model.ProviderId agenticById with
       | Some prov when model.KeyPresent ->
-        { model with
-            AgentRunning = true
-            Error = None
-            RunTokensIn = 0
-            RunTokensOut = 0
-            RunIteration = 0
-            Elapsed = 0
-            RefineBaseline = Refine.baselineOf model.Session prompt
-            // The refinement run streams into the transcript – switch across
-            // from the Editor so it (and any typed ask) is visible.
-            WorkspaceTab = WorkspaceTab.Conversation
-            ConvUnseen = false },
-        Cmd.batch
-          [ startAgentCmd
-              prov
-              model.Session
-              model.Panels
-              []
-              (Session.refinePrompt model.Session prompt)
-              model.Model
-              (Session.refineSystemSuffix model.Session)
-            tickCmd ]
+        beginRun
+          (startAgentCmd
+            prov
+            model.Session
+            model.Panels
+            []
+            (Session.refinePrompt model.Session prompt)
+            model.Model
+            (Session.refineSystemSuffix model.Session))
+          { model with
+              RefineBaseline = Refine.baselineOf model.Session prompt }
       | _ ->
         { model with
             Error =
@@ -1919,16 +1907,16 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Rea
   match model.Session.Tree with
   | None -> Html.div [ prop.className "fl-empty"; prop.text "Your generated UI renders here." ]
   | Some tree ->
-    let staticRender =
+    let renderStatic () =
       Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact
 
     let children =
       match runControls with
-      | None -> [ staticRender ]
+      | None -> [ renderStatic () ]
       | Some dispatch ->
         let body =
           match model.Run with
-          | None -> staticRender
+          | None -> renderStatic ()
           | Some run ->
             Html.div
               [ prop.className "fl-run"
@@ -2734,7 +2722,201 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
              | Some e -> Html.div [ prop.className "fl-error"; prop.text (e.Source + " error: " + e.Message) ]
              | None -> Html.none) ] ]
 
+// ─── headless test probes (vitest) ───────────────────────────────────────────
+
+let probeEmptyModel () : Model =
+  { Session = Session.empty
+    Prompt = ""
+    VoiceSupported = false
+    Listening = false
+    VoiceBase = ""
+    IsAudience = false
+    Presenting = false
+    ProviderId = Byok.defaultProviderId
+    KeyPresent = false
+    AgentRunning = false
+    Error = None
+    Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
+    Dark = false
+    Comparing = false
+    Compare = None
+    AgentTimeline = []
+    Panels = Panels.empty
+    AgentMessages = []
+    RunTokensIn = 0
+    RunTokensOut = 0
+    RunIteration = 0
+    SessionTokens = 0
+    SessionCostUsd = 0.0
+    SessionCostKnown = true
+    Elapsed = 0
+    RunEpoch = 0
+    OutputTab = Projection.Target.Json
+    ParityTs = None
+    ParityFs = None
+    ParityFixture = None
+    Pair = pairEmpty
+    Asks = Map.empty
+    RefineBaseline = None
+    WorkspaceTab = WorkspaceTab.Conversation
+    ConvUnseen = false
+    Site = None
+    Run = None
+    Console = Console.empty
+    Contribute = Contribute.empty }
+
+let probeWithPresenting (presenting: bool) (model: Model) : Model = { model with Presenting = presenting }
+
+let probeStepLoadTree (treeWire: string) (model: Model) : Model =
+  match Fuaran.UI.Ops.JsonDecode.decodeNode treeWire with
+  | Ok node -> update (Msg.LoadTree(Fuaran.UI.Ops.Types.WireTree.reify node)) model |> fst
+  | Error e -> failwith e.Message
+
+let probeStepToggleRun (model: Model) : Model = update Msg.ToggleRun model |> fst
+
+let probeStepRunInteract (nodeId: string) (model: Model) : Model =
+  update (Msg.RunInteract nodeId) model |> fst
+
+let probeStepAgentSession (treeWire: string) (model: Model) : Model =
+  match Session.ingest model.Session treeWire with
+  | Session.Ingested(_, next) -> update (Msg.AgentSession next) model |> fst
+  | Session.IngestFailed e -> failwith e.Message
+
+let probeStepNavigatorEdit (opJson: string) (model: Model) : Model =
+  match Fuaran.UI.Ops.JsonDecode.decodeOp opJson with
+  | Error e -> failwith e.Message
+  | Ok op ->
+    match PropertyEditor.commitOp model.Session op with
+    | PropertyEditor.Committed next -> update (Msg.NavigatorEdit next) model |> fst
+    | PropertyEditor.Rejected msg -> failwith msg
+
+let probeStepConsoleRun (line: string) (model: Model) : {| Model: Model; CmdCount: int |} =
+  let nextModel, cmd =
+    update
+      Msg.ConsoleRun
+      { model with
+          Console = { model.Console with Input = line } }
+
+  {| Model = nextModel
+     CmdCount = List.length cmd |}
+
+let probeStepLiveReceive (treeWire: string) (model: Model) : {| Model: Model; CmdCount: int |} =
+  let nextModel, cmd =
+    update (Msg.LiveReceive(LiveDriveMessage.FullTree treeWire)) model
+
+  {| Model = nextModel
+     CmdCount = List.length cmd |}
+
+let probeStepSiteLoad (bundleJson: string) (model: Model) : Model =
+  update (Msg.SiteAction(SiteView.Action.Load bundleJson)) model |> fst
+
+let probeStepClear (model: Model) : Model =
+  update Msg.ClearConversation model |> fst
+
+let probeStepBeginRun
+  (model: Model)
+  : {| Model: Model
+       Epoch: int
+       CmdCount: int |}
+  =
+  let nextModel, cmd = update Msg.DemoSend model
+
+  {| Model = nextModel
+     Epoch = nextModel.RunEpoch
+     CmdCount = List.length cmd |}
+
+let probeStepAgentDone (errorMessage: string) (model: Model) : Model =
+  let err =
+    if errorMessage = "" then
+      None
+    else
+      Some
+        { Kind = ProviderErrorKind.Network
+          Message = errorMessage
+          Status = None }
+
+  let res: Agent.AgentRunResult =
+    { HaltReason =
+        if err.IsSome then
+          Agent.HaltReason.ProviderError
+        else
+          Agent.HaltReason.Completed
+      Iterations = 1
+      TotalTokens = 0
+      RuntimeErrors = []
+      ProviderError = err
+      FinalMessages = model.AgentMessages }
+
+  update (Msg.AgentDone res) model |> fst
+
+let probeStepTick (epoch: int) (model: Model) : {| Model: Model; Reissued: bool |} =
+  let nextModel, cmd = update (Msg.Tick epoch) model
+
+  {| Model = nextModel
+     Reissued = not (List.isEmpty cmd) |}
+
+let probeStepSetKey (key: string) (model: Model) : {| Model: Model; HasCmd: bool |} =
+  let nextModel, cmd = update (Msg.SetKey key) model
+
+  {| Model = nextModel
+     HasCmd = not (List.isEmpty cmd) |}
+
+let probeStepShare (model: Model) : {| Model: Model; HasCmd: bool |} =
+  let nextModel, cmd = update Msg.Share model
+
+  {| Model = nextModel
+     HasCmd = not (List.isEmpty cmd) |}
+
+let probeStepStopAgent (model: Model) : {| Model: Model; HasCmd: bool |} =
+  let nextModel, cmd = update Msg.StopAgent model
+
+  {| Model = nextModel
+     HasCmd = not (List.isEmpty cmd) |}
+
+let probeKeyStoreHas (providerId: string) : bool = (keyStoreFor providerId).Has()
+let probeAgentAbort () : bool = agentAbort.Value
+
+let probeWithRefineBaseline (prompt: string) (model: Model) : Model =
+  { model with
+      RefineBaseline = Refine.baselineOf model.Session prompt }
+
+let probeWithParityFixture (model: Model) : Model =
+  { model with
+      ParityFixture = Array.tryHead parityFixtures }
+
+let probeSummary
+  (model: Model)
+  : {| HasTree: bool
+       TreeJson: string
+       RunActive: bool
+       RunStateCount: int
+       Elapsed: int
+       RunEpoch: int
+       AgentRunning: bool
+       KeyPresent: bool
+       HasRefineBaseline: bool
+       HasSite: bool
+       HasParityFixture: bool |}
+  =
+  {| HasTree = model.Session.Tree.IsSome
+     TreeJson = Session.canonicalWire model.Session |> Option.defaultValue ""
+     RunActive = model.Run.IsSome
+     RunStateCount =
+      model.Run
+      |> Option.map (fun r -> r.Program.Store.State |> Map.count)
+      |> Option.defaultValue 0
+     Elapsed = model.Elapsed
+     RunEpoch = model.RunEpoch
+     AgentRunning = model.AgentRunning
+     KeyPresent = model.KeyPresent
+     HasRefineBaseline = model.RefineBaseline.IsSome
+     HasSite = model.Site.IsSome
+     HasParityFixture = model.ParityFixture.IsSome |}
+
 // ─── boot ──────────────────────────────────────────────────────────────────
+
+[<Emit("(typeof document !== 'undefined' && document.getElementById($0) !== null)")>]
+let private hasMountRoot (_id: string) : bool = jsNative
 
 // The proactive unload scrub promised by SECURITY.md's key-handling guarantees:
 // every provider's key store drops its reference on `pagehide`, so a page put
@@ -2743,6 +2925,7 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
 // narrows the window.
 Byok.scrubOnUnload (fun () -> keyStores |> Map.iter (fun _ store -> store.Clear()))
 
-Program.mkProgram init update view
-|> Program.withReactSynchronous "fuaran-live-fs-root"
-|> Program.run
+if hasMountRoot "fuaran-live-fs-root" then
+  Program.mkProgram init update view
+  |> Program.withReactSynchronous "fuaran-live-fs-root"
+  |> Program.run

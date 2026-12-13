@@ -5,6 +5,7 @@ import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
+import { PYODIDE_BASE } from './app/showcase/pyodide';
 import { PROVIDER_ORIGINS } from './src/byok/origins';
 import { corpusSinkConnectSrc } from './src/corpus/sink';
 
@@ -110,18 +111,20 @@ const prodCsp = (scriptHashes: string, trustedTypes = true) =>
 // Pyodide exception (the Rosetta page): the "one wire, many hosts" page runs a
 // genuine Python host in-browser — CPython compiled to WebAssembly, loaded from
 // the pinned Pyodide distribution on the jsDelivr CDN, lazily, only when the
-// visitor opts in. That needs the CDN in `script-src`/`connect-src` and
-// `'wasm-unsafe-eval'` to instantiate the WebAssembly module. No `'unsafe-eval'`
-// and no other origin; the "no key, no provider egress" posture is otherwise
-// intact (Pyodide is a static runtime download, not a data/LLM egress).
+// visitor opts in. That needs the pinned Pyodide path in `script-src` (not the
+// whole CDN origin), the CDN in `connect-src`, and `'wasm-unsafe-eval'` to
+// instantiate the WebAssembly module. No `'unsafe-eval'` and no other origin; the
+// "no key, no provider egress" posture is otherwise intact (Pyodide is a static
+// runtime download, not a data/LLM egress).
 const pyodideCdn = 'https://cdn.jsdelivr.net';
+const pyodideScriptPath = PYODIDE_BASE;
 const showcaseCsp = (scriptHashes: string) =>
   [
     `default-src 'self'`,
     `connect-src 'self' ${pyodideCdn} ${BYOS_LOCAL_ORIGINS}`,
     `img-src 'self' data:`,
     `style-src 'self' 'unsafe-inline'`,
-    `script-src 'self' 'wasm-unsafe-eval' ${pyodideCdn}${scriptHashes}`,
+    `script-src 'self' 'wasm-unsafe-eval' ${pyodideScriptPath}${scriptHashes}`,
     `worker-src 'self' blob:`,
     `font-src 'self' data:`,
     `base-uri 'none'`,
@@ -137,7 +140,7 @@ const devCsp = [
   `connect-src 'self' ${PROVIDER_ORIGINS_CSP}${CORPUS_SINK_CONNECT_SRC} ${pyodideCdn} ${BYOS_LOCAL_ORIGINS} ws: wss:`,
   `img-src 'self' data:`,
   `style-src 'self' 'unsafe-inline'`,
-  `script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${pyodideCdn}`,
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${pyodideScriptPath}`,
   `worker-src 'self' blob:`,
   `font-src 'self' data:`,
   `frame-src 'self'`,

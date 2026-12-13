@@ -1,11 +1,7 @@
 # Dependencies
 node_modules/
 .pnpm-store/
-
-# Lockfile is intentionally not committed during the bootstrap window: the
-# pnpm.overrides link: bridge encodes workspace-relative paths that don't
-# resolve in a standalone checkout. Commit + switch CI to --frozen-lockfile
-# once @fuaran-ui/* publishes to npm and the overrides are removed.
+# pnpm-lock.yaml is committed and authoritative (CI installs with --frozen-lockfile).
 
 # Build output (dist = the playground artifact; dist-showcase = the showcase artifact)
 dist/
@@ -31,11 +27,9 @@ app/*.log
 
 # The showcase (F#) project — same generated-artefact posture as app/.
 app/showcase/output/
-# Fable emits JS for files LINKED into the showcase project (vendor/JsonValue,
-# vendor/JsonHost, Projection) beside their Link path, outside output/ - ignore
-# those generated siblings too.
+# Fable emits JS for files LINKED into the showcase project (Projection) beside
+# their Link path, outside output/ - ignore those generated siblings too.
 app/showcase/Projection.js
-app/showcase/vendor/
 app/showcase/bin/
 app/showcase/obj/
 app/showcase/fable_modules/
@@ -96,3 +90,6 @@ gates/projection-conformance/.fsharp-i18n-probe/
 # Fable go-red fixture build products
 test/fixtures/fable-red/bin/
 test/fixtures/fable-red/obj/
+
+# Local editor / assistant launch config
+.claude/launch.json

@@ -124,6 +124,14 @@ let private pageManifest (id: string) (kinds: EffectKind list) : ChildManifest =
 let private sendManifest: ChildManifest =
   pageManifest "send-me" [ pageKind "send/read-document" Shape.Call false [ "read" ] ]
 
+let private relayManifest: ChildManifest =
+  pageManifest
+    "relay"
+    [ pageKind "relay/hand-off" Shape.Call true [ "elapsed" ]
+      pageKind "relay/hash-web" Shape.Call false [ "ok" ]
+      pageKind "relay/ensure-python" Shape.Call true [ "ok"; "err" ]
+      pageKind "relay/hash-python" Shape.Call false [ "ok"; "err" ] ]
+
 let private teleportManifest: ChildManifest =
   { Id = "teleport"
     Kinds =
@@ -296,7 +304,7 @@ let pages: Page list =
       None
       false
       "One app crosses four runtimes – Python, TypeScript, .NET, server – and arrives with a verified, unbroken hash chain."
-      (legacy (fun () -> importValueDynamic Relay.page))
+      (child relayManifest (fun () -> importValueDynamic Relay.childBody))
     page
       "go-sessions"
       "Go Sessions – bring your own server"

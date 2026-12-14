@@ -148,6 +148,14 @@ let private goSessionsManifest: ChildManifest =
       pageKind "go-sessions/byos" Shape.Call true [ "answer" ]
       pageKind "go-sessions/autoplay" Shape.Stream true [ "tick" ] ]
 
+/// Evaluation is a shell destination, not a gallery page, so its manifest is
+/// registered beside the gallery's (`childManifests`) rather than in `pages`.
+let private evaluationManifest: ChildManifest =
+  pageManifest
+    "evaluation"
+    [ pageKind "evaluation/read-feed" Shape.Call true [ "read"; "failed" ]
+      pageKind "evaluation/poll" Shape.Stream true [ "tick" ] ]
+
 let private teleportManifest: ChildManifest =
   { Id = "teleport"
     Kinds =
@@ -722,11 +730,12 @@ let pageById (id: string) : Page option =
 
 /// Manifests for all pure-Fuaran MVU child exhibits registered in `pages`.
 let childManifests: ChildManifest list =
-  pages
-  |> List.choose (fun d ->
-    match d.Target with
-    | PageTarget.Child(m, _) -> Some m
-    | PageTarget.Legacy _ -> None)
+  (pages
+   |> List.choose (fun d ->
+     match d.Target with
+     | PageTarget.Child(m, _) -> Some m
+     | PageTarget.Legacy _ -> None))
+  @ [ evaluationManifest ]
 
 /// A page's own egress declaration, laid by the shell over its render policy
 /// only while that page is the route (see `Exhibit.sameHostEmbed`): a child is
@@ -738,15 +747,24 @@ let pageEgress
   | "embedded" -> Some Exhibit.sameHostEmbed
   | _ -> None
 
+/// The evaluation destination, a pure-Fuaran MVU child outside the pillar index.
+let loadEvaluation () : JS.Promise<ChildBody<string, TreeView<obj>>> = importValueDynamic Evaluation.childBody
+
+/// The evaluation destination's routing target.
+let evaluationTarget: PageTarget =
+  PageTarget.Child(evaluationManifest, loadEvaluation)
+
 /// Lazy `ChildBody` loader for a pure-Fuaran MVU child exhibit by id.
 let tryChildLoader (id: string) : (unit -> JS.Promise<ChildBody<string, TreeView<obj>>>) option =
-  pageById id
-  |> Option.bind (fun d ->
-    match d.Target with
-    | PageTarget.Child(_, loadBody) -> Some loadBody
-    | PageTarget.Legacy _ -> None)
+  match id with
+  | "evaluation" -> Some loadEvaluation
+  | _ ->
+    pageById id
+    |> Option.bind (fun d ->
+      match d.Target with
+      | PageTarget.Child(_, loadBody) -> Some loadBody
+      | PageTarget.Legacy _ -> None)
 
-/// The two destinations outside the pillar index, loaded the same way.
-let loadEvaluation () : JS.Promise<ReactElement> = importValueDynamic Evaluation.page
+/// The one destination outside the pillar index still on the legacy bridge.
 
 let loadContact () : JS.Promise<ReactElement> = importValueDynamic Contact.page

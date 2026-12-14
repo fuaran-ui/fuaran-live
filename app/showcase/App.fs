@@ -185,7 +185,7 @@ let private composition: Composition<string, HostModel, HostMsg, HostEffect, Hos
       Get = _.Children
       Set = fun c m -> { m with Children = c }
       Flags = fun m id -> showcaseHost.ScopeOf(id, ChildrenState.incarnation id m.Children + 1)
-      Admit = fun m id -> m.Route = Pages.DemoPage id
+      Admit = fun m id -> Pages.pageKey m.Route = Some id
       OnUninitialised = UninitialisedPolicy.Refuse
       OnInitFailed = fun _ _ -> [] }
 
@@ -225,14 +225,14 @@ let private enterRoute (nextRoute: Pages.Route) (model: HostModel) : HostModel *
     model, []
   else
     let afterLeave =
-      match model.Route with
-      | Pages.DemoPage prevId ->
+      match Pages.pageKey model.Route with
+      | Some prevId ->
         match Pages.targetOfKey prevId with
         | Some(Registry.PageTarget.Child _) ->
           { model with
               Children = ChildrenState.drop prevId model.Children }
         | _ -> model
-      | _ -> model
+      | None -> model
 
     startRoute nextRoute { afterLeave with Route = nextRoute }
 
@@ -277,7 +277,7 @@ let private update (stamp: Stamp) (msg: HostMsg) (model: HostModel) : HostModel 
 
 // ─── resources & effect performers ──────────────────────────────────────────
 
-let private childIsLive (model: HostModel) (id: string) : bool = model.Route = Pages.DemoPage id
+let private childIsLive (model: HostModel) (id: string) : bool = Pages.pageKey model.Route = Some id
 
 let private resources (model: HostModel) : Map<ResourceKey, HostResource> =
   let hostResources =

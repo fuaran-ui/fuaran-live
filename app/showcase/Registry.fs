@@ -138,6 +138,9 @@ let private kintsugiManifest: ChildManifest =
     [ pageKind "kintsugi/read-senses" Shape.Call false [ "read" ]
       pageKind "kintsugi/heal-beat" Shape.Call true [ "beat" ] ]
 
+let private notarisedManifest: ChildManifest =
+  pageManifest "notarised" [ pageKind "notarised/node-clicks" Shape.Stream false [ "clicked" ] ]
+
 let private teleportManifest: ChildManifest =
   { Id = "teleport"
     Kinds =
@@ -204,7 +207,7 @@ let pages: Page list =
       None
       false
       "Click any element for its provenance; try to tamper with history and watch the hash chain catch you."
-      (legacy (fun () -> importValueDynamic Notarised.page))
+      (child notarisedManifest (fun () -> importValueDynamic Notarised.childBody))
     page
       "git-for-interfaces"
       "Git for Interfaces"

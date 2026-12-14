@@ -20,17 +20,20 @@ module Fuaran.Showcase.Notarised
 //  carries no cryptographic identity of the author either. Signing is a
 //  separate seam and is not shipped; the honesty panel says so rather than
 //  letting the demo imply otherwise.
+//
+//  The view is a pure tree. "Click any node" is a resource: while the page is
+//  mounted it listens for clicks on the dashboard stage, resolves the nearest
+//  element carrying the renderer's published node id, and answers with that id
+//  as a message.
 // ============================================================================
 
 open System
 open Fable.Core
-open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Abstractions
 
@@ -220,174 +223,233 @@ let private dossierFor (records: OpRecord<unit> list) (nodeId: string) : Dossier
           Hash = (List.item i records).Hash }
     | _ -> None)
 
-// Read the innermost addressed node id from a click on the rendered dashboard.
-[<Emit("(function(e){ var el = e.target && e.target.closest ? e.target.closest('[data-fuaran-node-id]') : null; return el ? el.getAttribute('data-fuaran-node-id') : null; })($0)")>]
-let private nodeIdAtEvent (ev: obj) : string = jsNative
+// ─── The click resource on the dashboard stage ───────────────────────────────
+
+/// The attribute that marks the dashboard stage the click resource listens on.
+[<Literal>]
+let private StageAttr = "data-nd-stage"
+
+// One delegated listener on the document, so it holds whether or not the stage
+// has mounted yet: a click inside the stage answers with the innermost element's
+// published node id (`data-fuaran-node-id`), and every other click is ignored.
+[<Emit("""(function(onNode){
+  var listener = function(e){
+    var t = e.target;
+    if (!t || !t.closest || !t.closest('[data-nd-stage]')) return;
+    var el = t.closest('[data-fuaran-node-id]');
+    if (el) onNode(el.getAttribute('data-fuaran-node-id'));
+  };
+  document.addEventListener('click', listener);
+  return function(){ document.removeEventListener('click', listener); };
+})($0)""")>]
+let private listenForNodeClicks (onNode: string -> unit) : (unit -> unit) = jsNative
+
+type private Model =
+  { Tampered: bool
+    Selected: string option }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Tamper
+  | Restore
+  | Select of string
+  | CloseDossier
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private NotarisedResource = | NodeClicks
+
+let private startResource (_key: ResourceKey) (res: NotarisedResource) : Started<Msg> =
+  match res with
+  | NotarisedResource.NodeClicks ->
+    { Invocation =
+        { Kind = "notarised/node-clicks"
+          Args = None
+          Destination = Local }
+      Start =
+        fun emit ->
+          let stop = listenForNodeClicks (Msg.Select >> emit "clicked")
+
+          { new IDisposable with
+              member _.Dispose() = stop () } }
+
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  { Tampered = false; Selected = None }, []
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.Tamper -> { model with Tampered = true }, []
+  | Msg.Restore -> { model with Tampered = false }, []
+  | Msg.Select id -> { model with Selected = Some id }, []
+  | Msg.CloseDossier -> { model with Selected = None }, []
+  | Msg.NoOp -> model, []
 
 // ─── View helpers ────────────────────────────────────────────────────────────
 
-let private actorTag (a: Actor) : ReactElement =
-  match a with
-  | Actor.Human _ -> Html.span [ prop.className "nd-actor nd-actor-human"; prop.text "finance" ]
-  | Actor.Agent _ -> Html.span [ prop.className "nd-actor nd-actor-agent"; prop.text "assistant" ]
+let private actorBadge (id: string) (a: Actor) : Node<Msg> =
+  let label, tone =
+    match a with
+    | Actor.Human _ -> "finance", ToneVariant.Warning
+    | Actor.Agent _ -> "assistant", ToneVariant.Info
 
-// ─── The page ────────────────────────────────────────────────────────────────
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
-[<ReactComponent>]
-let private NotarisedView () : ReactElement =
-  let tampered, setTampered = React.useState false
-  let selected, setSelected = React.useState (None: string option)
+let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
 
-  let records = if tampered then tamperedRecords else cleanRecords
+let private stage: Node<Msg> =
+  Fuaran.box
+    "nd-stage"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Group
+        Children = [ finalTree |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+  |> Node.withExtraAttribute StageAttr "true"
+
+let private strip (records: OpRecord<unit> list) (brk: (int * string) option) : Node<Msg> =
+  row
+    "nd-strip"
+    [ for i in 0 .. turnCount - 1 do
+        let seq = i + 1
+
+        let tone =
+          match brk with
+          | Some(bseq, _) when seq = bseq -> ToneVariant.Critical
+          | Some(bseq, _) when seq > bseq -> ToneVariant.Subdued
+          | _ -> ToneVariant.Success
+
+        let onClick =
+          match opTarget (List.item i turns).Op with
+          | Some(tid, _) -> Action.dispatch (Msg.Select tid)
+          | None -> Action.none
+
+        Fuaran.secondaryButton
+          (sprintf "nd-link-%d" seq)
+          { Defaults.button with
+              Label = TextSource.Literal(string seq)
+              OnClick = onClick }
+        |> Node.withTone tone
+        |> Node.withTooltip (TextSource.Literal(sprintf "op %d · %s" seq (shortHash (List.item i records).Hash))) ]
+
+let private banner (brk: (int * string) option) : Node<Msg> =
+  match brk with
+  | None ->
+    Fuaran.callout
+      "nd-banner"
+      { Defaults.callout with
+          Heading = Some(TextSource.Literal "✓ Chain verified")
+          Body = TextSource.Literal(sprintf "%d links · head %s" turnCount (shortHash headHash)) }
+    |> Node.withTone ToneVariant.Success
+  | Some(_, msg) ->
+    Fuaran.callout
+      "nd-banner"
+      { Defaults.callout with
+          Heading = Some(TextSource.Literal "✗ Doctored replay refused – Verify.chain failed:")
+          Body = TextSource.Literal msg }
+    |> Node.withTone ToneVariant.Critical
+
+let private dossier (records: OpRecord<unit> list) (brk: (int * string) option) (selected: string option) : Node<Msg> =
+  match selected with
+  | None ->
+    Fuaran.text "nd-dossier-hint" "Click any figure or card in the dashboard to open its provenance dossier."
+    |> Node.withRole StyleRole.Caption
+  | Some id ->
+    let rows = dossierFor records id
+
+    let body =
+      if List.isEmpty rows then
+        [ Fuaran.text
+            "nd-dossier-empty"
+            "No op directly addresses this node – it was introduced within a parent insert."
+          |> Node.withRole StyleRole.Caption ]
+      else
+        [ for r in rows ->
+            let broken =
+              match brk with
+              | Some(bseq, _) -> r.Turn = bseq
+              | None -> false
+
+            row
+              (sprintf "nd-drow-%d" r.Turn)
+              [ Fuaran.badge (sprintf "nd-drow-turn-%d" r.Turn) { Label = TextSource.Literal(sprintf "op %d" r.Turn) }
+                |> Node.withTone (if broken then ToneVariant.Critical else ToneVariant.Default)
+                actorBadge (sprintf "nd-drow-actor-%d" r.Turn) r.Actor
+                Fuaran.text (sprintf "nd-drow-rel-%d" r.Turn) r.Relation
+                Fuaran.markdown (sprintf "nd-drow-hash-%d" r.Turn) ("`" + shortHash r.Hash + "`") ] ]
+
+    Fuaran.card
+      "nd-dossier"
+      { Defaults.card with
+          Heading = Some(TextSource.Literal id)
+          Children =
+            body
+            @ [ Fuaran.tertiaryButton
+                  "nd-dossier-close"
+                  { Defaults.button with
+                      Label = TextSource.Literal "Close the dossier"
+                      OnClick = Action.dispatch Msg.CloseDossier } ] }
+
+let private controls (tampered: bool) : Node<Msg> =
+  row
+    "nd-controls"
+    [ yield
+        Fuaran.primaryButton
+          "nd-tamper"
+          { Defaults.button with
+              Label = TextSource.Literal "Tamper: rewrite the revenue op (£2.4M → £9.9M)"
+              OnClick = Action.dispatch Msg.Tamper
+              Disabled = (if tampered then Some(Binding.Static(Some true)) else None) }
+        |> Node.withTone ToneVariant.Critical
+      if tampered then
+        yield
+          Fuaran.tertiaryButton
+            "nd-restore"
+            { Defaults.button with
+                Label = TextSource.Literal "Restore the record"
+                OnClick = Action.dispatch Msg.Restore } ]
+
+let private honestyNotes: string list =
+  [ "Every turn is a real hash-chained op-record: the hash is computed over the operation, its sequence, timestamp, and author, linked to the previous hash. The dossier and audit strip read that chain directly."
+    "The tamper genuinely rewrites a historical op's payload and re-runs the shipped Verify.chain – the red link and the error text are the library's actual output, not a staged failure. The doctored replay is refused. Note what the button does: it rewrites one op and leaves the following hashes in place, which is what corruption or a careless edit looks like. Someone with write access to the store would recompute those hashes, so the chain is corruption detection rather than tamper evidence."
+    "Authorship is mixed and accountable: two of the nine turns are human edits, colour-coded throughout. The chain links the record together, but it proves nothing about the cryptographic identity of the author – signing is a separate seam and is not shipped, so this page claims a checkable record rather than an attested one."
+    "The op-stream is the compliance artefact. The same value-not-code property runs through the [app-is-a-value](#/pillar/value) story across the site." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  let records = if model.Tampered then tamperedRecords else cleanRecords
   let brk = verifyBreak records
 
-  let stage =
-    Html.div
-      [ prop.className "nd-stage"
-        prop.onClick (fun ev ->
-          let id = nodeIdAtEvent ev
-
-          if not (isNull (box id)) then
-            setSelected (Some id))
-        prop.children
-          [ Render.renderWithSources BindingResolver.empty ignore finalTree
-            |> Rendered.toReact ] ]
-
-  // The audit strip – one link per op.
-  let strip =
-    Html.div
-      [ prop.className "nd-strip"
-        prop.children
-          [ for i in 0 .. turnCount - 1 do
-              let seq = i + 1
-
-              let cls =
-                match brk with
-                | Some(bseq, _) when seq = bseq -> "nd-link nd-link-broken"
-                | Some(bseq, _) when seq > bseq -> "nd-link nd-link-unverified"
-                | _ -> "nd-link nd-link-ok"
-
-              Html.button
-                [ prop.className cls
-                  prop.title (sprintf "op %d · %s" seq (shortHash (List.item i records).Hash))
-                  prop.text (string seq)
-                  prop.onClick (fun _ ->
-                    match opTarget (List.item i turns).Op with
-                    | Some(tid, _) -> setSelected (Some tid)
-                    | None -> ()) ] ] ]
-
-  let banner =
-    match brk with
-    | None ->
-      Html.div
-        [ prop.className "nd-banner nd-banner-ok"
-          prop.children
-            [ Html.span [ prop.className "nd-banner-mark"; prop.text "✓" ]
-              Html.span [ prop.text (sprintf "Chain verified · %d links · head %s" turnCount (shortHash headHash)) ] ] ]
-    | Some(_, msg) ->
-      Html.div
-        [ prop.className "nd-banner nd-banner-bad"
-          prop.children
-            [ Html.span [ prop.className "nd-banner-mark"; prop.text "✗" ]
-              Html.div
-                [ prop.className "nd-banner-body"
-                  prop.children
-                    [ Html.span [ prop.text "Doctored replay refused – Verify.chain failed:" ]
-                      Html.code [ prop.className "nd-verify-err"; prop.text msg ] ] ] ] ]
-
-  let dossier =
-    match selected with
-    | None ->
-      Html.p
-        [ prop.className "nd-dossier-hint"
-          prop.text "Click any figure or card in the dashboard to open its provenance dossier." ]
-    | Some id ->
-      let rows = dossierFor records id
-
-      Html.div
-        [ prop.className "nd-dossier"
-          prop.children
-            [ Html.div
-                [ prop.className "nd-dossier-head"
-                  prop.children
-                    [ Html.span [ prop.className "nd-dossier-node"; prop.text id ]
-                      Html.button
-                        [ prop.className "nd-dossier-close"
-                          prop.text "✕"
-                          prop.onClick (fun _ -> setSelected None) ] ] ]
-              (if List.isEmpty rows then
-                 Html.p
-                   [ prop.className "nd-dossier-hint"
-                     prop.text "No op directly addresses this node – it was introduced within a parent insert." ]
-               else
-                 Html.ul
-                   [ prop.className "nd-dossier-rows"
-                     prop.children
-                       [ for r in rows ->
-                           let broken =
-                             match brk with
-                             | Some(bseq, _) -> r.Turn = bseq
-                             | None -> false
-
-                           Html.li
-                             [ prop.className (if broken then "nd-drow nd-drow-broken" else "nd-drow")
-                               prop.children
-                                 [ Html.span [ prop.className "nd-drow-turn"; prop.text (sprintf "op %d" r.Turn) ]
-                                   actorTag r.Actor
-                                   Html.span [ prop.className "nd-drow-rel"; prop.text r.Relation ]
-                                   Html.code [ prop.className "nd-drow-hash"; prop.text (shortHash r.Hash) ] ] ] ] ]) ] ]
-
-  let controls =
-    Html.div
-      [ prop.className "nd-controls"
-        prop.children
-          [ Html.button
-              [ prop.className "nd-btn nd-btn-tamper"
-                prop.disabled tampered
-                prop.text "Tamper: rewrite the revenue op (£2.4M → £9.9M)"
-                prop.onClick (fun _ -> setTampered true) ]
-            (if tampered then
-               Html.button
-                 [ prop.className "nd-btn nd-btn-ghost"
-                   prop.text "Restore the record"
-                   prop.onClick (fun _ -> setTampered false) ]
-             else
-               Html.none) ] ]
-
-  let honesty =
-    Exhibit.honesty
-      "Audit-ready by construction"
-      [ Html.li
-          [ prop.text
-              "Every turn is a real hash-chained op-record: the hash is computed over the operation, its sequence, timestamp, and author, linked to the previous hash. The dossier and audit strip read that chain directly." ]
-        Html.li
-          [ prop.text
-              "The tamper genuinely rewrites a historical op's payload and re-runs the shipped Verify.chain – the red link and the error text are the library's actual output, not a staged failure. The doctored replay is refused. Note what the button does: it rewrites one op and leaves the following hashes in place, which is what corruption or a careless edit looks like. Someone with write access to the store would recompute those hashes, so the chain is corruption detection rather than tamper evidence." ]
-        Html.li
-          [ prop.text
-              "Authorship is mixed and accountable: two of the nine turns are human edits, colour-coded throughout. The chain links the record together, but it proves nothing about the cryptographic identity of the author – signing is a separate seam and is not shipped, so this page claims a checkable record rather than an attested one." ]
-        Html.li
-          [ prop.children
-              [ Html.text "The op-stream is the compliance artefact. The same value-not-code property runs through the "
-                Html.a [ prop.href "#/pillar/value"; prop.text "app-is-a-value" ]
-                Html.text " story across the site." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "nd"
     "The Notarised Dashboard"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-nd"
       "Every element of this AI-built dashboard carries its provenance – which op created it, when, by whom. Try to tamper with the history and watch the chain catch you.")
-    [ Html.div
-        [ prop.className "nd-built-label"
-          prop.text "Built by AI in 9 turns · 2 human edits" ]
-      Html.div
-        [ prop.className "nd-split"
-          prop.children
-            [ Html.div [ prop.className "nd-stage-col"; prop.children [ stage ] ]
-              Html.div [ prop.className "nd-dossier-col"; prop.children [ dossier ] ] ] ]
-      banner
-      strip
-      controls ]
-    honesty
+    [ Fuaran.badge "nd-built-label" { Label = TextSource.Literal "Built by AI in 9 turns · 2 human edits" }
+      |> Node.withTone ToneVariant.Subdued
+      Fuaran.box
+        "nd-split"
+        { Defaults.box with
+            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 16)
+            Role = BoxRole.Group
+            Children = [ stage; dossier records brk model.Selected ] }
+      banner brk
+      strip records brk
+      controls model.Tampered ]
+    (Exhibit.honestyMarkdownTree "px-honesty-nd" "Audit-ready by construction" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = NotarisedView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NotarisedResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map [ ResourceKey [ "node-clicks" ], NotarisedResource.NodeClicks ]
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase (fun (_: NoEffect) -> invalidOp "the page performs no effects") startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

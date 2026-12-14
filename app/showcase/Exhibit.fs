@@ -161,6 +161,19 @@ let honestyTree (id: string) (heading: string) (notes: string list) : Node<'msg>
   |> Node.withSurface SurfaceRole.Sunken
   |> Node.withAppearance Appearance.Subtle
 
+/// Pure `Fuaran.UI` honesty panel whose notes are markdown (so a note may carry
+/// an in-site link), rendered as one bulleted markdown list.
+let honestyMarkdownTree (id: string) (heading: string) (notes: string list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = [ Fuaran.markdown (id + "-notes") (notes |> List.map (fun n -> "- " + n) |> String.concat "\n") ] }
+  |> Node.withSurface SurfaceRole.Sunken
+  |> Node.withAppearance Appearance.Subtle
+
 /// Pure `Fuaran.UI` titled panel (`BoxRole.Section`, `SurfaceRole.Region`,
 /// `Appearance.Outline`) — the unit every showcase exhibit builds its body from.
 let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> list) : Node<'msg> =

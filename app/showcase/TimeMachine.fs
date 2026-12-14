@@ -33,11 +33,11 @@ module Fuaran.Showcase.TimeMachine
 //  site rides.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.OpStream.Dag.Abstractions
@@ -336,17 +336,6 @@ let private actorLabel (a: Actor) : string =
   | Actor.Human _ -> "you"
   | Actor.Agent _ -> "agent"
 
-let private actorClass (a: Actor) : string =
-  match a with
-  | Actor.Human _ -> "tm-actor tm-actor-human"
-  | Actor.Agent _ -> "tm-actor tm-actor-agent"
-
-let private tagBadge (tag: Tag) : ReactElement =
-  match tag with
-  | Tag.Normal -> Html.none
-  | Tag.Mistake -> Html.span [ prop.className "tm-tag tm-tag-mistake"; prop.text "mistake" ]
-  | Tag.Fix -> Html.span [ prop.className "tm-tag tm-tag-fix"; prop.text "self-corrected" ]
-
 // ─── The page ────────────────────────────────────────────────────────────────
 
 /// What the merge panel shows for the active fork – a clean auto-compose, the
@@ -358,32 +347,132 @@ type private MergeView =
   | Conflicts of Refusal<unit> list * unsettled: string option
   | Resolved of Reconciled<unit> * ReconcileSide * nodeId: string
 
-[<ReactComponent>]
-let private TimeMachineView () : ReactElement =
-  // `turn` is the trunk scrubber position, 0..N. `branch` names the active
-  // fork (branch id + the turn it forked from); None is the trunk view.
-  let turn, setTurn = React.useState 0
-  let branch, setBranch = React.useState (None: (string * int) option)
-  // The merge outcome for the active fork, once asked for. Cleared whenever the
-  // fork changes.
-  let merge, setMerge = React.useState (None: MergeView option)
+type private Model =
+  {
+    /// The trunk scrubber position, 0..N.
+    Turn: int
+    /// The active fork (branch id + the turn it forked from); None is the trunk view.
+    Branch: (string * int) option
+    /// The merge outcome for the active fork, once asked for. Cleared whenever
+    /// the fork changes.
+    Merge: MergeView option
+  }
 
-  let scrubTo (n: int) : unit =
-    setMerge None
-    setBranch None
-    setTurn n
+[<RequireQualifiedAccess>]
+type private Msg =
+  | ScrubTo of int
+  | ForkAt of branchId: string * turn: int
+  | ReturnToTrunk
+  | Merge
+  | Settle of ReconcileSide
+  | NoOp
 
-  let forkAt (bid: string) (k: int) : unit =
-    setMerge None
-    setBranch (Some(bid, k))
+let private activeBranchOf (model: Model) : (Branch * int) option =
+  model.Branch
+  |> Option.bind (fun (bid, k) -> tryBranch bid |> Option.map (fun b -> b, k))
 
-  let returnToTrunk () : unit =
-    setMerge None
-    setBranch None
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  { Turn = 0
+    Branch = None
+    Merge = None },
+  []
 
-  let activeBranch: (Branch * int) option =
-    branch
-    |> Option.bind (fun (bid, k) -> tryBranch bid |> Option.map (fun b -> b, k))
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.ScrubTo n ->
+    { Turn = max 0 (min turnCount n)
+      Branch = None
+      Merge = None },
+    []
+  | Msg.ForkAt(bid, k) ->
+    { model with
+        Merge = None
+        Branch = Some(bid, k) },
+    []
+  | Msg.ReturnToTrunk ->
+    { model with
+        Merge = None
+        Branch = None },
+    []
+  | Msg.Merge ->
+    match activeBranchOf model with
+    | Some(b, k) ->
+      match mergeBranch b k with
+      | Ok(Ok r) ->
+        { model with
+            Merge = Some(MergeView.Composed(r, mergeNodeId b k r)) },
+        []
+      | Ok(Error(ReconcileFault.Refused cs)) ->
+        { model with
+            Merge = Some(MergeView.Conflicts(cs, None)) },
+        []
+      | _ -> model, []
+    | None -> model, []
+  | Msg.Settle side ->
+    match activeBranchOf model, model.Merge with
+    | Some(b, k), Some(MergeView.Conflicts(cs, _)) ->
+      let next =
+        match mergeBranchResolved side b k with
+        | Ok(Ok r) -> MergeView.Resolved(r, side, mergeNodeId b k r)
+        | Ok(Error f) -> MergeView.Conflicts(cs, Some(describeError f))
+        | Error e -> MergeView.Conflicts(cs, Some e)
+
+      { model with Merge = Some next }, []
+    | _ -> model, []
+  | Msg.NoOp -> model, []
+
+let private vbox (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private hbox (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private button (id: string) (primary: bool) (label: string) (tooltip: string option) (disabled: bool) (msg: Msg) =
+  let spec =
+    { Defaults.button<Msg> with
+        Label = TextSource.Literal label
+        OnClick = Action.dispatch msg
+        Tooltip = tooltip |> Option.map TextSource.Literal
+        Disabled = (if disabled then Some(Binding.Static(Some true)) else None) }
+
+  if primary then
+    Fuaran.primaryButton id spec
+  else
+    Fuaran.secondaryButton id spec
+
+let private live (tree: Node<unit>) : Node<Msg> =
+  tree |> Node.mapMsg (fun () -> Msg.NoOp)
+
+let private tagBadge (id: string) (tag: Tag) : Node<Msg> list =
+  match tag with
+  | Tag.Normal -> []
+  | Tag.Mistake ->
+    [ Fuaran.badge id { Label = TextSource.Literal "mistake" }
+      |> Node.withTone ToneVariant.Critical ]
+  | Tag.Fix ->
+    [ Fuaran.badge id { Label = TextSource.Literal "self-corrected" }
+      |> Node.withTone ToneVariant.Success ]
+
+let private honestyNotes =
+  [ "Dragging the scrubber folds the shipped apply engine over the op prefix – the tree at turn n is genuinely reconstructed from the initial tree plus the first n operations, never a stored snapshot or a video frame."
+    "The inspector shows the real canonical encoding of each operation and its real Core node identity: every address is sha256 over the node's parents, its author and the op's envelope. Change one op and every address downstream changes."
+    "Forking replays the trunk up to the chosen frame, then applies an alternative op-set on top – a genuinely divergent app that shares the trunk's history and hash at the branch point. Fork too early and the apply engine returns a real typed error, shown as-is."
+    "Merging is a fold over Core's conflict report, run in the browser by the same reconciliation policy a server host uses, with the fork frame as the base. An edit both sides made identically is applied once (the agreement rule); appends to one parent are interleaved by a declared child-order rule; a cell both sides rewrote is refused with its address, shape and class, never silently picked. Every node shown carries its Core address. Fork from the head and the merge is clean by construction; fork earlier and the trunk's later edits meet the branch's."
+    "The twelve-turn arc is a bundled recording – no key, no server. The same value-not-code property runs through the [app-is-a-value](#/pillar/value) story across the site." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  let turn = model.Turn
+  let activeBranch = activeBranchOf model
 
   // The tree currently on stage: a fork's reconstruction, or the trunk frame.
   let stageResult: Result<Node<unit>, string> =
@@ -391,34 +480,42 @@ let private TimeMachineView () : ReactElement =
     | None -> Ok trunkFrames[turn]
     | Some(b, k) -> branchTree b k
 
-  let applyError (err: string) : ReactElement =
-    Html.div
-      [ prop.className "tm-apply-error"
-        prop.children
-          [ Html.strong [ prop.text "The apply engine refused this branch here." ]
-            Html.p
-              [ prop.text
-                  "Forking this early hits a real typed ApplyError – the branch edits a node that this frame doesn't have yet. Scrub further along the trunk, then fork." ]
-            Html.code [ prop.className "tm-apply-error-code"; prop.text err ] ] ]
+  let applyError (id: string) (err: string) : Node<Msg> =
+    vbox
+      id
+      [ Fuaran.callout
+          (id + "-msg")
+          { Defaults.callout with
+              Heading = Some(TextSource.Literal "The apply engine refused this branch here.")
+              Body =
+                TextSource.Literal
+                  "Forking this early hits a real typed ApplyError – the branch edits a node that this frame doesn't have yet. Scrub further along the trunk, then fork." }
+        |> Node.withTone ToneVariant.Critical
+        Fuaran.codeBlock (id + "-code") "text" err ]
 
-  let panel (title: string) (body: ReactElement) : ReactElement =
-    Html.div
-      [ prop.className "tm-split-panel"
-        prop.children [ Html.h4 [ prop.className "tm-split-title"; prop.text title ]; body ] ]
+  let panel (id: string) (title: string) (body: Node<Msg> list) : Node<Msg> =
+    Fuaran.box
+      id
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+          Role = BoxRole.Group
+          Heading = Some(TextSource.Literal title)
+          Children = body }
+    |> Node.withSurface SurfaceRole.Region
+    |> Node.withAppearance Appearance.Outline
 
   // How a derived merge reads: what the fold admitted and the node it records.
-  let derivation (r: Reconciled<unit>) (nodeId: string) : ReactElement =
-    Html.p
-      [ prop.className "tm-derivation"
-        prop.text (
-          sprintf
-            "Derived by the fold: %d agreed edit(s) applied once, %d parent(s) interleaved by the child-order rule, %d op(s) re-asserted. The merge node %s records a script of %d op(s); the tree is derived, never stored."
-            r.Agreements
-            r.Interleaves
-            r.Reasserted
-            (shortHash nodeId)
-            (List.length r.Script)
-        ) ]
+  let derivation (r: Reconciled<unit>) (nodeId: string) : Node<Msg> =
+    Fuaran.text
+      "tm-derivation"
+      (sprintf
+        "Derived by the fold: %d agreed edit(s) applied once, %d parent(s) interleaved by the child-order rule, %d op(s) re-asserted. The merge node %s records a script of %d op(s); the tree is derived, never stored."
+        r.Agreements
+        r.Interleaves
+        r.Reasserted
+        (shortHash nodeId)
+        (List.length r.Script))
+    |> Node.withRole StyleRole.Caption
 
   let sideName (side: ReconcileSide) : string =
     match side with
@@ -426,235 +523,170 @@ let private TimeMachineView () : ReactElement =
     | ReconcileSide.B -> "the branch's"
 
   // The merge outcome panel (only once "Merge into the trunk" has been pressed).
-  let mergePanel: ReactElement list =
-    match merge with
+  let mergePanel: Node<Msg> list =
+    match model.Merge with
     | None -> []
     | Some(MergeView.Composed(r, nodeId)) ->
-      [ panel "merged · derived by the fold" (Html.div [ derivation r nodeId; Exhibit.renderStatic r.Tree ]) ]
+      [ panel "tm-merge" "merged · derived by the fold" [ derivation r nodeId; live r.Tree ] ]
     | Some(MergeView.Resolved(r, side, nodeId)) ->
       [ panel
+          "tm-merge"
           (sprintf "merged · refusals settled to %s side" (sideName side))
-          (Html.div [ derivation r nodeId; Exhibit.renderStatic r.Tree ]) ]
+          [ derivation r nodeId; live r.Tree ] ]
     | Some(MergeView.Conflicts(cs, unsettled)) ->
-      let resolve (side: ReconcileSide) =
-        match activeBranch with
-        | Some(b, k) ->
-          match mergeBranchResolved side b k with
-          | Ok(Ok r) -> setMerge (Some(MergeView.Resolved(r, side, mergeNodeId b k r)))
-          | Ok(Error f) -> setMerge (Some(MergeView.Conflicts(cs, Some(describeError f))))
-          | Error e -> setMerge (Some(MergeView.Conflicts(cs, Some e)))
-        | None -> ()
-
       [ panel
+          "tm-merge"
           "merge · refused"
-          (Html.div
-            [ prop.className "tm-conflicts"
-              prop.children
-                [ Html.p
-                    [ prop.text
-                        "Core's conflict report named pairs the policy does not admit: both sides changed the same cell after the fork. The merge refuses with each pair's address, shape and class rather than picking silently." ]
-                  (match unsettled with
-                   | Some why ->
-                     Html.p
-                       [ prop.className "tm-apply-error"
-                         prop.text (
-                           "Naming a side cannot settle this one: a removal beside an edit of the removed node folds in neither order, so the fold refuses it again. "
-                           + why
-                         ) ]
-                   | None -> Html.none)
-                  Html.ul
-                    [ prop.children
-                        [ for c in cs ->
-                            Html.li
-                              [ Html.code [ prop.text c.Conflict.Address ]
-                                Html.text (sprintf " · %A · %A" c.Conflict.Shape c.Class) ] ] ]
-                  Html.button
-                    [ prop.className "tm-trunk-btn"
-                      prop.text "Settle to the trunk's side"
-                      prop.onClick (fun _ -> resolve ReconcileSide.A) ]
-                  Html.button
-                    [ prop.className "tm-trunk-btn"
-                      prop.text "Settle to the branch's side"
-                      prop.onClick (fun _ -> resolve ReconcileSide.B) ] ] ]) ]
+          [ yield
+              Fuaran.text
+                "tm-conflicts-note"
+                "Core's conflict report named pairs the policy does not admit: both sides changed the same cell after the fork. The merge refuses with each pair's address, shape and class rather than picking silently."
+            match unsettled with
+            | Some why ->
+              yield
+                Fuaran.callout
+                  "tm-unsettled"
+                  { Defaults.callout with
+                      Body =
+                        TextSource.Literal(
+                          "Naming a side cannot settle this one: a removal beside an edit of the removed node folds in neither order, so the fold refuses it again. "
+                          + why
+                        ) }
+                |> Node.withTone ToneVariant.Critical
+            | None -> ()
+            yield
+              Fuaran.markdown
+                "tm-conflict-list"
+                (cs
+                 |> List.map (fun c -> sprintf "- `%s` · %A · %A" c.Conflict.Address c.Conflict.Shape c.Class)
+                 |> String.concat "\n")
+            yield
+              hbox
+                "tm-settle"
+                [ button "tm-settle-a" false "Settle to the trunk's side" None false (Msg.Settle ReconcileSide.A)
+                  button "tm-settle-b" false "Settle to the branch's side" None false (Msg.Settle ReconcileSide.B) ] ] ]
 
   let stage =
     match activeBranch, stageResult with
-    | None, Ok tree -> Html.div [ prop.className "tm-stage"; prop.children [ Exhibit.renderStatic tree ] ]
-    | None, Error err -> Html.div [ prop.className "tm-stage"; prop.children [ applyError err ] ]
+    | None, Ok tree -> vbox "tm-stage" [ live tree ]
+    | None, Error err -> vbox "tm-stage" [ applyError "tm-stage-error" err ]
     | Some(b, _), forkResult ->
       // A fork is staged BESIDE the trunk's head – two live trees, side by side –
       // and the merge result joins them as a third once asked for.
       let forkBody =
         match forkResult with
-        | Ok tree -> Exhibit.renderStatic tree
-        | Error err -> applyError err
+        | Ok tree -> live tree
+        | Error err -> applyError "tm-fork-error" err
 
-      Html.div
-        [ prop.className "tm-stage tm-split"
-          prop.children (
-            [ panel (sprintf "trunk · head (turn %d)" turnCount) (Exhibit.renderStatic trunkFrames[turnCount])
-              panel ("branch · " + b.Name) forkBody ]
-            @ mergePanel
-          ) ]
+      hbox
+        "tm-stage"
+        ([ panel "tm-trunk-head" (sprintf "trunk · head (turn %d)" turnCount) [ live trunkFrames[turnCount] ]
+           panel "tm-branch" ("branch · " + b.Name) [ forkBody ] ]
+         @ mergePanel)
 
   // Scrubber + per-turn markers (each marker doubles as a jump target).
   let scrubber =
-    Html.div
-      [ prop.className "tm-scrub-block"
-        prop.children
-          [ Html.input
-              [ prop.className "tm-scrubber"
-                prop.type' "range"
-                prop.min 0
-                prop.max turnCount
-                prop.value turn
-                prop.onChange (fun (v: string) -> scrubTo (int v)) ]
-            Html.div
-              [ prop.className "tm-marks"
-                prop.children
-                  [ for i in 0..turnCount ->
-                      let markClass =
-                        let sel = branch.IsNone && i = turn
+    vbox
+      "tm-scrub-block"
+      [ Fuaran.filters
+          "tm-scrubber"
+          [ { Name = "turn"
+              Label = TextSource.Literal "Turn"
+              Kind =
+                FormFieldKind.sliderControl (
+                  Binding.Static(Some(float turn)),
+                  0.0,
+                  float turnCount,
+                  (fun (v: float) -> Action.dispatch (Msg.ScrubTo(int (System.Math.Round v)))),
+                  1.0
+                ) } ]
+        hbox
+          "tm-marks"
+          [ for i in 0..turnCount ->
+              let sel = model.Branch.IsNone && i = turn
+              let tag = if i = 0 then Tag.Normal else (List.item (i - 1) turns).Tag
 
-                        let tagCls =
-                          if i = 0 then
-                            ""
-                          else
-                            match (List.item (i - 1) turns).Tag with
-                            | Tag.Mistake -> " tm-mark-mistake"
-                            | Tag.Fix -> " tm-mark-fix"
-                            | Tag.Normal -> ""
+              let title =
+                if i = 0 then
+                  "initial tree"
+                else
+                  (List.item (i - 1) turns).Label
 
-                        (if sel then "tm-mark tm-mark-on" else "tm-mark") + tagCls
+              let mark =
+                button (sprintf "tm-mark-%d" i) sel (string i) (Some title) false (Msg.ScrubTo i)
 
-                      Html.button
-                        [ prop.className markClass
-                          prop.title (
-                            if i = 0 then
-                              "initial tree"
-                            else
-                              (List.item (i - 1) turns).Label
-                          )
-                          prop.text (string i)
-                          prop.onClick (fun _ -> scrubTo i) ] ] ] ] ]
+              match tag with
+              | Tag.Mistake -> mark |> Node.withTone ToneVariant.Critical
+              | Tag.Fix -> mark |> Node.withTone ToneVariant.Success
+              | Tag.Normal -> mark ] ]
 
   // The op inspector for the selected trunk turn (genesis at turn 0).
   let inspector =
     if turn = 0 then
-      Html.div
-        [ prop.className "tm-inspect"
-          prop.children
-            [ Html.div
-                [ prop.className "tm-inspect-head"
-                  prop.children
-                    [ Html.span [ prop.className "tm-seq"; prop.text "turn 0" ]
-                      Html.span [ prop.className "tm-inspect-label"; prop.text "initial tree (genesis)" ] ] ]
-              Html.div
-                [ prop.className "tm-hash-row"
-                  prop.children
-                    [ Html.span [ prop.className "tm-hash-key"; prop.text "content hash" ]
-                      Html.code [ prop.className "tm-hash"; prop.text (shortHash initialHash) ] ] ] ] ]
+      panel
+        "tm-inspect"
+        "turn 0 · initial tree (genesis)"
+        [ Fuaran.fact "tm-hash" "content hash" (shortHash initialHash) ]
     else
       let t = List.item (turn - 1) turns
       let node = List.item (turn - 1) trunkNodes
-      let thisHash = node.Hash
       let prevHash = List.tryHead node.Parents |> Option.defaultValue "genesis"
 
-      Html.div
-        [ prop.className "tm-inspect"
-          prop.children
-            [ Html.div
-                [ prop.className "tm-inspect-head"
-                  prop.children
-                    [ Html.span [ prop.className "tm-seq"; prop.text (sprintf "turn %d" turn) ]
-                      Html.span [ prop.className (actorClass t.Actor); prop.text (actorLabel t.Actor) ]
-                      Html.span [ prop.className "tm-inspect-label"; prop.text t.Label ]
-                      tagBadge t.Tag ] ]
-              Html.div
-                [ prop.className "tm-hash-row"
-                  prop.children
-                    [ Html.span [ prop.className "tm-hash-key"; prop.text "node id" ]
-                      Html.code [ prop.className "tm-hash"; prop.text (shortHash thisHash) ]
-                      Html.span [ prop.className "tm-hash-link"; prop.text ("← " + shortHash prevHash) ] ] ]
-              Html.pre
-                [ prop.className "tm-op-json"
-                  prop.children [ Html.code [ prop.text (CJson.encodeOp t.Op) ] ] ] ] ]
+      panel
+        "tm-inspect"
+        (sprintf "turn %d · %s" turn t.Label)
+        [ hbox
+            "tm-inspect-head"
+            ([ Fuaran.badge "tm-actor" { Label = TextSource.Literal(actorLabel t.Actor) }
+               |> Node.withTone (
+                 match t.Actor with
+                 | Actor.Human _ -> ToneVariant.Brand
+                 | Actor.Agent _ -> ToneVariant.Subdued
+               ) ]
+             @ tagBadge "tm-tag" t.Tag)
+          Fuaran.fact "tm-hash" "node id" (shortHash node.Hash + "  ← " + shortHash prevHash)
+          Fuaran.codeBlock "tm-op-json" "json" (CJson.encodeOp t.Op) ]
 
   // Fork controls – offered at the current frame; branch view when active.
   let forkControls =
     match activeBranch with
     | Some(b, k) ->
-      let canMerge = merge.IsNone && (stageResult |> Result.isOk)
+      let canMerge = model.Merge.IsNone && (stageResult |> Result.isOk)
 
-      Html.div
-        [ prop.className "tm-fork tm-fork-active"
-          prop.children
-            [ Html.span
-                [ prop.className "tm-branch-ribbon"
-                  prop.text (sprintf "branch · %s · forked from turn %d" b.Name k) ]
-              Html.button
-                [ prop.className "tm-fork-btn"
-                  prop.title "Merge by fold: base = the fork frame, deltas = the trunk since then and this branch"
-                  prop.text "Merge into the trunk"
-                  prop.disabled (not canMerge)
-                  prop.onClick (fun _ ->
-                    match mergeBranch b k with
-                    | Ok(Ok r) -> setMerge (Some(MergeView.Composed(r, mergeNodeId b k r)))
-                    | Ok(Error(ReconcileFault.Refused cs)) -> setMerge (Some(MergeView.Conflicts(cs, None)))
-                    | _ -> ()) ]
-              Html.button
-                [ prop.className "tm-trunk-btn"
-                  prop.text "← Return to the trunk"
-                  prop.onClick (fun _ -> returnToTrunk ()) ] ] ]
+      panel
+        "tm-fork"
+        (sprintf "branch · %s · forked from turn %d" b.Name k)
+        [ hbox
+            "tm-fork-btns"
+            [ button
+                "tm-merge-btn"
+                true
+                "Merge into the trunk"
+                (Some "Merge by fold: base = the fork frame, deltas = the trunk since then and this branch")
+                (not canMerge)
+                Msg.Merge
+              button "tm-trunk-btn" false "← Return to the trunk" None false Msg.ReturnToTrunk ] ]
     | None ->
-      Html.div
-        [ prop.className "tm-fork"
-          prop.children
-            [ Html.span [ prop.className "tm-fork-label"; prop.text (sprintf "Fork from turn %d" turn) ]
-              Html.div
-                [ prop.className "tm-fork-btns"
-                  prop.children
-                    [ for b in branches ->
-                        Html.button
-                          [ prop.className "tm-fork-btn"
-                            prop.title b.Blurb
-                            prop.text b.Name
-                            prop.onClick (fun _ -> forkAt b.Id turn) ] ] ] ] ]
+      panel
+        "tm-fork"
+        (sprintf "Fork from turn %d" turn)
+        [ hbox
+            "tm-fork-btns"
+            [ for b in branches -> button ("tm-fork-" + b.Id) false b.Name (Some b.Blurb) false (Msg.ForkAt(b.Id, turn)) ] ]
 
-  let honesty =
-    Exhibit.honesty
-      "Each frame is replayed, not recorded"
-      [ Html.li
-          [ prop.text
-              "Dragging the scrubber folds the shipped apply engine over the op prefix – the tree at turn n is genuinely reconstructed from the initial tree plus the first n operations, never a stored snapshot or a video frame." ]
-        Html.li
-          [ prop.text
-              "The inspector shows the real canonical encoding of each operation and its real Core node identity: every address is sha256 over the node's parents, its author and the op's envelope. Change one op and every address downstream changes." ]
-        Html.li
-          [ prop.text
-              "Forking replays the trunk up to the chosen frame, then applies an alternative op-set on top – a genuinely divergent app that shares the trunk's history and hash at the branch point. Fork too early and the apply engine returns a real typed error, shown as-is." ]
-        Html.li
-          [ prop.text
-              "Merging is a fold over Core's conflict report, run in the browser by the same reconciliation policy a server host uses, with the fork frame as the base. An edit both sides made identically is applied once (the agreement rule); appends to one parent are interleaved by a declared child-order rule; a cell both sides rewrote is refused with its address, shape and class, never silently picked. Every node shown carries its Core address. Fork from the head and the merge is clean by construction; fork earlier and the trunk's later edits meet the branch's." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "The twelve-turn arc is a bundled recording – no key, no server. The same value-not-code property runs through the "
-                Html.a [ prop.href "#/pillar/value"; prop.text "app-is-a-value" ]
-                Html.text " story across the site." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "tm"
     "The Time Machine"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-tm"
       "Scrub through an app's entire life like video – then fork it from any frame. Because the app is a value, its whole history replays on demand.")
-    [ stage
-      scrubber
-      Html.div
-        [ prop.className "tm-panels"
-          prop.children
-            [ Html.div [ prop.className "tm-panel-inspect"; prop.children [ inspector ] ]
-              Html.div [ prop.className "tm-panel-fork"; prop.children [ forkControls ] ] ] ] ]
-    honesty
+    [ stage; scrubber; hbox "tm-panels" [ inspector; forkControls ] ]
+    (Exhibit.honestyMarkdownTree "px-honesty-tm" "Each frame is replayed, not recorded" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = TimeMachineView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) view
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

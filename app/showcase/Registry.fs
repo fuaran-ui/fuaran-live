@@ -168,7 +168,7 @@ let pages: Page list =
       None
       true
       "Scrub the app's life like video, and fork any frame."
-      (legacy (fun () -> importValueDynamic TimeMachine.page))
+      (child (ChildManifest.usingHost "time-machine" []) (fun () -> importValueDynamic TimeMachine.childBody))
     page
       "notarised"
       "The Notarised Dashboard"
@@ -184,7 +184,7 @@ let pages: Page list =
       None
       false
       "Two assistants edit one app on separate branches; a real three-way merge lands both – and you win the conflict."
-      (legacy (fun () -> importValueDynamic GitForInterfaces.page))
+      (child (ChildManifest.usingHost "git-for-interfaces" []) (fun () -> importValueDynamic GitForInterfaces.childBody))
     page
       "grep-apps"
       "Grep Your Apps"
@@ -192,7 +192,7 @@ let pages: Page list =
       None
       false
       "SQL a database of applications – the search results are the running apps, matched nodes glowing."
-      (legacy (fun () -> importValueDynamic GrepApps.page))
+      (child (ChildManifest.usingHost "grep-apps" []) (fun () -> importValueDynamic GrepApps.childBody))
     page
       "what-if"
       "The What-If Machine"
@@ -200,7 +200,7 @@ let pages: Page list =
       None
       false
       "Branch a revenue plan with three-op deltas via TreeOpDiff: compare live assumption columns side by side and adopt a winner as the new baseline."
-      (legacy (fun () -> importValueDynamic WhatIf.page))
+      (child (ChildManifest.usingHost "what-if" []) (fun () -> importValueDynamic WhatIf.childBody))
     page
       "counterfactual"
       "The Counterfactual Corner"
@@ -208,7 +208,7 @@ let pages: Page list =
       None
       false
       "Run isolated app variants side by side and fold adoptions back through the shipped DagReconcile merge engine – composing disjoint edits, deduplicating agreement, and surfacing real conflicts."
-      (legacy (fun () -> importValueDynamic Counterfactual.page))
+      (child (ChildManifest.usingHost "counterfactual" []) (fun () -> importValueDynamic Counterfactual.childBody))
     page
       "bazaar"
       "The Bazaar"
@@ -216,7 +216,7 @@ let pages: Page list =
       None
       false
       "Mount apps into a workspace out of a marketplace – each sandboxed, capability-gated, live; the composition is itself an app."
-      (legacy (fun () -> importValueDynamic Bazaar.page))
+      (child (ChildManifest.usingHost "bazaar" []) (fun () -> importValueDynamic Bazaar.childBody))
     page
       "invoice"
       "The Invoice"
@@ -258,7 +258,7 @@ let pages: Page list =
       None
       false
       "One artefact, three schema versions – the old host degrades and preserves; a breaking version is refused, never mis-read."
-      (legacy (fun () -> importValueDynamic WireVersioning.page))
+      (child (ChildManifest.usingHost "versioning" []) (fun () -> importValueDynamic WireVersioning.childBody))
     page
       "degradation"
       "The Degradation Ladder"

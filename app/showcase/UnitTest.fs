@@ -20,11 +20,10 @@ module Fuaran.Showcase.UnitTest
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.LayoutObserver
 
 module LFlags = Fuaran.UI.LayoutObserver.Flags
@@ -95,7 +94,9 @@ let private gridNode (b: Breaks) : Node<unit> =
                 else
                   Some(Fuaran.markdown "channel-grid-empty" "_No channels yet._") } }
 
-let private appTree (b: Breaks) : Node<unit> =
+/// The app with its refresh button's live action given: the asserted tree
+/// carries the real navigation, the drawn one holds it (see `drawnTree`).
+let private appTreeWith (refresh: Action<unit>) (b: Breaks) : Node<unit> =
   Fuaran.box
     "app-root"
     { Defaults.box with
@@ -112,11 +113,16 @@ let private appTree (b: Breaks) : Node<unit> =
               "refresh-btn"
               { Defaults.button with
                   Label = TextSource.Literal "Refresh"
-                  OnClick =
-                    (if b.DeadBtn then
-                       Action.Chain []
-                     else
-                       Action.navigate "channels/refresh") } ] }
+                  OnClick = (if b.DeadBtn then Action.Chain [] else refresh) } ] }
+
+/// The app the suite asserts on.
+let private appTree (b: Breaks) : Node<unit> =
+  appTreeWith (Action.navigate "channels/refresh") b
+
+/// The app as drawn. Its refresh is held on display: under the site's runtime
+/// a navigation would steer the whole page, so the drawn button dispatches
+/// nothing of the page's. The suite never reads this tree.
+let private drawnTree (b: Breaks) : Node<unit> = appTreeWith (Action.dispatch ()) b
 
 // ─── Structural reads over the typed tree (the same tree that renders) ────────
 
@@ -147,7 +153,7 @@ let private allIds (tree: Node<unit>) : string list = flatten tree |> List.map i
 
 // ─── Geometric read – the shipped LayoutObserver over a phone-width probe ─────
 
-[<Emit("(function(){var el=document.querySelector('.ut-probe .fuaran-layout-grid');if(!el)return null;var cs=getComputedStyle(el);var r=el.getBoundingClientRect();return {scrollW:el.scrollWidth,clientW:el.clientWidth,ox:cs.overflowX,w:r.width,h:r.height};})()")>]
+[<Emit("(function(){var el=document.querySelector('[data-ut-probe] .fuaran-layout-grid');if(!el)return null;var cs=getComputedStyle(el);var r=el.getBoundingClientRect();return {scrollW:el.scrollWidth,clientW:el.clientWidth,ox:cs.overflowX,w:r.width,h:r.height};})()")>]
 let private probeGrid () : obj = jsNative
 
 /// Real overflow flag from the shipped derivation, or None if the probe is absent.
@@ -272,249 +278,348 @@ let private defaultSuite: Assertion list =
 
 // ─── A distinct theme for the "tests never saw a pixel" beat ─────────────────
 
-let private altTheme: Theme =
-  { Defaults.theme with
-      Tones =
-        { Defaults.theme.Tones with
-            Brand =
-              { Defaults.theme.Tones.Brand with
-                  Background = ColorVar.Hex "#3a2d5c"
-                  Foreground = ColorVar.Hex "#f4f0ff" } } }
+/// The flip restyles the app under test through a container-scoped override of
+/// the brand tone and the raised surface, each pointed at another site token.
+let private altTheme: (string * string) list =
+  [ "--fuaran-tone-brand-bg", "var(--fuaran-color-critical)"
+    "--fuaran-tone-brand-fg", "var(--fuaran-color-accent-ink)"
+    "--fuaran-tone-brand-solid-bg", "var(--fuaran-color-critical)"
+    "--fuaran-tone-brand-on-solid", "var(--fuaran-color-accent-ink)"
+    "--fuaran-color-elevated", "var(--fuaran-color-panel)" ]
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private UnitTestView () : ReactElement =
-  let breaks, setBreaks = React.useState noBreaks
-  let themed, setThemed = React.useState false
-  let overflow, setOverflow = React.useState (None: bool option)
-  let results, setResults = React.useState ([]: (Assertion * AssertResult) list)
-  let latencyUs, setLatencyUs = React.useState 0.0
-  let userAsserts, setUserAsserts = React.useState ([]: Assertion list)
-  // Editor state.
-  let editKind, setEditKind = React.useState "nodeExists"
-  let editNode, setEditNode = React.useState "revenue-kpi"
+type private Model =
+  {
+    Breaks: Breaks
+    Themed: bool
+    Overflow: bool option
+    Results: (string * AssertResult) list
+    LatencyUs: float
+    /// The composed assertions, as (kind, node) pairs – built at run time.
+    UserAsserts: (string * string) list
+    EditKind: string
+    EditNode: string
+    Run: int
+  }
 
-  let tree = appTree breaks
-  let nodeChoices = allIds tree |> List.filter (fun x -> x <> "app-root")
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Flip of breakName: string
+  | ToggleTheme
+  | SetEditKind of string
+  | SetEditNode of string
+  | Add
+  | ClearAdded
+  | SuiteRan of run: int * overflow: bool option * results: (string * AssertResult) list * latencyUs: float
+  | NoOp
 
-  // Re-measure the probe, then run the whole suite with a genuine timer.
-  React.useEffect (
-    (fun () ->
-      let ov = probeOverflow ()
-      setOverflow ov
-      let ctx = { Tree = tree; Overflow = ov }
-      let suite = defaultSuite @ userAsserts
+[<RequireQualifiedAccess>]
+type private UtEffect =
+  /// Measure the phone-width probe once it has painted, then run the suite
+  /// against it with a genuine timer.
+  | RunSuite of run: int * Breaks * userAsserts: (string * string) list
 
-      let t0 = perfNow ()
-      let rs = suite |> List.map (fun a -> a, a.Run ctx)
-      let t1 = perfNow ()
+// Two animation frames: the probe has committed and been laid out.
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
 
-      setResults rs
-      setLatencyUs ((t1 - t0) * 1000.0)),
-    [| box breaks; box userAsserts |]
-  )
+/// A composed assertion, from the editor's kind and node.
+let private assertionOf (kind: string, node: string) : Assertion =
+  match kind with
+  | "childrenCount" -> aChildrenCount node 3
+  | "hasOnEmpty" -> aHasOnEmpty node
+  | _ -> aNodeExists node
 
-  let passCount = results |> List.filter (fun (_, r) -> r.Ok) |> List.length
-  let total = List.length results
+let private handle (eff: UtEffect) : Handled<Msg> =
+  match eff with
+  | UtEffect.RunSuite(run, breaks, userAsserts) ->
+    { Invocation =
+        { Kind = "unit-test/run-suite"
+          Args = Some(string run)
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            afterPaint (fun () ->
+              let ov = probeOverflow ()
+
+              let ctx = { Tree = appTree breaks; Overflow = ov }
+
+              let t0 = perfNow ()
+              let suite = defaultSuite @ List.map assertionOf userAsserts
+              let rs = suite |> List.map (fun a -> a.Name, a.Run ctx)
+              let t1 = perfNow ()
+              deliver "ran" (Msg.SuiteRan(run, ov, rs, (t1 - t0) * 1000.0)))) }
+
+/// Every change to the app or the suite re-runs it.
+let private rerun (model: Model) : Model * Step<Msg, UtEffect> list =
+  let run = model.Run + 1
+  { model with Run = run }, [ Do(UtEffect.RunSuite(run, model.Breaks, model.UserAsserts)) ]
+
+/// Flip one break toggle, by its control's name.
+let private flip (name: string) (b: Breaks) : Breaks =
+  match name with
+  | "empty-grid" -> { b with EmptyGrid = not b.EmptyGrid }
+  | "no-kpi" -> { b with NoKpi = not b.NoKpi }
+  | "dead-btn" -> { b with DeadBtn = not b.DeadBtn }
+  | "jam-wide" -> { b with JamWide = not b.JamWide }
+  | "no-on-empty" -> { b with NoOnEmpty = not b.NoOnEmpty }
+  | _ -> b
+
+let private init (_flags: string) : Model * Step<Msg, UtEffect> list =
+  rerun
+    { Breaks = noBreaks
+      Themed = false
+      Overflow = None
+      Results = []
+      LatencyUs = 0.0
+      UserAsserts = []
+      EditKind = "nodeExists"
+      EditNode = "revenue-kpi"
+      Run = 0 }
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, UtEffect> list =
+  match msg with
+  | Msg.Flip name ->
+    rerun
+      { model with
+          Breaks = flip name model.Breaks }
+  | Msg.ToggleTheme -> { model with Themed = not model.Themed }, []
+  | Msg.SetEditKind k -> { model with EditKind = k }, []
+  | Msg.SetEditNode n -> { model with EditNode = n }, []
+  | Msg.Add ->
+    rerun
+      { model with
+          UserAsserts = model.UserAsserts @ [ model.EditKind, model.EditNode ] }
+  | Msg.ClearAdded -> rerun { model with UserAsserts = [] }
+  | Msg.SuiteRan(run, ov, rs, us) when run = model.Run ->
+    { model with
+        Overflow = ov
+        Results = rs
+        LatencyUs = us },
+    []
+  | Msg.SuiteRan _
+  | Msg.NoOp -> model, []
+
+let private options (pairs: (string * string) list) : SelectOption list =
+  pairs
+  |> List.map (fun (value, label) ->
+    ({ Value = value
+       Label = TextSource.Literal label }
+    : SelectOption))
+
+let private button (id: string) make (label: string) (msg: Msg) : Node<Msg> =
+  make
+    id
+    { Defaults.button<Msg> with
+        Label = TextSource.Literal label
+        OnClick = Action.dispatch msg }
+
+let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+        Role = BoxRole.Group
+        Children = children }
+
+// Offscreen phone-width probe – same app, measured by the layout observer.
+let private probe (model: Model) : Node<Msg> =
+  Fuaran.box
+    "ut-probe"
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Group
+        Children = [ drawnTree model.Breaks |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+  |> Node.withExtraAttribute "data-ut-probe" "true"
+
+let private stage (model: Model) : Node<Msg> =
+  let app =
+    Fuaran.box
+      "ut-stage"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+          Role = BoxRole.Group
+          Children = [ drawnTree model.Breaks |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+
+  let app =
+    if model.Themed then
+      Fuaran.withThemeScope altTheme app
+    else
+      app
+
+  Exhibit.panelTree
+    "ut-app-col"
+    "The app under test"
+    ""
+    [ app
+      row
+        "ut-theme-row"
+        [ button
+            "ut-theme-btn"
+            Fuaran.secondaryButton
+            (if model.Themed then "Reset the theme" else "Flip the theme")
+            Msg.ToggleTheme
+          Fuaran.markdown
+            "ut-theme-note"
+            "Restyle the whole app – the suite stays green. These tests never saw a pixel."
+          |> Node.withRole StyleRole.Caption ] ]
+
+let private suitePanel (model: Model) : Node<Msg> =
+  let passCount = model.Results |> List.filter (fun (_, r) -> r.Ok) |> List.length
+  let total = List.length model.Results
   let allGreen = total > 0 && passCount = total
 
-  let addAssertion () : unit =
-    let a =
-      match editKind with
-      | "childrenCount" -> aChildrenCount editNode 3
-      | "hasOnEmpty" -> aHasOnEmpty editNode
-      | _ -> aNodeExists editNode
+  let verdict (r: AssertResult) : string =
+    match r.Hint with
+    | Some h when not r.Ok -> r.Detail + " → " + h
+    | _ -> r.Detail
 
-    setUserAsserts (userAsserts @ [ a ])
+  Exhibit.panelTree
+    "ut-suite"
+    (sprintf "%d / %d passing" passCount total)
+    ""
+    [ row
+        "ut-suite-head"
+        [ Fuaran.badge "ut-suite-dot" { Label = TextSource.Literal(if allGreen then "all green" else "failing") }
+          |> Node.withTone (
+            if allGreen then
+              ToneVariant.Success
+            else
+              ToneVariant.Critical
+          )
+          Fuaran.badge
+            "ut-latency"
+            { Label = TextSource.Literal(sprintf "%.2f ms · under the 50 ms bar" (model.LatencyUs / 1000.0)) }
+          |> Node.withTone (
+            if model.LatencyUs < 50000.0 then
+              ToneVariant.Success
+            else
+              ToneVariant.Warning
+          ) ]
+      Fuaran.tableWithColumns
+        "ut-assert-list"
+        [ TableColumn.tonedPill "" (Map [ "✓", ToneVariant.Success; "✗", ToneVariant.Critical ]) ToneVariant.Default
+          TableColumn.text "assertion"
+          TableColumn.text "result" ]
+        { Defaults.table<Msg> with
+            Headers = [ ""; "assertion"; "result" ] |> List.map TextSource.Literal
+            Rows =
+              [ for name, r in model.Results ->
+                  [ TextSource.Literal(if r.Ok then "✓" else "✗")
+                    TextSource.Literal name
+                    TextSource.Literal(verdict r) ] ] } ]
 
-  // Offscreen phone-width probe – same app, measured by the layout observer.
-  let probe =
-    Html.div
-      [ prop.className "ut-probe"
-        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
+let private editor (model: Model) : Node<Msg> =
+  let nodeChoices =
+    allIds (appTree model.Breaks) |> List.filter (fun x -> x <> "app-root")
 
-  let stage =
-    Html.div
-      [ prop.className "ut-stage"
-        prop.children
-          [ (if themed then
-               Render.themeStyleElement altTheme |> Rendered.toReact
-             else
-               Html.none)
-            Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
+  Exhibit.panelTree
+    "ut-editor"
+    "Compose an assertion"
+    ""
+    [ Fuaran.filters
+        "ut-editor-fields"
+        [ { Name = "kind"
+            Label = TextSource.Literal "Assertion"
+            Kind =
+              FormFieldKind.choiceControl (
+                Binding.Static(
+                  Some(
+                    options
+                      [ "nodeExists", "nodeExists"
+                        "childrenCount", "childrenCount ≥ 3"
+                        "hasOnEmpty", "has OnEmpty" ]
+                  )
+                ),
+                Binding.Static(Some model.EditKind),
+                Option.defaultValue model.EditKind >> Msg.SetEditKind >> Action.dispatch
+              ) }
+          { Name = "node"
+            Label = TextSource.Literal "Node"
+            Kind =
+              FormFieldKind.choiceControl (
+                Binding.Static(Some(options [ for id in nodeChoices -> id, id ])),
+                Binding.Static(Some model.EditNode),
+                Option.defaultValue model.EditNode >> Msg.SetEditNode >> Action.dispatch
+              ) } ]
+      row
+        "ut-editor-actions"
+        [ yield button "ut-add-btn" Fuaran.primaryButton "Add" Msg.Add
+          if not (List.isEmpty model.UserAsserts) then
+            yield button "ut-clear-btn" Fuaran.tertiaryButton "Clear added" Msg.ClearAdded ] ]
 
-  let latencyBadge =
-    Html.span
-      [ prop.className (
-          if latencyUs < 50000.0 then
-            "ut-latency ut-latency-ok"
-          else
-            "ut-latency ut-latency-slow"
-        )
-        prop.text (sprintf "%.2f ms · under the 50 ms bar" (latencyUs / 1000.0)) ]
+let private breakRow (model: Model) : Node<Msg> =
+  let b = model.Breaks
 
-  let suitePanel =
-    Html.div
-      [ prop.className "ut-suite"
-        prop.children
-          [ Html.div
-              [ prop.className "ut-suite-head"
-                prop.children
-                  [ Html.span [ prop.className (if allGreen then "ut-dot ut-dot-ok" else "ut-dot ut-dot-bad") ]
-                    Html.span
-                      [ prop.className "ut-suite-title"
-                        prop.text (sprintf "%d / %d passing" passCount total) ]
-                    latencyBadge ] ]
-            Html.ul
-              [ prop.className "ut-assert-list"
-                prop.children
-                  [ for (a, r) in results ->
-                      Html.li
-                        [ prop.className (
-                            if r.Ok then
-                              "ut-assert ut-assert-ok"
-                            else
-                              "ut-assert ut-assert-bad"
-                          )
-                          prop.children
-                            [ Html.div
-                                [ prop.className "ut-assert-main"
-                                  prop.children
-                                    [ Html.span
-                                        [ prop.className "ut-assert-mark"; prop.text (if r.Ok then "✓" else "✗") ]
-                                      Html.code [ prop.className "ut-assert-name"; prop.text a.Name ]
-                                      Html.span [ prop.className "ut-assert-detail"; prop.text r.Detail ] ] ]
-                              (match r.Hint with
-                               | Some h when not r.Ok ->
-                                 Html.div [ prop.className "ut-assert-hint"; prop.text ("→ " + h) ]
-                               | _ -> Html.none) ] ] ] ] ] ]
+  let toggle (name: string) (label: string) (isOn: bool) : FilterSpec<Msg> =
+    { Name = name
+      Label = TextSource.Literal label
+      Kind = FormFieldKind.toggleControl (Binding.Static(Some isOn), fun _ -> Action.dispatch (Msg.Flip name)) }
 
-  let breakToggle (label: string) (isOn: bool) (flip: Breaks -> Breaks) : ReactElement =
-    Html.button
-      [ prop.className (if isOn then "ut-break ut-break-on" else "ut-break")
-        prop.text label
-        prop.onClick (fun _ -> setBreaks (flip breaks)) ]
+  Exhibit.panelTree
+    "ut-break-block"
+    "Break it"
+    ""
+    [ Fuaran.filters
+        "ut-breaks"
+        [ toggle "empty-grid" "Empty the grid" b.EmptyGrid
+          toggle "no-kpi" "Remove the revenue node" b.NoKpi
+          toggle "dead-btn" "Kill the button action" b.DeadBtn
+          toggle "jam-wide" "Jam the grid wide" b.JamWide
+          toggle "no-on-empty" "Strip the empty-state" b.NoOnEmpty ] ]
 
-  let breakRow =
-    Html.div
-      [ prop.className "ut-breaks"
-        prop.children
-          [ breakToggle "Empty the grid" breaks.EmptyGrid (fun b -> { b with EmptyGrid = not b.EmptyGrid })
-            breakToggle "Remove the revenue node" breaks.NoKpi (fun b -> { b with NoKpi = not b.NoKpi })
-            breakToggle "Kill the button action" breaks.DeadBtn (fun b -> { b with DeadBtn = not b.DeadBtn })
-            breakToggle "Jam the grid wide" breaks.JamWide (fun b -> { b with JamWide = not b.JamWide })
-            breakToggle "Strip the empty-state" breaks.NoOnEmpty (fun b -> { b with NoOnEmpty = not b.NoOnEmpty }) ] ]
+// The screenshot-diff contrast (a labelled illustration – we don't build a real
+// one to lose to it).
+let private contrastMock: Node<Msg> =
+  Exhibit.panelTree
+    "ut-mock"
+    "Illustration – the screenshot-diff way"
+    "A pixel comparison false-fails the moment you re-theme. The structural suite above ignores the repaint – it asserts what the UI IS, not how it looks."
+    [ row
+        "ut-mock-body"
+        [ Fuaran.badge "ut-mock-a" { Label = TextSource.Literal "before" }
+          |> Node.withTone ToneVariant.Brand
+          Fuaran.text "ut-mock-arrow" "→"
+          Fuaran.badge "ut-mock-b" { Label = TextSource.Literal "re-themed" }
+          |> Node.withTone ToneVariant.Critical
+          Fuaran.badge "ut-mock-verdict" { Label = TextSource.Literal "pixel-diff: 41,208 px changed → FAIL" }
+          |> Node.withTone ToneVariant.Critical ] ]
 
-  let editor =
-    Html.div
-      [ prop.className "ut-editor"
-        prop.children
-          [ Html.span [ prop.className "ut-editor-label"; prop.text "Compose an assertion" ]
-            Html.div
-              [ prop.className "ut-editor-row"
-                prop.children
-                  [ Html.select
-                      [ prop.className "ut-select"
-                        prop.value editKind
-                        prop.onChange (fun (v: string) -> setEditKind v)
-                        prop.children
-                          [ Html.option [ prop.value "nodeExists"; prop.text "nodeExists" ]
-                            Html.option [ prop.value "childrenCount"; prop.text "childrenCount ≥ 3" ]
-                            Html.option [ prop.value "hasOnEmpty"; prop.text "has OnEmpty" ] ] ]
-                    Html.select
-                      [ prop.className "ut-select"
-                        prop.value editNode
-                        prop.onChange (fun (v: string) -> setEditNode v)
-                        prop.children [ for id in nodeChoices -> Html.option [ prop.value id; prop.text id ] ] ]
-                    Html.button
-                      [ prop.className "ut-add-btn"
-                        prop.text "Add"
-                        prop.onClick (fun _ -> addAssertion ()) ]
-                    (if List.isEmpty userAsserts then
-                       Html.none
-                     else
-                       Html.button
-                         [ prop.className "ut-add-btn ut-add-ghost"
-                           prop.text "Clear added"
-                           prop.onClick (fun _ -> setUserAsserts []) ]) ] ] ] ]
+let private honestyNotes: string list =
+  [ "Every assertion is a real structural read over the same typed tree that renders: node existence, child counts, the typed OnEmpty state slot, and whether a simulated click would dispatch – plus one geometric check fed by the shipped layout observer over a real phone-width probe."
+    "The latency is a genuine wall-clock measurement of the run – structural assertions cost microseconds, which is the whole economic argument: verifying generated UI this way is effectively free."
+    "Break the app and the exact assertion goes red with a real reason and a hint; re-theme it and every assertion stays green. The tests read structure, not pixels – the screenshot-diff illustration shows the alternative that can't tell a re-theme from a regression."
+    "The app's Refresh button is held on display: its navigation is what the suite asserts on, but pressing it here dispatches nothing, so the exhibit cannot steer the page."
+    "This is the practitioner's answer to \"how do you trust generated UI?\" – you assert against it, like code. Same lens as [the machine-can-see-the-UI](#/pillar/machine) story across the site." ]
 
-  let themeControl =
-    Html.div
-      [ prop.className "ut-theme-row"
-        prop.children
-          [ Html.button
-              [ prop.className "ut-theme-btn"
-                prop.text (if themed then "Reset the theme" else "Flip the theme")
-                prop.onClick (fun _ -> setThemed (not themed)) ]
-            Html.span
-              [ prop.className "ut-theme-note"
-                prop.text "Restyle the whole app – the suite stays green. These tests never saw a pixel." ] ] ]
-
-  // The screenshot-diff contrast (a labelled mock – we don't build a real one to
-  // lose to it).
-  let contrastMock =
-    Html.div
-      [ prop.className "ut-mock"
-        prop.children
-          [ Html.div
-              [ prop.className "ut-mock-tag"
-                prop.text "Illustration – the screenshot-diff way" ]
-            Html.div
-              [ prop.className "ut-mock-body"
-                prop.children
-                  [ Html.span [ prop.className "ut-mock-swatch ut-mock-a" ]
-                    Html.span [ prop.className "ut-mock-arrow"; prop.text "→" ]
-                    Html.span [ prop.className "ut-mock-swatch ut-mock-b" ]
-                    Html.code
-                      [ prop.className "ut-mock-verdict"
-                        prop.text "pixel-diff: 41,208 px changed → FAIL" ] ] ]
-            Html.p
-              [ prop.className "ut-mock-caption"
-                prop.text
-                  "A pixel comparison false-fails the moment you re-theme. The structural suite above ignores the repaint – it asserts what the UI IS, not how it looks." ] ] ]
-
-  let honesty =
-    Exhibit.honesty
-      "Assertions against the living UI"
-      [ Html.li
-          [ prop.text
-              "Every assertion is a real structural read over the same typed tree that renders: node existence, child counts, the typed OnEmpty state slot, and whether a simulated click would dispatch – plus one geometric check fed by the shipped layout observer over a real phone-width probe." ]
-        Html.li
-          [ prop.text
-              "The latency is a genuine wall-clock measurement of the run – structural assertions cost microseconds, which is the whole economic argument: verifying generated UI this way is effectively free." ]
-        Html.li
-          [ prop.text
-              "Break the app and the exact assertion goes red with a real reason and a hint; re-theme it and every assertion stays green. The tests read structure, not pixels – the screenshot-diff illustration shows the alternative that can't tell a re-theme from a regression." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "This is the practitioner's answer to \"how do you trust generated UI?\" – you assert against it, like code. Same lens as "
-                Html.a [ prop.href "#/pillar/machine"; prop.text "the machine-can-see-the-UI" ]
-                Html.text " story across the site." ] ] ]
-
-  Exhibit.frame
+let private view (model: Model) : TreeView<Msg> =
+  Exhibit.frameTree
     "ut"
     "Unit-Test Your UI"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-ut"
       "Write an assertion; it runs against the living interface in microseconds. Break the app and watch it catch you – then restyle the whole thing and every test stays green, because they test structure, not pixels.")
-    [ probe
-      Html.div
-        [ prop.className "ut-split"
-          prop.children
-            [ Html.div
-                [ prop.className "ut-app-col"
-                  prop.children
-                    [ Html.h3 [ prop.className "ut-col-title"; prop.text "The app under test" ]
-                      stage
-                      themeControl ] ]
-              Html.div [ prop.className "ut-suite-col"; prop.children [ suitePanel; editor ] ] ] ]
-      Html.div
-        [ prop.className "ut-break-block"
-          prop.children
-            [ Html.span [ prop.className "ut-break-label"; prop.text "Break it" ]
-              breakRow ] ]
+    [ probe model
+      Fuaran.box
+        "ut-split"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 16)
+            Role = BoxRole.Group
+            Children = [ stage model; suitePanel model; editor model ] }
+      breakRow model
       contrastMock ]
-    honesty
+    (Exhibit.honestyMarkdownTree "px-honesty-ut" "Assertions against the living UI" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = UnitTestView()
+let private componentSpec: Component<string, Model, Msg, UtEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

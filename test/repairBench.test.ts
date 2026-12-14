@@ -137,7 +137,7 @@ describe('The Repair Bench – pure Fuaran-UI, canonical wire, zero egress, publ
     );
     expect(pageSrc).toContain('Fuaran.UI.Ops.JsonDecode');
     expect(pageSrc).toContain('Fuaran.UI.Ops.Repair');
-    expect(pageSrc).toContain('Exhibit.renderStatic');
+    expect(pageSrc).toContain('Exhibit.shellTree');
     expect(pageSrc).toContain('Exhibit.wireDrawer');
   });
 

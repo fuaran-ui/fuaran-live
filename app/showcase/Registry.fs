@@ -148,6 +148,25 @@ let private goSessionsManifest: ChildManifest =
       pageKind "go-sessions/byos" Shape.Call true [ "answer" ]
       pageKind "go-sessions/autoplay" Shape.Stream true [ "tick" ] ]
 
+let private typedQuestionManifest: ChildManifest =
+  pageManifest "typed-question" [ pageKind "typed-question/clock" Shape.Stream true [ "tick" ] ]
+
+let private blindSurveyorManifest: ChildManifest =
+  pageManifest "blind-surveyor" [ pageKind "blind-surveyor/measure" Shape.Call false [ "measured" ] ]
+
+let private bouncerManifest: ChildManifest =
+  pageManifest "bouncer" [ pageKind "bouncer/read-sandbox" Shape.Call false [ "read" ] ]
+
+let private unitTestManifest: ChildManifest =
+  pageManifest "unit-test" [ pageKind "unit-test/run-suite" Shape.Call true [ "ran" ] ]
+
+let private agentReadableManifest: ChildManifest =
+  pageManifest
+    "agent-readable"
+    [ pageKind "agent-readable/annotate" Shape.Signal false []
+      pageKind "agent-readable/read-page" Shape.Call false [ "read" ]
+      pageKind "agent-readable/registration" Shape.Stream false [ "registered" ] ]
+
 /// Evaluation is a shell destination, not a gallery page, so its manifest is
 /// registered beside the gallery's (`childManifests`) rather than in `pages`.
 let private evaluationManifest: ChildManifest =
@@ -354,7 +373,7 @@ let pages: Page list =
       None
       false
       "Black out the screen; the machine still knows what overflows on a phone – layout is read, not looked at."
-      (legacy (fun () -> importValueDynamic BlindSurveyor.page))
+      (child blindSurveyorManifest (fun () -> importValueDynamic BlindSurveyor.childBody))
     page
       "unit-test"
       "Unit-Test Your UI"
@@ -362,7 +381,7 @@ let pages: Page list =
       None
       false
       "Assertions run against the living UI in microseconds; restyle the whole app and they stay green – they test structure, not pixels."
-      (legacy (fun () -> importValueDynamic UnitTest.page))
+      (child unitTestManifest (fun () -> importValueDynamic UnitTest.childBody))
     page
       "bouncer"
       "The Bouncer"
@@ -370,7 +389,7 @@ let pages: Page list =
       None
       false
       "Try to make the interface do something malicious; watch every attempt bounce off the structural gate, with the reason shown."
-      (legacy (fun () -> importValueDynamic Bouncer.page))
+      (child bouncerManifest (fun () -> importValueDynamic Bouncer.childBody))
     page
       "pattern-bank"
       "The Pattern Bank"
@@ -378,7 +397,7 @@ let pages: Page list =
       None
       false
       "Describe the shape you want and a known-good app pattern resolves instantly – a real structural search, no model call, no server, zero latency."
-      (legacy (fun () -> importValueDynamic PatternBank.page))
+      (child (ChildManifest.usingHost "pattern-bank" []) (fun () -> importValueDynamic PatternBank.childBody))
     page
       "typed-question"
       "The Typed Question"
@@ -386,7 +405,7 @@ let pages: Page list =
       None
       false
       "An agent asks you a question as a live form – and gets back a typed, contract-checked answer, never prose. Try to cheat the contract; every trick is refused, with the reason."
-      (legacy (fun () -> importValueDynamic TypedQuestion.page))
+      (child typedQuestionManifest (fun () -> importValueDynamic TypedQuestion.childBody))
     page
       "hand-on-the-wheel"
       "Hand on the Wheel"
@@ -394,7 +413,7 @@ let pages: Page list =
       None
       false
       "A module declares which of its fields an agent may set – by name, each with a typed space – and the agent turns the knobs directly, never guessing at pixels. Out-of-range and undeclared names bounce, with the reason."
-      (legacy (fun () -> importValueDynamic HandOnTheWheel.page))
+      (child (ChildManifest.usingHost "hand-on-the-wheel" []) (fun () -> importValueDynamic HandOnTheWheel.childBody))
     page
       "navigator"
       "The Navigator"
@@ -410,7 +429,7 @@ let pages: Page list =
       None
       false
       "A page that advertises its own natural-language affordances – the phrases it understands, the synonyms it resolves, the values it accepts – and a live pane showing exactly what a machine reading it gets back."
-      (legacy (fun () -> importValueDynamic AgentReadable.page))
+      (child agentReadableManifest (fun () -> importValueDynamic AgentReadable.childBody))
     page
       "embedded"
       "Embedded"
@@ -434,7 +453,7 @@ let pages: Page list =
       None
       false
       "Strict decoding refuses malformed LLM JSON by default (Recovery.Off); deliberate JsonDecode.repair fixes bounded bracket defects with named RepairIds, renders the recovered tree live, and refuses ambiguous or out-of-catalogue inputs by name."
-      (legacy (fun () -> importValueDynamic RepairBench.page))
+      (child (ChildManifest.usingHost "repair-bench" []) (fun () -> importValueDynamic RepairBench.childBody))
     page
       "egress-firewall"
       "The Egress Firewall"
@@ -442,7 +461,7 @@ let pages: Page list =
       None
       false
       "Switch Fuaran's ambient default-deny EgressPolicy live and watch undeclared origins and mailto: links rewrite to about:blank#fuaran-egress-refused with host-only markers, while javascript: and protocol-relative payloads fail the scheme floor under every policy."
-      (legacy (fun () -> importValueDynamic EgressFirewall.page))
+      (child (ChildManifest.usingHost "egress-firewall" []) (fun () -> importValueDynamic EgressFirewall.childBody))
 
     // ── 4. Intent, not implementation (13) ───────────────────────────────────
     page
@@ -606,7 +625,7 @@ let pages: Page list =
       None
       false
       "Break a chart's binding and get a refusal naming the slot, the code and the columns that do exist, instead of a blank chart."
-      (legacy (fun () -> importValueDynamic TypedRefusal.page))
+      (child (ChildManifest.usingHost "typed-refusal" []) (fun () -> importValueDynamic TypedRefusal.childBody))
     page
       "pandas"
       "The Pandas Dashboard"

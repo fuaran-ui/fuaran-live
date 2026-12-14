@@ -14,11 +14,12 @@ module Fuaran.Showcase.TypedQuestion
 //       then DECODES those bytes back and renders the DECODED artefact. What
 //       you fill in is what arrived on the wire, not an F# object that never
 //       left the page.
-//    2. No closure crossed the wire: the form's inputs work via the renderer's
-//       declarative write-back (a `Binding.State` value binding), and even the
-//       submit button is data – a wire-survivable `Action.SetState` the page
-//       (playing the presenting host) observes.
-//    3. Submitting runs the real §18.4 gate: the committed state becomes a
+//    2. No closure crossed the wire: the form's inputs are bound to state keys
+//       (`Binding.State`), and even the submit button is data – a
+//       wire-survivable `Action.SetState`. The page, playing the presenting
+//       host, presents the decoded form with its own draft under those keys
+//       and its own submit, so the values live in the page's model.
+//    3. Submitting runs the real §18.4 gate: the draft becomes a
 //       canonical answer object, `decodeAnswerJson` types it, and
 //       `validateAnswer` checks it against the contract. A conforming answer
 //       becomes an `Answered` outcome envelope; a non-conforming one is
@@ -34,24 +35,16 @@ module Fuaran.Showcase.TypedQuestion
 // ============================================================================
 
 open Fable.Core
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.OpStream.Abstractions
 
 module Decode = Fuaran.UI.Ops.JsonDecode
 module Elc = Fuaran.UI.OpStream.Abstractions.Elicitation
-
-// ─── Interop ─────────────────────────────────────────────────────────────────
-
-[<Emit("window.setTimeout($0, $1)")>]
-let private setTimeoutJs (callback: unit -> unit) (ms: int) : int = jsNative
-
-[<Emit("window.clearTimeout($0)")>]
-let private clearTimeoutJs (handle: int) : unit = jsNative
 
 // ─── The state keys (the contract's stateKeys – one namespace, tq-prefixed) ──
 
@@ -59,18 +52,12 @@ let private canaryKey = "tq-canary"
 let private envKey = "tq-environment"
 let private noteKey = "tq-note"
 
-/// The wire-survivable commit signal: the form's own submit button is
-/// `Action.SetState(commitKey, JStr <elicitation id>)` – pure data on the
-/// wire; the page observes the key and runs the §18.4 gate.
+/// The question as authored submits by a wire-survivable state write and is
+/// frozen by a state-bound `Disabled` slot – both pure data on the wire. The
+/// page presents it with its own submit and freeze (see `present`).
 let private commitKey = "tq-commit"
 
-/// Post-resolution freeze, also pure data: the form's `Disabled` slot is
-/// `Binding.State(frozenKey n, false)`; resolving writes `true` and the
-/// renderer's `<fieldset disabled>` cascade freezes the question.
 let private frozenKey (round: int) : string = sprintf "tq-frozen-%d" round
-
-let private watchedKeys =
-  Set.ofList [ canaryKey; envKey; noteKey; commitKey; frozenKey 1; frozenKey 2 ]
 
 let private envelopeId (round: int) : string = sprintf "elc-deploy-%d" round
 
@@ -183,96 +170,6 @@ let private roundsResult: Result<Round list, Decode.DecodeError> =
   | Error e, _
   | _, Error e -> Error e
 
-// ─── Rendering the decoded tree with the real state substrate ────────────────
-//  `BrowserRuntime` routes the decoded submit button's `Action.SetState` into
-//  the observable StateStore, and the handler-free fields land their edits
-//  there via the write-back default.
-//
-//  The browser host denies dispatch by default – the right posture for a host
-//  that cannot vet what it is asked to run – so this page states a policy
-//  rather than inheriting one, and states the narrowest one that works. That is
-//  this page's own subject applied to itself: an elicitation is a
-//  contract-checked exchange, so the presenting host grants exactly the one
-//  capability the contract needs and refuses the rest.
-//
-//  The grant is a single key. `commitKey` is the wire-survivable commit signal
-//  the submit button carries, and it is the ONLY gated action anywhere in the
-//  decoded tree: the three answer fields reach the store through the renderer's
-//  declarative write-back, which is a tree-originated State write rather than a
-//  dispatched action, so it never meets this gate. Granting `SetState` on the
-//  answer keys as well would therefore widen the policy without enabling
-//  anything.
-
-let private browserRuntime: Runtime.IFuaranRuntime =
-  // Effects delegate to the stock browser runtime; only the policy is ours.
-  // Its own deny-by-default `CanDispatch` is never consulted – the renderer
-  // asks THIS wrapper – so the page deliberately does not reach for
-  // `createPermissive`, and stays absent from a `grep permissive` sweep for
-  // hosts running the pre-0.14.0 allow-everything posture.
-  let effects = BrowserRuntime.create ()
-
-  { new Runtime.IFuaranRuntime with
-      member _.CanDispatch(action) =
-        match action with
-        | Runtime.ActionDescriptor.SetState key -> key = commitKey
-        | _ -> false
-
-      member _.Call(endpoint, onResult) = effects.Call(endpoint, onResult)
-      member _.Notify(channel, payload) = effects.Notify(channel, payload)
-      member _.Navigate(route) = effects.Navigate(route)
-      member _.SetState(key, value) = effects.SetState(key, value)
-
-      member _.InvokeAiTool(toolName, args) = effects.InvokeAiTool(toolName, args)
-
-      member _.WriteToClipboard(text) = effects.WriteToClipboard(text)
-
-      member _.ReadFileBody(file, encoding, onRead) =
-        effects.ReadFileBody(file, encoding, onRead)
-
-      member _.Warn(message) = effects.Warn(message)
-      member _.LayoutObserver = effects.LayoutObserver
-
-      member _.TryRenderCustom(moduleId, componentId, props) =
-        effects.TryRenderCustom(moduleId, componentId, props)
-
-      member _.TryGetCustomRenderer(moduleId, componentId) =
-        effects.TryGetCustomRenderer(moduleId, componentId)
-
-      member _.TryRenderCustomInScope(scope, moduleId, componentId, props) =
-        effects.TryRenderCustomInScope(scope, moduleId, componentId, props)
-
-      member _.TryGetCustomRendererInScope(scope, moduleId, componentId) =
-        effects.TryGetCustomRendererInScope(scope, moduleId, componentId)
-
-      member _.TryLoadGuest(scopeId) = effects.TryLoadGuest(scopeId) }
-
-let private renderLive (node: Node<obj>) : ReactElement =
-  Render.render
-    { Render.RenderContext.create
-        { BindingResolver.empty with
-            State = StateStore.snapshot () }
-        ignore
-        node with
-        Runtime = browserRuntime
-        // Deny non-local egress, and here that is the load-bearing choice rather
-        // than the cheap one: this is the page that renders a DECODED tree. The
-        // question arrives as canonical bytes and is decoded before it is drawn,
-        // so the tree is exactly the artefact a presenting host must not trust -
-        // an asking agent could put a destination in it, and a rendered `src`
-        // is contacted by rendering alone. A decoded tree cannot declare its own
-        // egress, so absent a declaration from this host it gets none. There is
-        // nothing to declare: the elicitation carries a form, a prompt and a
-        // commit action, and no destination at all.
-        //
-        // This is the same posture as the dispatch policy above, one seam over.
-        // The page grants exactly the one capability its contract needs and
-        // refuses the rest, so it stays out of a `grep permissiveEgress` sweep
-        // for hosts that opted back out of the default.
-        Policy =
-          { RenderPolicy.defaults with
-              Egress = Sanitize.denyNonLocalEgress } }
-    node
-  |> Rendered.toReact
 
 // ─── The presenting host's answer capture ────────────────────────────────────
 //  Committed state → one canonical answer object. Classification is by VALUE
@@ -283,50 +180,45 @@ let private renderLive (node: Node<obj>) : ReactElement =
 let private wholeInt32 (f: float) : bool =
   f >= -2147483648.0 && f <= 2147483647.0 && f = floor f
 
-let private readAnswerJson () : string =
+/// The answer object from the presented draft, keyed as the contract's state
+/// keys name it.
+let private answerJson (draft: Map<string, JVal>) : string =
   let entries =
-    [ match StateStore.get canaryKey with
-      | Some v ->
-        let f = unbox<float> v
-
-        if not (System.Double.IsNaN f) then
-          if wholeInt32 f then
-            yield "canary", JInt(int f)
-          else
-            yield "canary", JFloat f
-      | None -> ()
-      match StateStore.get envKey with
-      | Some v ->
-        let s = unbox<string> v
-
-        if s <> "" then
-          yield "environment", JStr s
-      | None -> ()
-      match StateStore.get noteKey with
-      | Some v ->
-        let s = unbox<string> v
-
-        if s <> "" then
-          yield "note", JStr s
-      | None -> () ]
+    [ match Map.tryFind canaryKey draft with
+      | Some(JFloat f) when not (System.Double.IsNaN f) ->
+        if wholeInt32 f then
+          yield "canary", JInt(int f)
+        else
+          yield "canary", JFloat f
+      | Some(JInt i) -> yield "canary", JInt i
+      | _ -> ()
+      match Map.tryFind envKey draft with
+      | Some(JStr s) when s <> "" -> yield "environment", JStr s
+      | _ -> ()
+      match Map.tryFind noteKey draft with
+      | Some(JStr s) when s <> "" -> yield "note", JStr s
+      | _ -> () ]
 
   Canonical.write Rendering.CrossHost (JObj(List.sortBy fst entries))
 
-let private seedStore () : unit =
-  // The presenting host pre-fills the envelope's declared `default` (§18.1)
-  // and clears the signal keys. The commit signal is cleared by OVERWRITING
-  // with the empty sentinel, never `remove`: string state persists to
-  // localStorage and `Get` re-hydrates a removed key from there, so a removed
-  // commit signal would rise from persistence as a ghost and re-fire the
-  // submit gate on every state tick ("" hydrates as absent by contract).
-  StateStore.set canaryKey (box 10.0)
-  StateStore.set envKey (box "staging")
-  StateStore.set noteKey (box "")
-  StateStore.set commitKey (box "")
-  StateStore.remove (frozenKey 1)
-  StateStore.remove (frozenKey 2)
+/// The presenting host pre-fills the envelope's declared `default` (§18.1),
+/// mapped onto the contract's state keys.
+let private draftOfDefault (env: ElicitationEnvelope) : Map<string, JVal> =
+  let byName =
+    env.Contract.Fields |> List.map (fun f -> f.Name, f.StateKey) |> Map.ofList
 
-// ─── Display helpers ─────────────────────────────────────────────────────────
+  env.Default
+  |> Option.defaultValue Map.empty
+  |> Map.toList
+  |> List.choose (fun (name, value) ->
+    Map.tryFind name byName
+    |> Option.map (fun key ->
+      key,
+      (match value with
+       | AnswerValue.Int i -> JFloat(float i)
+       | AnswerValue.Float f -> JFloat f
+       | AnswerValue.Str s -> JStr s)))
+  |> Map.ofList
 
 let private spaceText (s: ValueSpace) : string =
   match s with
@@ -354,22 +246,6 @@ let private outcomeKindName (o: ElicitationOutcome) : string =
   | ElicitationOutcome.Declined -> "Declined"
   | ElicitationOutcome.TimedOut -> "TimedOut"
   | ElicitationOutcome.Superseded _ -> "Superseded"
-
-let private errorView (prefix: string) (e: Decode.DecodeError) : ReactElement =
-  Html.div
-    [ prop.className "tq-refusal"
-      prop.children
-        [ Html.div
-            [ prop.className "tq-refusal-head"
-              prop.children
-                [ Html.span [ prop.className "tq-refusal-mark"; prop.text "⛔ REFUSED" ]
-                  Html.span [ prop.className "tq-refusal-layer"; prop.text prefix ] ] ]
-          Html.div
-            [ prop.className "tq-refusal-body"
-              prop.children
-                [ Html.code [ prop.className "tq-refusal-code"; prop.text e.Code ]
-                  Html.code [ prop.className "tq-refusal-path"; prop.text e.Path ]
-                  Html.span [ prop.className "tq-refusal-detail"; prop.text e.Message ] ] ] ] ]
 
 // ─── The cheat chips – non-conforming answers, run through the real gate ─────
 
@@ -417,379 +293,513 @@ let private forges: Forge list =
       Story = "Every contract field must name a node that exists in the question tree."
       Mutate = fun w -> w.Replace("\"nodeId\":\"ask-deploy\"", "\"nodeId\":\"ghost-form\"") } ]
 
-// ─── The page ────────────────────────────────────────────────────────────────
+
+// ─── The page's model ────────────────────────────────────────────────────────
 
 type private Resolution =
   { EnvId: string
     Kind: string
     Wire: string }
 
-[<ReactComponent>]
-let private TypedQuestionView (rounds: Round list) : ReactElement =
-  let tick = StateStore.useStateKeys watchedKeys
-  let activeIx, setActiveIx = React.useState 0
-  let resolutions, setResolutions = React.useState ([]: Resolution list)
+type private Model =
+  {
+    ActiveIx: int
+    Resolutions: Resolution list
+    Verdict: Result<Map<string, AnswerValue>, Decode.DecodeError> option
+    Remaining: int
+    CheatVerdict: (int * Result<Map<string, AnswerValue>, Decode.DecodeError>) option
+    ForgeVerdict: (int * Result<unit, Decode.DecodeError>) option
+    /// The presented question's values, held by the page under the contract's
+    /// state keys; the draft carries over when the agent re-asks.
+    Draft: Map<string, JVal>
+    /// Bumped by Reset, so a clock started before it cannot tick the new run.
+    Epoch: int
+  }
 
-  let verdict, setVerdict =
-    React.useState (None: Result<Map<string, AnswerValue>, Decode.DecodeError> option)
+[<RequireQualifiedAccess>]
+type private Msg =
+  /// One of the presented question's fields changed, by its state key.
+  | Edit of key: string * value: JVal
+  /// The question's own submit button.
+  | Submit
+  | Tick of epoch: int * round: int
+  | Decline
+  | FastForward
+  | Supersede
+  | Reset
+  | Cheat of int
+  | Forge of int
+  | NoOp
 
-  let remaining, setRemaining = React.useState timeoutSeconds
+[<RequireQualifiedAccess>]
+type private TqResource =
+  /// The presenting host's clock, held while the active question is open.
+  | Clock of epoch: int * round: int
 
-  let cheatVerdict, setCheatVerdict =
-    React.useState (None: (Cheat * Result<Map<string, AnswerValue>, Decode.DecodeError>) option)
+[<Literal>]
+let private ClockMs = 1000
 
-  let forgeVerdict, setForgeVerdict =
-    React.useState (None: (Forge * Result<unit, Decode.DecodeError>) option)
+let private inv (id: string) (args: string option) : Invocation =
+  { Kind = id
+    Args = args
+    Destination = Local }
 
-  let active = List.item activeIx rounds
-  let activeId = active.Envelope.ElicitationId
+let private startResource (_key: ResourceKey) (res: TqResource) : Started<Msg> =
+  match res with
+  | TqResource.Clock(epoch, round) ->
+    { Invocation = inv "typed-question/clock" (Some(string round))
+      Start =
+        fun emit ->
+          let handle = JS.setInterval (fun () -> emit "tick" (Msg.Tick(epoch, round))) ClockMs
 
-  let activeResolved = resolutions |> List.exists (fun r -> r.EnvId = activeId)
+          { new System.IDisposable with
+              member _.Dispose() = JS.clearInterval handle } }
 
-  // Seed the presenting host's store once on mount; sweep the keys on unmount
-  // so the page leaves nothing behind in the shared default store.
-  React.useEffectOnce (
-    (fun () ->
-      seedStore ()
+let private activeOf (rounds: Round list) (model: Model) : Round = List.item model.ActiveIx rounds
 
-      (fun () ->
-        // Neutralise the persisted commit signal before sweeping (see
-        // seedStore – `remove` leaves the localStorage copy behind).
-        StateStore.set commitKey (box "")
+let private isResolved (rounds: Round list) (model: Model) : bool =
+  let id = (activeOf rounds model).Envelope.ElicitationId
+  model.Resolutions |> List.exists (fun r -> r.EnvId = id)
 
-        for key in watchedKeys do
-          StateStore.remove key))
-    : unit -> unit -> unit
-  )
+let private resolve
+  (rounds: Round list)
+  (outcome: ElicitationOutcome)
+  (model: Model)
+  : Model * Step<Msg, NoEffect> list =
+  let active = activeOf rounds model
 
-  let resolve (outcome: ElicitationOutcome) : unit =
-    let wire =
-      Elc.encodeOutcome
-        { ElicitationId = activeId
-          Outcome = outcome }
+  let wire =
+    Elc.encodeOutcome
+      { ElicitationId = active.Envelope.ElicitationId
+        Outcome = outcome }
 
-    setResolutions (
-      resolutions
-      @ [ { EnvId = activeId
-            Kind = outcomeKindName outcome
-            Wire = wire } ]
-    )
+  { model with
+      Resolutions =
+        model.Resolutions
+        @ [ { EnvId = active.Envelope.ElicitationId
+              Kind = outcomeKindName outcome
+              Wire = wire } ] },
+  []
 
-    StateStore.set (frozenKey active.Index) (box true)
+/// The §18.4 gate over the answer the draft holds.
+let private submit (rounds: Round list) (model: Model) : Model * Step<Msg, NoEffect> list =
+  let active = activeOf rounds model
 
-  let submit () : unit =
-    let raw = readAnswerJson ()
+  match Elc.decodeAnswerJson (answerJson model.Draft) with
+  | Error e -> { model with Verdict = Some(Error e) }, []
+  | Ok answer ->
+    match Elc.validateAnswer active.Envelope.Contract answer with
+    | Error e -> { model with Verdict = Some(Error e) }, []
+    | Ok() -> resolve rounds (ElicitationOutcome.Answered answer) { model with Verdict = Some(Ok answer) }
 
-    match Elc.decodeAnswerJson raw with
-    | Error e -> setVerdict (Some(Error e))
-    | Ok answer ->
-      match Elc.validateAnswer active.Envelope.Contract answer with
-      | Error e -> setVerdict (Some(Error e))
-      | Ok() ->
-        setVerdict (Some(Ok answer))
-        resolve (ElicitationOutcome.Answered answer)
+let private fresh (rounds: Round list) (epoch: int) : Model =
+  { ActiveIx = 0
+    Resolutions = []
+    Verdict = None
+    Remaining = timeoutSeconds
+    CheatVerdict = None
+    ForgeVerdict = None
+    Draft =
+      match rounds with
+      | first :: _ -> draftOfDefault first.Envelope
+      | [] -> Map.empty
+    Epoch = epoch }
 
-  // The decoded submit button wrote the commit signal (`Action.SetState` –
-  // pure wire data). Observe it, clear it, run the §18.4 gate.
-  React.useEffect (
-    (fun () ->
-      match StateStore.get commitKey with
-      | Some v when unbox<string> v = activeId ->
-        // Consume by overwriting with the empty sentinel (never `remove` –
-        // the persisted copy would re-hydrate and re-fire; see seedStore).
-        StateStore.set commitKey (box "")
+let private update (rounds: Round list) (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  let active = activeOf rounds model
 
-        if not activeResolved then
-          submit ()
-      | _ -> ()),
-    [| box tick |]
-  )
-
-  // The presenting host's clock – `timeoutMs` is data; no codec reads a clock.
-  React.useEffect (
-    ((fun () ->
-      if activeResolved then
-        fun () -> ()
-      elif remaining <= 0 then
-        resolve ElicitationOutcome.TimedOut
-        fun () -> ()
-      else
-        let handle = setTimeoutJs (fun () -> setRemaining (remaining - 1)) 1000
-        fun () -> clearTimeoutJs handle)
-    : unit -> unit -> unit),
-    [| box remaining; box activeResolved; box activeIx |]
-  )
-
-  let supersede () : unit =
-    resolve (ElicitationOutcome.Superseded(Some(envelopeId 2)))
-    setActiveIx 1
-    setVerdict None
-    setRemaining timeoutSeconds
-    StateStore.remove (frozenKey 2)
-
-  let reset () : unit =
-    setActiveIx 0
-    setResolutions []
-    setVerdict None
-    setCheatVerdict None
-    setForgeVerdict None
-    setRemaining timeoutSeconds
-    seedStore ()
-
-  // ── the ask panel ──
-  let askPanel =
-    Html.div
-      [ prop.className "tq-ask"
-        prop.children
-          [ Html.div
-              [ prop.className "tq-ask-status"
-                prop.children
-                  [ Html.span [ prop.className "tq-ask-id"; prop.text (sprintf "elicitation %s" activeId) ]
-                    (if activeResolved then
-                       let kind =
-                         resolutions
-                         |> List.tryFind (fun r -> r.EnvId = activeId)
-                         |> Option.map _.Kind
-                         |> Option.defaultValue "?"
-
-                       Html.span [ prop.className "tq-ask-resolved"; prop.text (sprintf "resolved · %s" kind) ]
-                     else
-                       Html.span
-                         [ prop.className (
-                             if remaining <= 15 then
-                               "tq-ask-clock tq-ask-clock-late"
-                             else
-                               "tq-ask-clock"
-                           )
-                           prop.text (sprintf "TimedOut in %ds – the host's clock, not the codec's" remaining) ]) ] ]
-            renderLive active.Envelope.Tree
-            Html.div
-              [ prop.className "tq-host-controls"
-                prop.children
-                  [ if not activeResolved then
-                      Html.button
-                        [ prop.className "tq-host-btn"
-                          prop.title "Resolve this elicitation as Declined – a first-class typed outcome, not an error."
-                          prop.text "Decline to answer"
-                          prop.onClick (fun _ ->
-                            setVerdict None
-                            resolve ElicitationOutcome.Declined) ]
-
-                      Html.button
-                        [ prop.className "tq-host-btn"
-                          prop.title "Fast-forward the presenting host's clock to the deadline."
-                          prop.text "Fast-forward the clock"
-                          prop.onClick (fun _ -> setRemaining 0) ]
-
-                      if activeIx = 0 then
-                        Html.button
-                          [ prop.className "tq-host-btn tq-host-btn-super"
-                            prop.title
-                              "The agent replaces its question with a stricter one – the first resolves Superseded, and your draft carries over."
-                            prop.text "Agent re-asks (tighter contract)"
-                            prop.onClick (fun _ -> supersede ()) ]
-                    else
-                      Html.button
-                        [ prop.className "tq-host-btn tq-host-btn-super"
-                          prop.text "Reset the demo"
-                          prop.onClick (fun _ -> reset ()) ] ] ]
-            Html.details
-              [ prop.className "tq-wire-drawer"
-                prop.children
-                  [ Html.summary
-                      [ prop.text (
-                          sprintf
-                            "The envelope on the wire – %d canonical bytes, decoded before render"
-                            active.Wire.Length
-                        ) ]
-                    Html.pre [ prop.className "wire-json"; prop.text active.Wire ] ] ] ] ]
-
-  // ── the contract + live answer preview ──
-  let contractPanel =
-    Html.div
-      [ prop.className "tq-contract"
-        prop.children
-          [ Html.h3 [ prop.text "The answer contract" ]
-            Html.p
-              [ prop.className "tq-muted"
-                prop.text
-                  "Declared on the envelope: which state entries constitute the answer, each typed by a value space. This is what the agent will hold your answer to." ]
-            Html.table
-              [ prop.className "tq-contract-table"
-                prop.children
-                  [ Html.thead
-                      [ Html.tr
-                          [ Html.th [ prop.text "field" ]
-                            Html.th [ prop.text "space" ]
-                            Html.th [ prop.text "required" ] ] ]
-                    Html.tbody
-                      [ for f in active.Envelope.Contract.Fields ->
-                          Html.tr
-                            [ Html.td [ Html.code [ prop.text f.Name ] ]
-                              Html.td [ prop.text (spaceText f.Space) ]
-                              Html.td [ prop.text (if f.Required then "yes" else "no") ] ] ] ] ]
-            Html.h3 [ prop.text "The answer object, live" ]
-            Html.p
-              [ prop.className "tq-muted"
-                prop.text
-                  "Built from the form's committed state as you type – canonical bytes, ready for the gate. This is ALL the agent will ever see." ]
-            Html.pre [ prop.className "tq-answer-json"; prop.text (readAnswerJson ()) ] ] ]
-
-  // ── the submit verdict ──
-  let verdictPanel =
-    match verdict with
-    | None -> Html.none
-    | Some(Error e) -> errorView "Answer gate · §18.4 validateAnswer" e
-    | Some(Ok answer) ->
-      Html.div
-        [ prop.className "tq-accepted"
-          prop.children
-            [ Html.div
-                [ prop.className "tq-accepted-head"
-                  prop.children
-                    [ Html.span [ prop.className "tq-accepted-mark"; prop.text "✓ CONFORMING" ]
-                      Html.span
-                        [ prop.className "tq-accepted-layer"
-                          prop.text "Answered – dispatched to the agent as typed data" ] ] ]
-              Html.ul
-                [ prop.className "tq-accepted-fields"
-                  prop.children
-                    [ for name, value in Map.toList answer ->
-                        Html.li
-                          [ Html.code [ prop.text name ]
-                            Html.span [ prop.text (" = " + answerValueText value) ] ] ] ]
-              Html.p
-                [ prop.className "tq-muted"
-                  prop.text
-                    "No prose was parsed. The agent reads these fields by name, each already in its declared space." ] ] ]
-
-  // ── the outcome ledger ──
-  let ledger =
-    if List.isEmpty resolutions then
-      Html.none
+  match msg with
+  | Msg.Edit(key, value) when not (isResolved rounds model) ->
+    { model with
+        Draft = Map.add key value model.Draft },
+    []
+  | Msg.Edit _ -> model, []
+  | Msg.Submit when not (isResolved rounds model) -> submit rounds model
+  | Msg.Submit -> model, []
+  | Msg.Tick(epoch, round) when epoch = model.Epoch && round = active.Index && not (isResolved rounds model) ->
+    if model.Remaining <= 1 then
+      resolve rounds ElicitationOutcome.TimedOut { model with Remaining = 0 }
     else
-      Html.div
-        [ prop.className "tq-ledger"
-          prop.children
-            [ Html.h3 [ prop.text "The outcome ledger – exactly one typed outcome each" ]
-              Html.ul
-                [ prop.className "tq-ledger-list"
-                  prop.children
-                    [ for r in resolutions ->
-                        Html.li
-                          [ prop.className "tq-ledger-row"
-                            prop.children
-                              [ Html.div
-                                  [ prop.className "tq-ledger-head"
-                                    prop.children
-                                      [ Html.code [ prop.className "tq-ledger-kind"; prop.text r.Kind ]
-                                        Html.span [ prop.className "tq-ledger-id"; prop.text r.EnvId ] ] ]
-                                Html.pre [ prop.className "wire-json"; prop.text r.Wire ] ] ] ] ] ] ]
+      { model with
+          Remaining = model.Remaining - 1 },
+      []
+  | Msg.Tick _ -> model, []
+  | Msg.Decline when not (isResolved rounds model) ->
+    resolve rounds ElicitationOutcome.Declined { model with Verdict = None }
+  | Msg.FastForward when not (isResolved rounds model) ->
+    resolve rounds ElicitationOutcome.TimedOut { model with Remaining = 0 }
+  | Msg.Supersede when model.ActiveIx = 0 && not (isResolved rounds model) ->
+    let model, steps =
+      resolve rounds (ElicitationOutcome.Superseded(Some(envelopeId 2))) model
 
-  // ── the cheat chips ──
-  let cheatPanel =
-    Html.div
-      [ prop.className "tq-cheats"
-        prop.children
-          [ Html.h3 [ prop.text "Try to cheat the contract" ]
-            Html.p
-              [ prop.className "tq-muted"
-                prop.text
-                  "Each chip is a hand-crafted answer document run through the shipped gate against the live contract. None of them resolves the elicitation – a refused answer never reaches the agent." ]
-            Html.div
-              [ prop.className "tq-chips"
-                prop.children
-                  [ for c in cheats ->
-                      Html.button
-                        [ prop.className "tq-chip"
-                          prop.title c.Story
-                          prop.text c.Chip
-                          prop.onClick (fun _ ->
-                            let result =
-                              Elc.decodeAnswerJson c.Raw
-                              |> Result.bind (fun ans ->
-                                Elc.validateAnswer active.Envelope.Contract ans |> Result.map (fun () -> ans))
+    { model with
+        ActiveIx = 1
+        Verdict = None
+        Remaining = timeoutSeconds },
+    steps
+  | Msg.Decline
+  | Msg.FastForward
+  | Msg.Supersede -> model, []
+  | Msg.Reset -> fresh rounds (model.Epoch + 1), []
+  | Msg.Cheat i ->
+    let c = List.item i cheats
 
-                            setCheatVerdict (Some(c, result))) ] ] ]
-            match cheatVerdict with
-            | None -> Html.none
-            | Some(c, Error e) ->
-              Html.div
-                [ prop.children
-                    [ Html.pre [ prop.className "tq-cheat-payload"; prop.text c.Raw ]
-                      errorView "Answer gate · §18.4 validateAnswer" e ] ]
-            | Some(c, Ok _) ->
-              Html.div
-                [ prop.className "tq-cheat-passed"
-                  prop.text (sprintf "\"%s\" conformed to the current contract – no refusal to show." c.Chip) ] ] ]
+    let result =
+      Elc.decodeAnswerJson c.Raw
+      |> Result.bind (fun ans -> Elc.validateAnswer active.Envelope.Contract ans |> Result.map (fun () -> ans))
 
-  // ── the forge chips ──
-  let forgePanel =
-    Html.div
-      [ prop.className "tq-forges"
-        prop.children
-          [ Html.h3 [ prop.text "Forge the envelope itself" ]
-            Html.p
-              [ prop.className "tq-muted"
-                prop.text
-                  "Each chip takes the real envelope bytes above, flips one thing, and runs the shipped decoder. The refusal is the decoder's actual first error – the same one every conformant host surfaces." ]
-            Html.div
-              [ prop.className "tq-chips"
-                prop.children
-                  [ for f in forges ->
-                      Html.button
-                        [ prop.className "tq-chip"
-                          prop.title f.Story
-                          prop.text f.Chip
-                          prop.onClick (fun _ ->
-                            let mutated = f.Mutate active.Wire
+    { model with
+        CheatVerdict = Some(i, result) },
+    []
+  | Msg.Forge i ->
+    let f = List.item i forges
+    let result = Elc.decodeEnvelope (f.Mutate active.Wire) |> Result.map ignore
 
-                            let result = Elc.decodeEnvelope mutated |> Result.map ignore
+    { model with
+        ForgeVerdict = Some(i, result) },
+    []
+  | Msg.NoOp -> model, []
 
-                            setForgeVerdict (Some(f, result))) ] ] ]
-            match forgeVerdict with
-            | None -> Html.none
-            | Some(_, Error e) -> errorView "Envelope gate · §18.4 decodeEnvelope" e
-            | Some(f, Ok()) ->
-              Html.div
-                [ prop.className "tq-cheat-passed"
-                  prop.text (sprintf "\"%s\" still decoded – the mutation missed." f.Chip) ] ] ]
+let private resources (rounds: Round list) (model: Model) : Map<ResourceKey, TqResource> =
+  if isResolved rounds model || model.Remaining <= 0 then
+    Map.empty
+  else
+    let active = activeOf rounds model
 
-  let honesty =
-    Exhibit.honesty
-      "A real protocol, a real gate"
-      [ Html.li
-          [ prop.text
-              "The envelope, answer, and outcome codecs are the shipped language-tier implementations (the wire format's elicitation section), running under Fable in this tab – the same module certified against the shared cross-host conformance corpus." ]
-        Html.li
-          [ prop.text
-              "The form you filled in is the DECODED envelope – encoded to canonical bytes, decoded back, then rendered. No closure crossed the wire: the inputs work via the renderer's declarative write-back, and the submit button is a wire-survivable SetState action the page observes." ]
-        Html.li
-          [ prop.text
-              "Every refusal shown is the real typed error, code and path verbatim. An answer that fails the contract never reaches the agent – there is no prose fallback to sneak through." ]
-        Html.li
-          [ prop.text
-              "Honest scope: pairing outcomes with pending questions, policy-gating the dispatch, and journaling for resume are a host runtime's job – this page plays the presenting host in-tab. And per the spec, timeoutMs is data: the page's clock dispatched your TimedOut, not the codec." ] ]
+    Map
+      [ ResourceKey [ "clock"; string model.Epoch; string active.Index ], TqResource.Clock(model.Epoch, active.Index) ]
 
-  Exhibit.frame
+// ─── The view ────────────────────────────────────────────────────────────────
+
+let private errorTree (id: string) (layer: string) (e: Decode.DecodeError) : Node<Msg> =
+  Fuaran.callout
+    id
+    { Defaults.callout with
+        Heading = Some(TextSource.Literal("REFUSED · " + layer))
+        Body = TextSource.Literal(sprintf "%s at %s – %s" e.Code e.Path e.Message) }
+  |> Node.withTone ToneVariant.Critical
+
+let private muted (id: string) (text: string) : Node<Msg> =
+  Fuaran.markdown id text |> Node.withRole StyleRole.Caption
+
+let private hostButton
+  (id: string)
+  (make: string -> ButtonSpec<Msg> -> Node<Msg>)
+  (label: string)
+  (tip: string)
+  (msg: Msg)
+  : Node<Msg> =
+  make
+    id
+    { Defaults.button<Msg> with
+        Label = TextSource.Literal label
+        Tooltip = (if tip = "" then None else Some(TextSource.Literal tip))
+        OnClick = Action.dispatch msg }
+
+/// The decoded question, presented: every node of the decoded tree drawn as it
+/// arrived, except that the form's fields show the page's draft and report
+/// edits to it, its submit button reaches the page's gate, and a resolved
+/// question is disabled. Which field holds which answer entry is read from the
+/// decoded field's own state key, so the contract still decides.
+let private present (resolved: bool) (model: Model) (tree: Node<obj>) : Node<Msg> =
+  let num key =
+    Map.tryFind key model.Draft
+    |> Option.bind (function
+      | JFloat f -> Some f
+      | JInt i -> Some(float i)
+      | _ -> None)
+
+  let str key =
+    Map.tryFind key model.Draft
+    |> Option.bind (function
+      | JStr s -> Some s
+      | _ -> None)
+
+  let field (f: FormField<Msg>) : FormField<Msg> =
+    let kind =
+      match f.Kind with
+      | FormFieldKind.Number(Some(Binding.State(key, _)), _) ->
+        FormFieldKind.numberControl (Binding.Static(num key), fun v -> Action.dispatch (Msg.Edit(key, JFloat v)))
+      | FormFieldKind.Choice(options, Some(Binding.State(key, _)), _) ->
+        FormFieldKind.choiceControl (
+          options,
+          Binding.Static(str key),
+          fun v -> Action.dispatch (Msg.Edit(key, JStr(defaultArg v "")))
+        )
+      | FormFieldKind.Text(Some(Binding.State(key, _)), _) ->
+        FormFieldKind.textControl (Binding.Static(str key), fun v -> Action.dispatch (Msg.Edit(key, JStr v)))
+      | other -> other
+
+    { f with Kind = kind }
+
+  let rec walk (node: Node<Msg>) : Node<Msg> =
+    match node.Kind with
+    | NodeKind.Form spec ->
+      { node with
+          Kind =
+            NodeKind.Form
+              { spec with
+                  Fields = List.map field spec.Fields
+                  OnSubmit = Action.dispatch Msg.Submit
+                  Disabled = Some(Binding.Static(Some resolved)) } }
+    | _ -> Generated.withChildren (List.map walk (Generated.children node)) node
+
+  tree |> Node.mapMsg (fun _ -> Msg.NoOp) |> walk
+
+let private askPanel (rounds: Round list) (model: Model) : Node<Msg> =
+  let active = activeOf rounds model
+  let resolved = isResolved rounds model
+
+  let status =
+    if resolved then
+      let kind =
+        model.Resolutions
+        |> List.tryFind (fun r -> r.EnvId = active.Envelope.ElicitationId)
+        |> Option.map _.Kind
+        |> Option.defaultValue "?"
+
+      Fuaran.badge "tq-ask-resolved" { Label = TextSource.Literal(sprintf "resolved · %s" kind) }
+      |> Node.withTone ToneVariant.Success
+    else
+      Fuaran.badge
+        "tq-ask-clock"
+        { Label = TextSource.Literal(sprintf "TimedOut in %ds – the host's clock, not the codec's" model.Remaining) }
+      |> Node.withTone (
+        if model.Remaining <= 15 then
+          ToneVariant.Critical
+        else
+          ToneVariant.Info
+      )
+
+  let controls =
+    if resolved then
+      [ hostButton "tq-reset" Fuaran.primaryButton "Reset the demo" "" Msg.Reset ]
+    else
+      [ yield
+          hostButton
+            "tq-decline"
+            Fuaran.secondaryButton
+            "Decline to answer"
+            "Resolve this elicitation as Declined – a first-class typed outcome, not an error."
+            Msg.Decline
+        yield
+          hostButton
+            "tq-fast-forward"
+            Fuaran.secondaryButton
+            "Fast-forward the clock"
+            "Fast-forward the presenting host's clock to the deadline."
+            Msg.FastForward
+        if model.ActiveIx = 0 then
+          yield
+            hostButton
+              "tq-supersede"
+              Fuaran.primaryButton
+              "Agent re-asks (tighter contract)"
+              "The agent replaces its question with a stricter one – the first resolves Superseded, and your draft carries over."
+              Msg.Supersede ]
+
+  Exhibit.panelTree
+    "tq-ask"
+    "The question, as it arrived"
+    ""
+    [ Fuaran.box
+        "tq-ask-status"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+            Role = BoxRole.Group
+            Children =
+              [ Fuaran.badge
+                  "tq-ask-id"
+                  { Label = TextSource.Literal(sprintf "elicitation %s" active.Envelope.ElicitationId) }
+                status ] }
+      // The DECODED artefact, presented with the page's draft.
+      present resolved model active.Envelope.Tree
+      Fuaran.box
+        "tq-host-controls"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+            Role = BoxRole.Group
+            Children = controls }
+      Exhibit.wireDrawerTree
+        "tq-wire-drawer"
+        (sprintf "The envelope on the wire – %d canonical bytes, decoded before render" active.Wire.Length)
+        active.Wire ]
+
+let private contractPanel (rounds: Round list) (model: Model) : Node<Msg> =
+  let active = activeOf rounds model
+
+  Exhibit.panelTree
+    "tq-contract"
+    "The answer contract"
+    "Declared on the envelope: which state entries constitute the answer, each typed by a value space. This is what the agent will hold your answer to."
+    [ Fuaran.tableWithColumns
+        "tq-contract-table"
+        [ TableColumn.text "field"
+          TableColumn.text "space"
+          TableColumn.text "required" ]
+        { Defaults.table<Msg> with
+            Headers = [ "field"; "space"; "required" ] |> List.map TextSource.Literal
+            Rows =
+              [ for f in active.Envelope.Contract.Fields ->
+                  [ TextSource.Literal f.Name
+                    TextSource.Literal(spaceText f.Space)
+                    TextSource.Literal(if f.Required then "yes" else "no") ] ] }
+      Fuaran.heading
+        "tq-answer-heading"
+        { Defaults.heading with
+            Level = 3
+            Text = TextSource.Literal "The answer object, live" }
+      muted
+        "tq-answer-note"
+        "Built from the draft as you type – canonical bytes, ready for the gate. This is ALL the agent will ever see."
+      Fuaran.codeBlock "tq-answer-json" "json" (answerJson model.Draft) ]
+
+let private verdictTree (model: Model) : Node<Msg> list =
+  match model.Verdict with
+  | None -> []
+  | Some(Error e) -> [ errorTree "tq-verdict-refused" "Answer gate · §18.4 validateAnswer" e ]
+  | Some(Ok answer) ->
+    [ Fuaran.callout
+        "tq-verdict-accepted"
+        { Defaults.callout with
+            Heading = Some(TextSource.Literal "CONFORMING · Answered – dispatched to the agent as typed data")
+            Body =
+              TextSource.Literal
+                "No prose was parsed. The agent reads these fields by name, each already in its declared space." }
+      |> Node.withTone ToneVariant.Success
+      Fuaran.markdown
+        "tq-verdict-fields"
+        (answer
+         |> Map.toList
+         |> List.map (fun (name, value) -> sprintf "- `%s` = %s" name (answerValueText value))
+         |> String.concat "\n") ]
+
+let private ledgerTree (model: Model) : Node<Msg> list =
+  if List.isEmpty model.Resolutions then
+    []
+  else
+    [ Exhibit.panelTree
+        "tq-ledger"
+        "The outcome ledger – exactly one typed outcome each"
+        ""
+        [ for i, r in List.indexed model.Resolutions ->
+            Fuaran.box
+              (sprintf "tq-ledger-row-%d" i)
+              { Defaults.box<Msg> with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+                  Role = BoxRole.Group
+                  Children =
+                    [ Fuaran.box
+                        (sprintf "tq-ledger-head-%d" i)
+                        { Defaults.box<Msg> with
+                            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                            Role = BoxRole.Group
+                            Children =
+                              [ Fuaran.badge (sprintf "tq-ledger-kind-%d" i) { Label = TextSource.Literal r.Kind }
+                                |> Node.withTone ToneVariant.Brand
+                                Fuaran.text (sprintf "tq-ledger-id-%d" i) r.EnvId ] }
+                      Fuaran.codeBlock (sprintf "tq-ledger-wire-%d" i) "json" r.Wire ] } ] ]
+
+let private chipRow (id: string) (chips: (string * string) list) (msg: int -> Msg) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children =
+          chips
+          |> List.mapi (fun i (chip, story) ->
+            hostButton (sprintf "%s-%d" id i) Fuaran.tertiaryButton chip story (msg i)) }
+
+let private cheatPanel (model: Model) : Node<Msg> =
+  Exhibit.panelTree
+    "tq-cheats"
+    "Try to cheat the contract"
+    "Each chip is a hand-crafted answer document run through the shipped gate against the live contract. None of them resolves the elicitation – a refused answer never reaches the agent."
+    [ yield chipRow "tq-cheat" (cheats |> List.map (fun c -> c.Chip, c.Story)) Msg.Cheat
+      match model.CheatVerdict with
+      | None -> ()
+      | Some(i, Error e) ->
+        let c = List.item i cheats
+        yield Fuaran.codeBlock "tq-cheat-payload" "json" c.Raw
+        yield errorTree "tq-cheat-refused" "Answer gate · §18.4 validateAnswer" e
+      | Some(i, Ok _) ->
+        let c = List.item i cheats
+
+        yield
+          Fuaran.callout
+            "tq-cheat-passed"
+            { Defaults.callout with
+                Body =
+                  TextSource.Literal(sprintf "\"%s\" conformed to the current contract – no refusal to show." c.Chip) }
+          |> Node.withTone ToneVariant.Info ]
+
+let private forgePanel (model: Model) : Node<Msg> =
+  Exhibit.panelTree
+    "tq-forges"
+    "Forge the envelope itself"
+    "Each chip takes the real envelope bytes above, flips one thing, and runs the shipped decoder. The refusal is the decoder's actual first error – the same one every conformant host surfaces."
+    [ yield chipRow "tq-forge" (forges |> List.map (fun f -> f.Chip, f.Story)) Msg.Forge
+      match model.ForgeVerdict with
+      | None -> ()
+      | Some(_, Error e) -> yield errorTree "tq-forge-refused" "Envelope gate · §18.4 decodeEnvelope" e
+      | Some(i, Ok()) ->
+        let f = List.item i forges
+
+        yield
+          Fuaran.callout
+            "tq-forge-passed"
+            { Defaults.callout with
+                Body = TextSource.Literal(sprintf "\"%s\" still decoded – the mutation missed." f.Chip) }
+          |> Node.withTone ToneVariant.Info ]
+
+let private honestyNotes: string list =
+  [ "The envelope, answer, and outcome codecs are the shipped language-tier implementations (the wire format's elicitation section), running under Fable in this tab – the same module certified against the shared cross-host conformance corpus."
+    "The form you filled in is the DECODED envelope – encoded to canonical bytes, decoded back, then rendered. No closure crossed the wire: the inputs are bound to the contract's state keys and the submit button is a wire-survivable SetState action; the page, as the presenting host, holds the draft under those keys and runs the gate on submit."
+    "Every refusal shown is the real typed error, code and path verbatim. An answer that fails the contract never reaches the agent – there is no prose fallback to sneak through."
+    "Honest scope: pairing outcomes with pending questions, policy-gating the dispatch, and journaling for resume are a host runtime's job – this page plays the presenting host in-tab, and the question is drawn under the site's own render policy. And per the spec, timeoutMs is data: the page's clock dispatched your TimedOut, not the codec." ]
+
+let private view (rounds: Round list) (model: Model) : TreeView<Msg> =
+  Exhibit.frameTree
     "tq"
     "The Typed Question"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-tq"
       "An agent that needs your decision shouldn't get prose back – prose has to be re-parsed, and re-parsing is where meaning dies. Here the agent asks AS a live form, with a declared, typed answer contract. Fill it in honestly, or try to cheat – the contract decides what reaches the agent.")
-    [ askPanel; contractPanel; verdictPanel; ledger; cheatPanel; forgePanel ]
-    honesty
+    [ yield askPanel rounds model
+      yield contractPanel rounds model
+      yield! verdictTree model
+      yield! ledgerTree model
+      yield cheatPanel model
+      yield forgePanel model ]
+    (Exhibit.honestyTree "px-honesty-tq" "A real protocol, a real gate" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement =
+/// Unreachable in practice – the envelope is authored in-repo – but if the
+/// codec ever refuses it, show the honest typed error rather than a blank.
+let private brokenView (e: Decode.DecodeError) : TreeView<Msg> =
+  Fuaran.callout
+    "tq-broken"
+    { Defaults.callout with
+        Heading = Some(TextSource.Literal "The demo envelope failed its own gate")
+        Body = TextSource.Literal(sprintf "%s at %s – %s" e.Code e.Path e.Message) }
+  |> Node.withTone ToneVariant.Critical
+  |> TreeView.ofTree
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, TqResource, TreeView<Msg>> =
   match roundsResult with
-  | Ok rounds -> TypedQuestionView rounds
+  | Ok rounds ->
+    { Init = fun _ -> fresh rounds 0, []
+      Update = fun _ msg model -> update rounds msg model
+      Resources = resources rounds
+      View = view rounds }
   | Error e ->
-    // Unreachable in practice – the envelope is authored in-repo – but if the
-    // codec ever refuses it, show the honest typed error rather than a blank.
-    Exhibit.renderStatic (
-      Fuaran.callout
-        "tq-broken"
-        { Defaults.callout with
-            Heading = Some(TextSource.Literal "The demo envelope failed its own gate")
-            Body = TextSource.Literal(sprintf "%s at %s – %s" e.Code e.Path e.Message) }
-      |> Node.withTone ToneVariant.Critical
-    )
+    { Init = fun _ -> fresh [] 0, []
+      Update = fun _ _ model -> model, []
+      Resources = fun _ -> Map.empty
+      View = fun _ -> brokenView e }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase (fun (_: NoEffect) -> invalidOp "the page performs no effects") startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

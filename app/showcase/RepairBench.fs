@@ -24,12 +24,11 @@ module Fuaran.Showcase.RepairBench
 //     refused as `not-in-catalogue`.
 // ============================================================================
 
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.KindPolicy
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 
 module Decode = Fuaran.UI.Ops.JsonDecode
 module Repair = Fuaran.UI.Ops.Repair
@@ -176,9 +175,6 @@ let evaluate (input: string) : BenchResult =
     Repaired = repairVerdict }
 
 // ─── pure Fuaran.UI composition helpers ──────────────────────────────────────
-
-let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
 let private uiRow (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
@@ -411,41 +407,50 @@ let private catalogueReferenceTree: Node<unit> =
 
 // ─── interactive showcase view (100% pure Fuaran.UI) ─────────────────────────
 
+type private Model = { SelectedId: string; Input: string }
+
 [<RequireQualifiedAccess>]
 type private Msg =
   | SelectPreset of string
   | SetInput of string
   | ResetPreset
   | AdoptCanonical of string
+  | NoOp
 
 let private firstPreset = presets.Head
 
-[<ReactComponent>]
-let private RepairBenchView () : ReactElement =
-  let selectedId, setSelectedId = React.useState firstPreset.Id
-  let input, setInput = React.useState firstPreset.Payload
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  { SelectedId = firstPreset.Id
+    Input = firstPreset.Payload },
+  []
 
-  let activePreset = presetById selectedId |> Option.defaultValue firstPreset
-  let result = evaluate input
+let private activePresetOf (model: Model) : Preset =
+  presetById model.SelectedId |> Option.defaultValue firstPreset
+
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.SelectPreset id ->
+    match presetById id with
+    | Some p -> { SelectedId = p.Id; Input = p.Payload }, []
+    | None -> model, []
+  | Msg.SetInput text -> { model with Input = text }, []
+  | Msg.ResetPreset ->
+    { model with
+        Input = (activePresetOf model).Payload },
+    []
+  | Msg.AdoptCanonical wire -> { model with Input = wire }, []
+  | Msg.NoOp -> model, []
+
+let private view (model: Model) : TreeView<Msg> =
+  let activePreset = activePresetOf model
+  let result = evaluate model.Input
   let compareNode = comparisonTree result
-
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.SelectPreset id ->
-      match presetById id with
-      | Some p ->
-        setSelectedId p.Id
-        setInput p.Payload
-      | None -> ()
-    | Msg.SetInput text -> setInput text
-    | Msg.ResetPreset -> setInput activePreset.Payload
-    | Msg.AdoptCanonical wire -> setInput wire
 
   let presetButtons =
     presets
     |> List.map (fun p ->
       let variant =
-        if p.Id = selectedId then
+        if p.Id = model.SelectedId then
           Fuaran.primaryButton
         elif p.Category.StartsWith "Refused" then
           Fuaran.tertiaryButton
@@ -484,68 +489,62 @@ let private RepairBenchView () : ReactElement =
                     )
                   Kind =
                     FormFieldKind.textAreaControl (
-                      Binding.Static(Some input),
+                      Binding.Static(Some model.Input),
                       6,
                       fun text -> Action.dispatch (Msg.SetInput text)
                     ) } ] }
 
-  let presetPanelTree: Node<Msg> =
-    uiStack
-      "rb-controls-stack"
-      12
+  let inputPanel =
+    Exhibit.panelTree
+      "rb-input-panel"
+      "Choose a malformed emission — or type your own"
+      "Every preset is a real malformed wire payload exercising a distinct rule or typed refusal in Fuaran.UI.Ops.Repair."
       ([ uiRow "rb-presets-row" 8 presetButtons
          uiCallout "rb-preset-story" ToneVariant.Info activePreset.Category activePreset.Summary
          editorForm ]
        @ canonicalAdoptRow)
 
-  let inputPanel =
-    Exhibit.panel
-      "Choose a malformed emission — or type your own"
-      "Every preset is a real malformed wire payload exercising a distinct rule or typed refusal in Fuaran.UI.Ops.Repair."
-      [ renderTree dispatch presetPanelTree ]
-
   let comparePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "rb-compare-panel"
       "Strict default vs. audited deliberate repair"
       "Left: the default decoder (Recovery.Off). Right: explicit JsonDecode.repair followed by strict JsonDecode.decodeNodeObj."
-      [ renderTree ignore compareNode ]
+      [ compareNode |> Node.mapMsg (fun () -> Msg.NoOp) ]
 
-  let previewContent =
+  let previewContent: Node<Msg> =
     match result.Repaired with
-    | RepairVerdict.RepairedAndDecoded(_, _, recoveredNode, _) -> [ Exhibit.renderStatic recoveredNode ]
+    | RepairVerdict.RepairedAndDecoded(_, _, recoveredNode, _) -> recoveredNode |> Node.mapMsg (fun _ -> Msg.NoOp)
     | RepairVerdict.RepairedButSchemaRefused(_, _, schemaErr) ->
-      [ renderTree
-          ignore
-          (uiCallout
-            "rb-preview-schema-refused"
-            ToneVariant.Warning
-            "No preview rendered — schema decode refused"
-            (sprintf
-              "Bracket repair succeeded, but strict schema validation refused the tree (%s at %s), so nothing reached the renderer."
-              schemaErr.Code
-              schemaErr.Path)) ]
+      uiCallout
+        "rb-preview-schema-refused"
+        ToneVariant.Warning
+        "No preview rendered — schema decode refused"
+        (sprintf
+          "Bracket repair succeeded, but strict schema validation refused the tree (%s at %s), so nothing reached the renderer."
+          schemaErr.Code
+          schemaErr.Path)
     | RepairVerdict.NotRepairable reason ->
-      [ renderTree
-          ignore
-          (uiCallout
-            "rb-preview-not-repairable"
-            ToneVariant.Subdued
-            "No preview rendered — refused by catalogue"
-            (sprintf
-              "JsonDecode.repair declined with %s. Refused payloads never become a Fuaran.UI node and never reach the renderer."
-              reason)) ]
+      uiCallout
+        "rb-preview-not-repairable"
+        ToneVariant.Subdued
+        "No preview rendered — refused by catalogue"
+        (sprintf
+          "JsonDecode.repair declined with %s. Refused payloads never become a Fuaran.UI node and never reach the renderer."
+          reason)
 
   let previewPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "rb-preview-panel"
       "Live rendered preview of the recovered node"
-      "Rendered directly through Exhibit.renderStatic from the strictly decoded post-repair Node — never from raw or unchecked JSON."
-      previewContent
+      "Drawn as a child of this page's own tree from the strictly decoded post-repair Node — never from raw or unchecked JSON."
+      [ previewContent ]
 
   let cataloguePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "rb-catalogue-panel"
       "The closed repair catalogue (WIRE_FORMAT §28)"
       "Every admissible repair has a stable RepairId, a bounded gate, and a fail-closed refusal token."
-      [ renderTree ignore catalogueReferenceTree ]
+      [ catalogueReferenceTree |> Node.mapMsg (fun () -> Msg.NoOp) ]
 
   let drawerLabel, drawerWire =
     match result.Repaired with
@@ -553,7 +552,7 @@ let private RepairBenchView () : ReactElement =
       "Canonical re-encoded wire JSON of the recovered node", canonicalWire
     | _ -> "The comparison panel itself, as canonical wire JSON", CJson.encodeNode compareNode
 
-  Exhibit.shell
+  Exhibit.shellTree
     "repair-bench"
     "The Repair Bench"
     "Fuaran's wire decoder is strict by default (Recovery.Off): malformed JSON is refused with a typed DecodeErrorCode rather than silently patched. When a caller explicitly invokes JsonDecode.repair, a small, closed, versioned catalogue fixes measured bracket-structure defects deterministically — citing every RepairId applied — and refuses ambiguous or out-of-catalogue inputs by name."
@@ -561,11 +560,11 @@ let private RepairBenchView () : ReactElement =
       comparePanel
       previewPanel
       cataloguePanel
-      Exhibit.wireDrawer drawerLabel drawerWire ]
+      Exhibit.wireDrawerTree "rb-wire" drawerLabel drawerWire ]
     [ Exhibit.Claim.Verified
         "Strict decoding runs the shipped Fuaran.UI.Ops.JsonDecode.decodeNodeObjWithOutcome under DecodePolicy.admitAll (Recovery.Off) and displays its verbatim DecodeErrorCode, path, and message."
       Exhibit.Claim.Verified
-        "Deliberate repair runs the shipped Fuaran.UI.Ops.JsonDecode.repair (catalogue v2), lists every applied RepairId in order, strictly re-decodes the repaired text, renders the live Node via Exhibit.renderStatic, and re-encodes it via CanonicalJson.encodeNode."
+        "Deliberate repair runs the shipped Fuaran.UI.Ops.JsonDecode.repair (catalogue v2), lists every applied RepairId in order, strictly re-decodes the repaired text, draws the live Node inside this page's tree, and re-encodes it via CanonicalJson.encodeNode."
       Exhibit.Claim.Verified
         "Ambiguous over-closures (over-close-ambiguous), ambiguous wrong-type closers (wrong-type-close-ambiguous), and non-bracket defects such as markdown fences or trailing commas (not-in-catalogue) are refused by name rather than guessed."
       Exhibit.Claim.Verified
@@ -574,5 +573,11 @@ let private RepairBenchView () : ReactElement =
         "The catalogue repairs closing-bracket structure only: it never strips markdown fences, removes trailing commas, invents keys, or coerces values, so non-bracket defects stay visible errors."
       Exhibit.Claim.Limit
         "All decoding and repair run locally in your browser with zero network egress and no model call; edits stay in this tab's state." ]
+  |> TreeView.ofTree
 
-let page: ReactElement = RepairBenchView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) view
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

@@ -63,27 +63,16 @@ module Fuaran.Showcase.AgentReadable
 open Fable.Core
 open Fuaran.Live.Interop
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.Renderer.Affordances
 
 // ─── The toy application: a library-catalogue hold request ───────────────────
 
 let private moduleId = "hold-request"
-
-let private kTitle = "ar-title"
-let private kFormat = "ar-format"
-let private kBranch = "ar-branch"
-let private kCopies = "ar-copies"
-let private kNotify = "ar-notify"
-let private kCommit = "ar-commit"
-
-let private watchedKeys =
-  Set.ofList [ kTitle; kFormat; kBranch; kCopies; kNotify; kCommit ]
 
 /// The element ids the renderer emits for each control – and, deliberately, the
 /// same strings the affordance declaration addresses them by. One name, one
@@ -284,8 +273,9 @@ let private findElement (elementId: string) : Browser.Types.Element option =
     None
 
 /// Hang the declaration on the live controls. Idempotent, and cheap enough to
-/// re-run after every render – React owns the props it set, so an attribute the
-/// host added itself has to be re-applied whenever an element is replaced.
+/// re-run after every change – the renderer owns the props it set, so an
+/// attribute the host added itself has to be re-applied whenever an element is
+/// replaced. Run only from the page's annotate and read commands.
 let private applyAnnotations () : unit =
   for annotation in annotations do
     match findElement annotation.FieldId with
@@ -343,7 +333,8 @@ let private orEmpty (value: string option) : string = defaultArg value ""
 
 /// The whole read: one `querySelectorAll` over the marker attribute, then the
 /// attributes of whatever it found. This is the accessibility-tree read a
-/// browser-hosted agent performs, done in the page so you can watch it.
+/// browser-hosted agent performs, done in the page so you can watch it. Run only
+/// from the page's read command; its result arrives in the model.
 let private readPage () : SeenControl list =
   let found = Browser.Dom.document.querySelectorAll "[data-fuaran-field]"
 
@@ -377,19 +368,141 @@ let private hasIntrospectionSurface () : bool = jsNative
 
 // ─── The page's own tree (real Fuaran nodes, drawn by the real renderer) ─────
 
-/// The browser host denies dispatch by default, which is the right posture for a
-/// host that cannot vet what it is asked to run. This page's tree declares
-/// exactly one action — the submit button's state write, named in the source
-/// below — and the page is a zero-egress exhibit with no network, no key and no
-/// model behind it, so the named opt-in is stated here rather than inherited.
-let private browserRuntime: Runtime.IFuaranRuntime =
-  BrowserRuntime.createPermissive ()
+type private Model =
+  {
+    Title: string
+    Format: string
+    Branch: string
+    Copies: float
+    Notify: bool
+    Placed: bool
+    Seen: SeenControl list
+    Reads: int
+    /// Regions and declared controls the registry enumerates for this page, and
+    /// whether the in-page introspection surface is present — both read once the
+    /// registration is live.
+    Registered: (int * int * bool) option
+  }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetTitle of string
+  | SetFormat of string
+  | SetBranch of string
+  | SetCopies of float
+  | SetNotify of bool
+  | Place
+  | StartAgain
+  | Reread
+  | Read of SeenControl list
+  | Registered of regions: int * fields: int * introspection: bool
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private ArEffect =
+  /// Re-hang the declaration on the controls once the change has painted.
+  | Annotate
+  /// Hang the declaration, then walk the live DOM for it.
+  | ReadPage
+
+[<RequireQualifiedAccess>]
+type private ArResource =
+  /// The page's declaration in the affordance provider registry, for as long
+  /// as the page is on screen – a page that leaves takes its declaration with it.
+  | Registration
+
+// Two animation frames: the change has committed and been laid out.
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
+
+let private handle (eff: ArEffect) : Handled<Msg> =
+  match eff with
+  | ArEffect.Annotate ->
+    { Invocation =
+        { Kind = "agent-readable/annotate"
+          Args = None
+          Destination = Local }
+      Perform = fun _ -> Signal(fun () -> afterPaint applyAnnotations) }
+  | ArEffect.ReadPage ->
+    { Invocation =
+        { Kind = "agent-readable/read-page"
+          Args = None
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            afterPaint (fun () ->
+              applyAnnotations ()
+              deliver "read" (Msg.Read(readPage ())))) }
+
+let private startResource (_key: ResourceKey) (res: ArResource) : Started<Msg> =
+  match res with
+  | ArResource.Registration ->
+    { Invocation =
+        { Kind = "agent-readable/registration"
+          Args = None
+          Destination = Local }
+      Start =
+        fun emit ->
+          let remove = registerProvider (fun _ -> { Modules = [ declaredModule ] })
+
+          afterPaint (fun () ->
+            let registered = (enumerate (Some moduleId)).Modules
+            let fields = registered |> List.sumBy (fun m -> List.length m.Fields)
+            emit "registered" (Msg.Registered(List.length registered, fields, hasIntrospectionSurface ())))
+
+          { new System.IDisposable with
+              member _.Dispose() = remove () } }
+
+let private init (_flags: string) : Model * Step<Msg, ArEffect> list =
+  { Title = "The Dispossessed"
+    Format = "Print"
+    Branch = "Riverside"
+    Copies = 1.0
+    Notify = true
+    Placed = false
+    Seen = []
+    Reads = 0
+    Registered = None },
+  [ Do ArEffect.ReadPage ]
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, ArEffect> list =
+  let annotated next = next, [ Do ArEffect.Annotate ]
+
+  match msg with
+  | Msg.SetTitle v -> annotated { model with Title = v }
+  | Msg.SetFormat v -> annotated { model with Format = v }
+  | Msg.SetBranch v -> annotated { model with Branch = v }
+  | Msg.SetCopies v -> annotated { model with Copies = v }
+  | Msg.SetNotify v -> annotated { model with Notify = v }
+  | Msg.Place -> annotated { model with Placed = true }
+  | Msg.StartAgain -> annotated { model with Placed = false }
+  | Msg.Reread -> { model with Reads = model.Reads + 1 }, [ Do ArEffect.ReadPage ]
+  | Msg.Read seen -> { model with Seen = seen }, []
+  | Msg.Registered(regions, fields, introspection) ->
+    { model with
+        Registered = Some(regions, fields, introspection) },
+    []
+  | Msg.NoOp -> model, []
 
 let private option (value: string) : SelectOption =
   { Value = value
     Label = TextSource.Literal value }
 
-let private holdForm: Node<obj> =
+/// The hold form. Every control's value is held in the model and drawn as a
+/// literal, so the form round-trips through the page's own update.
+let private holdForm (model: Model) : Node<Msg> =
+  let field id label kind required help : FormField<Msg> =
+    { Id = id
+      Label = TextSource.Literal label
+      Kind = kind
+      Required = required
+      Help = help |> Option.map TextSource.Literal
+      Rule = None
+      Affordance = None }
+
+  let pick current = Option.defaultValue current
+
   Fuaran.card
     "catalogue-card"
     { Defaults.card with
@@ -400,55 +513,56 @@ let private holdForm: Node<obj> =
               "An ordinary little form. Every control on it also **says what it affords** — in attributes that ship in the page."
             Fuaran.form
               "catalogue-hold"
-              { Defaults.form with
+              { Defaults.form<Msg> with
                   Fields =
-                    [ { Id = idTitle
-                        Label = TextSource.Literal "Title or author"
-                        Kind = FormFieldKind.textDeclarative (Binding.State(kTitle, Some "The Dispossessed"))
-                        Required = true
-                        Help = Some(TextSource.Literal "At least two characters.")
-                        Rule = None
-                        Affordance = None }
-                      { Id = idFormat
-                        Label = TextSource.Literal "Format"
-                        Kind =
-                          FormFieldKind.choiceDeclarative
-                            (Binding.Static(Some [ option "Print"; option "Ebook"; option "Audiobook" ]))
-                            (Binding.State(kFormat, Some "Print"))
-                        Required = true
-                        Help = None
-                        Rule = None
-                        Affordance = None }
-                      { Id = idBranch
-                        Label = TextSource.Literal "Collect from"
-                        Kind =
-                          FormFieldKind.choiceDeclarative
-                            (Binding.Static(Some [ option "Central"; option "Riverside"; option "Hillcrest" ]))
-                            (Binding.State(kBranch, Some "Riverside"))
-                        Required = true
-                        Help = None
-                        Rule = None
-                        Affordance = None }
-                      { Id = idCopies
-                        Label = TextSource.Literal "Copies"
-                        Kind =
-                          FormFieldKind.rangedNumberDeclarative
-                            (Binding.State(kCopies, Some 1.0))
-                            (Some 1.0)
-                            (Some 4.0)
-                            (Some 1.0)
-                        Required = true
-                        Help = Some(TextSource.Literal "One to four.")
-                        Rule = None
-                        Affordance = None }
-                      { Id = idNotify
-                        Label = TextSource.Literal "Email me when it arrives"
-                        Kind = FormFieldKind.checkboxDeclarative (Binding.State(kNotify, Some true))
-                        Required = false
-                        Help = None
-                        Rule = None
-                        Affordance = None } ]
-                  OnSubmit = Action.SetState(kCommit, Some(JStr "placed"), None)
+                    [ field
+                        idTitle
+                        "Title or author"
+                        (FormFieldKind.textControl (Binding.Static(Some model.Title), Msg.SetTitle >> Action.dispatch))
+                        true
+                        (Some "At least two characters.")
+                      field
+                        idFormat
+                        "Format"
+                        (FormFieldKind.choiceControl (
+                          Binding.Static(Some [ option "Print"; option "Ebook"; option "Audiobook" ]),
+                          Binding.Static(Some model.Format),
+                          pick model.Format >> Msg.SetFormat >> Action.dispatch
+                        ))
+                        true
+                        None
+                      field
+                        idBranch
+                        "Collect from"
+                        (FormFieldKind.choiceControl (
+                          Binding.Static(Some [ option "Central"; option "Riverside"; option "Hillcrest" ]),
+                          Binding.Static(Some model.Branch),
+                          pick model.Branch >> Msg.SetBranch >> Action.dispatch
+                        ))
+                        true
+                        None
+                      field
+                        idCopies
+                        "Copies"
+                        (FormFieldKind.rangedNumberControl (
+                          Binding.Static(Some model.Copies),
+                          Msg.SetCopies >> Action.dispatch,
+                          1.0,
+                          4.0,
+                          1.0
+                        ))
+                        true
+                        (Some "One to four.")
+                      field
+                        idNotify
+                        "Email me when it arrives"
+                        (FormFieldKind.checkboxControl (
+                          Binding.Static(Some model.Notify),
+                          Msg.SetNotify >> Action.dispatch
+                        ))
+                        false
+                        None ]
+                  OnSubmit = Action.dispatch Msg.Place
                   SubmitLabel = TextSource.Literal "Place the hold" }
             Fuaran.metric
               idQueue
@@ -457,46 +571,29 @@ let private holdForm: Node<obj> =
                   Value = Binding.Static(Some 3.0)
                   Subtext = Some(TextSource.Literal "Reported by the branch — readable, not settable") } ] }
 
-let private renderLive (node: Node<obj>) : ReactElement =
-  Render.render
-    { Render.RenderContext.create
-        { BindingResolver.empty with
-            State = StateStore.snapshot () }
-        ignore
-        node with
-        Runtime = browserRuntime
-        // Deny non-local egress. Note this page names a permissive DISPATCH
-        // runtime a few lines up and still denies egress here: the two seams are
-        // declared separately and one does not imply the other. Dispatch was
-        // opted out of because the tree's single action is a state write this
-        // page authored and can read; egress is a different question, and the
-        // honest answer is that the hold form names no destination at all - no
-        // link, no image, no markdown anchor - so there is nothing to declare
-        // and a denial forbids nothing the exhibit does. The page advertises
-        // what it affords; declaring an egress it does not use would be the one
-        // affordance claim on it that was not true.
-        Policy =
-          { RenderPolicy.defaults with
-              Egress = Sanitize.denyNonLocalEgress } }
-    node
-  |> Rendered.toReact
-
-let private seedStore () : unit =
-  StateStore.set kTitle (box "The Dispossessed")
-  StateStore.set kFormat (box "Print")
-  StateStore.set kBranch (box "Riverside")
-  StateStore.set kCopies (box 1.0)
-  StateStore.set kNotify (box true)
-  // Cleared by OVERWRITING with the empty sentinel, never removed: string state
-  // persists, and a removed key would rise again from persistence as a ghost.
-  StateStore.set kCommit (box "")
-
 // ─── The view ────────────────────────────────────────────────────────────────
 
-let private effectChip (effect: string) : ReactElement =
-  Html.span [ prop.className ("ar-effect ar-effect-" + effect); prop.text effect ]
+let private effectTones: Map<string, ToneVariant> =
+  Map
+    [ "read", ToneVariant.Info
+      "write", ToneVariant.Brand
+      "navigate", ToneVariant.Warning
+      "invoke", ToneVariant.Success ]
 
-let private controlCard (seen: SeenControl) : ReactElement =
+let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.markdown id text |> Node.withRole StyleRole.Caption
+
+let private controlCard (ix: int) (seen: SeenControl) : Node<Msg> =
+  let p = sprintf "ar-seen-%d" ix
+
   let attributeLines =
     [ "data-fuaran-module", seen.Module
       "data-fuaran-field", seen.Field
@@ -509,251 +606,187 @@ let private controlCard (seen: SeenControl) : ReactElement =
        | Some v -> [ "aria-description", v ]
        | None -> [])
 
-  Html.div
-    [ prop.className "ar-control"
-      prop.children
-        [ Html.div
-            [ prop.className "ar-control-head"
-              prop.children
-                [ Html.code [ prop.className "ar-control-id"; prop.text seen.Field ]
-                  Html.span [ prop.className "ar-shape"; prop.text seen.Shape ]
-                  Html.span
-                    [ prop.className (
-                        if seen.Controllable = "true" then
-                          "ar-flag ar-flag-write"
-                        else
-                          "ar-flag ar-flag-read"
-                      )
-                      prop.text (
-                        if seen.Controllable = "true" then
-                          "may be set"
-                        else
-                          "readable only"
-                      ) ]
-                  Html.span [ prop.className "ar-tag"; prop.text ("<" + seen.Tag + ">") ] ] ]
-          (match seen.Description with
-           | Some text -> Html.p [ prop.className "ar-control-desc"; prop.text text ]
-           | None -> Html.none)
-          Html.div
-            [ prop.className "ar-now"
-              prop.children
-                [ Html.span [ prop.className "ar-now-label"; prop.text "value now" ]
-                  Html.code [ prop.className "ar-now-value"; prop.text seen.ValueNow ] ] ]
-          Html.div
-            [ prop.className "ar-block"
-              prop.children
-                [ Html.span [ prop.className "ar-block-label"; prop.text "phrases it declares" ]
-                  Html.ul
-                    [ prop.className "ar-phrases"
-                      prop.children
-                        [ for phrase, effect in seen.Commands ->
-                            Html.li
-                              [ prop.children
-                                  [ effectChip effect
-                                    Html.code [ prop.className "ar-phrase"; prop.text phrase ] ] ] ] ] ] ]
-          (if List.isEmpty seen.Aliases then
-             Html.none
-           else
-             Html.div
-               [ prop.className "ar-block"
-                 prop.children
-                   [ Html.span [ prop.className "ar-block-label"; prop.text "synonyms it resolves" ]
-                     Html.div
-                       [ prop.className "ar-aliases"
-                         prop.children
-                           [ for alias, canonical in seen.Aliases ->
-                               Html.span
-                                 [ prop.className "ar-alias"
-                                   prop.children
-                                     [ Html.code [ prop.text alias ]
-                                       Html.span [ prop.className "ar-alias-arrow"; prop.text "→" ]
-                                       Html.code [ prop.text canonical ] ] ] ] ] ] ])
-          Html.div
-            [ prop.className "ar-block"
-              prop.children
-                [ Html.span [ prop.className "ar-block-label"; prop.text "values it accepts" ]
-                  (match seen.Values with
-                   | Some raw -> Html.pre [ prop.className "ar-values"; prop.text raw ]
-                   | None ->
-                     Html.p
-                       [ prop.className "ar-none"
-                         prop.text "No declared bound — the absence says it; there is no \"unconstrained\" marker." ]) ] ]
-          Html.details
-            [ prop.className "ar-verbatim"
-              prop.children
-                [ Html.summary [ prop.text "The attributes, verbatim" ]
-                  Html.pre
-                    [ prop.className "ar-verbatim-pre"
-                      prop.text (
-                        attributeLines
-                        |> List.map (fun (name, value) -> name + "=\"" + value + "\"")
-                        |> String.concat "\n"
-                      ) ] ] ] ] ]
+  let writable = seen.Controllable = "true"
 
-[<ReactComponent>]
-let private AgentReadableView () : ReactElement =
-  // The store subscription is what re-renders the page as the form is edited —
-  // which is also what keeps the annotations attached and the read-back live.
-  // The value itself is not needed; the subscription is.
-  StateStore.useStateKeys watchedKeys |> ignore
-  let seen, setSeen = React.useState ([]: SeenControl list)
-  let reads, setReads = React.useState 0
+  Fuaran.box
+    p
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal seen.Field)
+        Children =
+          [ yield
+              row
+                (p + "-head")
+                [ Fuaran.badge (p + "-shape") { Label = TextSource.Literal seen.Shape }
+                  |> Node.withTone ToneVariant.Info
+                  Fuaran.badge
+                    (p + "-flag")
+                    { Label = TextSource.Literal(if writable then "may be set" else "readable only") }
+                  |> Node.withTone (
+                    if writable then
+                      ToneVariant.Success
+                    else
+                      ToneVariant.Warning
+                  )
+                  Fuaran.badge (p + "-tag") { Label = TextSource.Literal("<" + seen.Tag + ">") } ]
+            match seen.Description with
+            | Some text -> yield caption (p + "-desc") text
+            | None -> ()
+            yield
+              Fuaran.table
+                (p + "-now")
+                { Defaults.table<Msg> with
+                    Headers = [ TextSource.Literal "value now" ]
+                    Rows = [ [ TextSource.Literal seen.ValueNow ] ] }
+            yield
+              Fuaran.tableWithColumns
+                (p + "-phrases")
+                [ TableColumn.tonedPill "effect" effectTones ToneVariant.Default
+                  TableColumn.text "phrases it declares" ]
+                { Defaults.table<Msg> with
+                    Headers = [ "effect"; "phrases it declares" ] |> List.map TextSource.Literal
+                    Rows =
+                      [ for phrase, effect in seen.Commands -> [ TextSource.Literal effect; TextSource.Literal phrase ] ] }
+            if not (List.isEmpty seen.Aliases) then
+              yield
+                Fuaran.table
+                  (p + "-aliases")
+                  { Defaults.table<Msg> with
+                      Headers = [ "synonym it resolves"; "value" ] |> List.map TextSource.Literal
+                      Rows =
+                        [ for alias, canonical in seen.Aliases ->
+                            [ TextSource.Literal alias; TextSource.Literal canonical ] ] }
+            match seen.Values with
+            | Some raw -> yield Fuaran.codeBlock (p + "-values") "json" raw
+            | None ->
+              yield
+                caption (p + "-none") "No declared bound — the absence says it; there is no \"unconstrained\" marker."
+            yield
+              Fuaran.disclosure
+                (p + "-verbatim")
+                { Defaults.disclosure<Msg> with
+                    Heading = TextSource.Literal "The attributes, verbatim"
+                    Children =
+                      [ Fuaran.codeBlock
+                          (p + "-verbatim-code")
+                          "text"
+                          (attributeLines
+                           |> List.map (fun (name, value) -> name + "=\"" + value + "\"")
+                           |> String.concat "\n") ] } ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
-  // Seed the page's own store on mount, and publish the declaration into the
-  // affordance provider registry for as long as the page is on screen. The
-  // registration handle is the teardown – a page that leaves takes its
-  // declaration with it.
-  React.useEffectOnce (
-    (fun () ->
-      seedStore ()
-      let remove = registerProvider (fun _ -> { Modules = [ declaredModule ] })
-      remove)
-    : unit -> unit -> unit
-  )
-
-  // Re-hang the annotations after every render. Writing attributes React does
-  // not manage is cheap and idempotent; skipping it would lose them the first
-  // time React replaced a control.
-  React.useEffect (fun () -> applyAnnotations ())
-
-  let reread () =
-    setSeen (readPage ())
-    setReads (reads + 1)
-
-  // The first read happens after the annotations are on the page: effects run
-  // in declaration order, so the pass above has already published them.
-  React.useEffectOnce (fun () -> setSeen (readPage ()))
-
-  let placed =
-    match StateStore.get kCommit with
-    | Some v -> unbox<string> v = "placed"
-    | None -> false
-
-  let registered = (enumerate (Some moduleId)).Modules
-
-  let registeredFieldCount = registered |> List.sumBy (fun m -> List.length m.Fields)
-
+let private view (model: Model) : TreeView<Msg> =
   let pagePanel =
-    Html.div
-      [ prop.className "ar-panel"
-        prop.children
-          [ Html.h3 [ prop.text "The page" ]
-            Html.p
-              [ prop.className "ar-muted"
-                prop.text
-                  "An ordinary hold request at a small library. Nothing about it looks unusual, and nothing about it is: it is a typed Fuaran tree drawn by the same renderer as every other page here. Change anything, then re-read it below." ]
-            renderLive holdForm
-            (if placed then
-               Exhibit.renderStatic (
-                 Fuaran.callout
-                   "ar-placed"
-                   { Defaults.callout with
-                       Heading = Some(TextSource.Literal "Hold placed")
-                       Body =
-                         TextSource.Literal
-                           "The submit action is data too — the form carries a state write, not a closure, so the same button survives a trip across the wire." }
-                 |> Node.withTone ToneVariant.Success
-               )
-             else
-               Html.none)
-            (if placed then
-               Html.button
-                 [ prop.className "ar-btn"
-                   prop.text "Start again"
-                   prop.onClick (fun _ -> StateStore.set kCommit (box "")) ]
-             else
-               Html.none) ] ]
+    Exhibit.panelTree
+      "ar-page"
+      "The page"
+      "An ordinary hold request at a small library. Nothing about it looks unusual, and nothing about it is: it is a typed Fuaran tree drawn by the same renderer as every other page here. Change anything, then re-read it below."
+      [ yield holdForm model
+        if model.Placed then
+          yield
+            Fuaran.callout
+              "ar-placed"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Hold placed")
+                  Body =
+                    TextSource.Literal
+                      "The submit is part of the form's tree, not a handler hung on the element: the button names an action, and this page runs it through its own update." }
+            |> Node.withTone ToneVariant.Success
+
+          yield
+            Fuaran.secondaryButton
+              "ar-start-again"
+              { Defaults.button<Msg> with
+                  Label = TextSource.Literal "Start again"
+                  OnClick = Action.dispatch Msg.StartAgain } ]
+
+  let found = List.length model.Seen
 
   let agentPanel =
-    Html.div
-      [ prop.className "ar-panel"
-        prop.children
-          [ Html.h3 [ prop.text "What an agent sees" ]
-            Html.p
-              [ prop.className "ar-muted"
-                prop.text
-                  "Not a description of the read — the read itself. This pane runs querySelectorAll(\"[data-fuaran-field]\") against the live page above, parses each payload with the browser's own JSON.parse, and prints what came back. Edit the form, press re-read, and watch the values move." ]
-            Html.div
-              [ prop.className "ar-readbar"
-                prop.children
-                  [ Html.button
-                      [ prop.className "ar-btn ar-btn-primary"
-                        prop.text "Re-read the page"
-                        prop.onClick (fun _ -> reread ()) ]
-                    Html.span
-                      [ prop.className "ar-readcount"
-                        prop.text (
-                          sprintf
-                            "%d control%s found · %d read%s so far"
-                            (List.length seen)
-                            (if List.length seen = 1 then "" else "s")
-                            (reads + 1)
-                            (if reads = 0 then "" else "s")
-                        ) ] ] ]
-            Html.div
-              [ prop.className "ar-controls"
-                prop.children [ for control in seen -> controlCard control ] ] ] ]
+    Exhibit.panelTree
+      "ar-agent"
+      "What an agent sees"
+      "Not a description of the read — the read itself. This pane runs `querySelectorAll(\"[data-fuaran-field]\")` against the live page above, parses each payload with the browser's own `JSON.parse`, and prints what came back. Edit the form, press re-read, and watch the values move."
+      [ row
+          "ar-readbar"
+          [ Fuaran.primaryButton
+              "ar-reread"
+              { Defaults.button<Msg> with
+                  Label = TextSource.Literal "Re-read the page"
+                  OnClick = Action.dispatch Msg.Reread }
+            Fuaran.badge
+              "ar-readcount"
+              { Label =
+                  TextSource.Literal(
+                    sprintf
+                      "%d control%s found · %d read%s so far"
+                      found
+                      (if found = 1 then "" else "s")
+                      (model.Reads + 1)
+                      (if model.Reads = 0 then "" else "s")
+                  ) } ]
+        Fuaran.gridLayout
+          "ar-controls"
+          { Defaults.gridLayout<Msg> with
+              Cols = 2
+              Children = model.Seen |> List.mapi controlCard } ]
+
+  let registryFacts =
+    let registeredLine =
+      match model.Registered with
+      | Some(regions, fields, _) ->
+        sprintf "Registered here: %d region, %d declared controls — the same set the attributes carry." regions fields
+      | None -> "Registering this page's declaration…"
+
+    let surfaceLine =
+      match model.Registered with
+      | Some(_, _, true) ->
+        "This build also publishes the in-page introspection surface, so the same enumeration is available programmatically from the console."
+      | _ ->
+        "This build does not publish the in-page introspection surface — it is a debug-build opt-in, and a production page has no obligation to carry one. The attributes above are unaffected: they are in the DOM either way, which is the whole reason to put them there."
+
+    let regionLine =
+      sprintf
+        "Region-level phrases (they address the region, not a control): %s."
+        (declaredModuleCommands
+         |> List.map (fun c -> "“" + c.Phrase + "” (" + CommandEffect.toWire c.Effect + ")")
+         |> String.concat ", ")
+
+    [ registeredLine; surfaceLine; regionLine ]
 
   let registryPanel =
-    Html.div
-      [ prop.className "ar-panel"
-        prop.children
-          [ Html.h3 [ prop.text "The same declaration, queryable" ]
-            Html.p
-              [ prop.className "ar-muted"
-                prop.text
-                  "The DOM is the surface every reader already reaches, so it is where the declaration lives. The renderer also carries a registry for it, and this page registers itself there on arrival — one declaration, two ways to ask." ]
-            Html.ul
-              [ prop.className "ar-facts"
-                prop.children
-                  [ Html.li
-                      [ prop.text (
-                          sprintf
-                            "Registered here: %d region, %d declared controls — the same set the attributes carry."
-                            (List.length registered)
-                            registeredFieldCount
-                        ) ]
-                    Html.li
-                      [ prop.text (
-                          if hasIntrospectionSurface () then
-                            "This build also publishes the in-page introspection surface, so the same enumeration is available programmatically from the console."
-                          else
-                            "This build does not publish the in-page introspection surface — it is a debug-build opt-in, and a production page has no obligation to carry one. The attributes above are unaffected: they are in the DOM either way, which is the whole reason to put them there."
-                        ) ]
-                    Html.li
-                      [ prop.text (
-                          sprintf
-                            "Region-level phrases (they address the region, not a control): %s."
-                            (declaredModuleCommands
-                             |> List.map (fun c -> "“" + c.Phrase + "” (" + CommandEffect.toWire c.Effect + ")")
-                             |> String.concat ", ")
-                        ) ] ] ] ] ]
+    Exhibit.panelTree
+      "ar-registry"
+      "The same declaration, queryable"
+      "The DOM is the surface every reader already reaches, so it is where the declaration lives. The renderer also carries a registry for it, and this page registers itself there on arrival — one declaration, two ways to ask."
+      [ Exhibit.pointsTree "ar-facts" registryFacts ]
 
-  let honesty =
-    Exhibit.honesty
-      "What is real here, and what is staged"
-      [ Html.li
-          [ prop.text
-              "The read is real. The pane above walks the live DOM and reports what it finds; nothing in it is fed from the values that wrote the attributes. If the two ever disagreed, you would see the DOM's answer, not the page's intention." ]
-        Html.li
-          [ prop.text
-              "The vocabulary is real. The shapes, the effects, and the three value-hint forms come from the shipped affordance types, and every payload is minted by the same canonical JSON encoder the wire format uses — so these strings cannot drift from the vocabulary they claim to speak." ]
-        Html.li
-          [ prop.text
-              "The declaration is hand-authored. This page plays the host and says what its own controls afford; deriving such a declaration automatically is a host's business, and a host that derives nothing still answers honestly — an empty enumeration is a legitimate answer, never an error." ]
-        Html.li
-          [ prop.text
-              "Absence carries meaning, and never as a null. An open end of a range is omitted, because a half-open bound is a real declaration and a sentinel would be a lie. A control the page chose not to publish is simply not in the list — a reader cannot tell withheld from never-existed, which is what makes silence a usable refusal. Saying \"readable only\" is the different, weaker statement: you may ask, you may not set." ]
-        Html.li
-          [ prop.text
-              "Nothing leaves the tab. There is no key, no network call, and no model — the whole exchange is this page reading itself." ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "ar"
     "The Agent-Readable Page"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-ar"
       "An assistant driving a web page today is mostly guessing: it looks at a rendering, infers what the controls might be, tries something, and learns from the failure. It does not have to be that way. A page whose interface is typed data can also declare, in the page itself, what it may be asked to do — the phrasings it understands, the synonyms it resolves, and the values each control accepts. Below is such a page, and beside it, exactly what a machine reading it gets back.")
     [ pagePanel; agentPanel; registryPanel ]
-    honesty
+    (Exhibit.honestyMarkdownTree
+      "px-honesty-ar"
+      "What is real here, and what is staged"
+      [ "The read is real. The pane above walks the live DOM and reports what it finds; nothing in it is fed from the values that wrote the attributes. If the two ever disagreed, you would see the DOM's answer, not the page's intention."
+        "The vocabulary is real. The shapes, the effects, and the three value-hint forms come from the shipped affordance types, and every payload is minted by the same canonical JSON encoder the wire format uses — so these strings cannot drift from the vocabulary they claim to speak."
+        "The declaration is hand-authored. This page plays the host and says what its own controls afford; deriving such a declaration automatically is a host's business, and a host that derives nothing still answers honestly — an empty enumeration is a legitimate answer, never an error."
+        "Absence carries meaning, and never as a null. An open end of a range is omitted, because a half-open bound is a real declaration and a sentinel would be a lie. A control the page chose not to publish is simply not in the list — a reader cannot tell withheld from never-existed, which is what makes silence a usable refusal. Saying \"readable only\" is the different, weaker statement: you may ask, you may not set."
+        "Nothing leaves the tab. There is no key, no network call, and no model — the whole exchange is this page reading itself." ])
+  |> TreeView.ofTree
 
-let page: ReactElement = AgentReadableView()
+let private componentSpec: Component<string, Model, Msg, ArEffect, ArResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map [ ResourceKey [ "registration" ], ArResource.Registration ]
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase handle startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

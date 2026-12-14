@@ -67,8 +67,8 @@ let private metric (id: string) (label: string) (value: float) (fmt: CellFormat)
     { Defaults.metric with
         Label = TextSource.Literal label
         Value = Binding.Static(Some value)
-        Format = fmt
-        Tone = tone }
+        Format = fmt }
+  |> Node.withTone tone
 
 let private salesDashboard: Node<obj> =
   Fuaran.dashboard
@@ -78,8 +78,7 @@ let private salesDashboard: Node<obj> =
           [ Fuaran.heading
               "ex-sales-title"
               { Level = 1
-                Text = TextSource.Literal "Q4 Sales"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Q4 Sales" }
             Fuaran.gridLayout
               "ex-sales-kpis"
               { Defaults.gridLayout<obj> with
@@ -138,16 +137,14 @@ let private docsPage: Node<obj> =
           [ Fuaran.heading
               "ex-docs-title"
               { Level = 1
-                Text = TextSource.Literal "Getting started with Fuaran"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Getting started with Fuaran" }
             Fuaran.markdown
               "ex-docs-intro"
               "A Fuaran UI is **data** – a typed tree emitted as canonical wire-format JSON and rendered live, with no code execution. Author one by hand in TypeScript, F#, or Python, or let an LLM emit it."
             Fuaran.heading
               "ex-docs-code-h"
               { Level = 2
-                Text = TextSource.Literal "Author a metric in TypeScript"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Author a metric in TypeScript" }
             Fuaran.codeBlockSpec
               "ex-docs-code"
               { Defaults.codeBlock with
@@ -157,14 +154,12 @@ let private docsPage: Node<obj> =
             Fuaran.heading
               "ex-docs-math-h"
               { Level = 2
-                Text = TextSource.Literal "How conversion is computed"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "How conversion is computed" }
             Fuaran.math "ex-docs-math" conversionLatex
             Fuaran.heading
               "ex-docs-table-h"
               { Level = 2
-                Text = TextSource.Literal "Display kinds at a glance"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Display kinds at a glance" }
             Fuaran.markdown
               "ex-docs-table"
               "| Kind | Use |\n|---|---|\n| `Metric` | A single KPI value |\n| `CodeBlock` | A syntax-tagged code sample with copy |\n| `Math` | A LaTeX equation, KaTeX-rendered |\n| `Chart` | A data visualisation |" ] }
@@ -178,8 +173,7 @@ let private statStack: Node<obj> =
           [ Fuaran.heading
               "ex-stats-title"
               { Level = 2
-                Text = TextSource.Literal "Service health"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Service health" }
             metric "ex-stats-uptime" "Uptime" 0.9993 (CellFormat.Percent(Some 2, None)) ToneVariant.Success
             metric "ex-stats-p95" "p95 latency (ms)" 184.0 (CellFormat.Number(Some 0, None)) ToneVariant.Default
             metric "ex-stats-errors" "Error rate" 0.002 (CellFormat.Percent(Some 1, None)) ToneVariant.Warning ] }
@@ -319,8 +313,7 @@ let private datasetExplorer: Node<obj> =
           [ Fuaran.heading
               "ex-explorer-title"
               { Level = 1
-                Text = TextSource.Literal "Sales explorer"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Sales explorer" }
             Fuaran.markdown
               "ex-explorer-intro"
               "Pick a region. The filter, the grouping and the sort are **declarative data** – the browser re-derives the rows, with no handler and no server."
@@ -346,8 +339,8 @@ let private datasetExplorer: Node<obj> =
               { Defaults.metric with
                   Label = TextSource.Literal "Revenue in view"
                   Value = Binding.Transform(TransformSource.Data explorerSource, totalRevenue, Some [ regionParam ])
-                  Format = CellFormat.Currency("GBP", None, None)
-                  Tone = ToneVariant.Brand }
+                  Format = CellFormat.Currency("GBP", None, None) }
+            |> Node.withTone ToneVariant.Brand
             Fuaran.chart
               "ex-explorer-chart"
               { Defaults.chart<obj> with
@@ -360,22 +353,14 @@ let private datasetExplorer: Node<obj> =
 
 // ─── Display – a project status board (Callout / Badge / Progress) ────────────
 
-let private statusColumn
-  (slug: string)
-  (name: string)
-  (state: string)
-  (variant: BadgeVariant)
-  (share: float)
-  : Node<obj> =
+let private statusColumn (slug: string) (name: string) (state: string) (tone: ToneVariant) (share: float) : Node<obj> =
   Fuaran.card
     ("ex-status-" + slug)
     { Defaults.card<obj> with
         Heading = Some(TextSource.Literal name)
         Children =
-          [ Fuaran.badge
-              ("ex-status-" + slug + "-badge")
-              { Label = TextSource.Literal state
-                Variant = variant }
+          [ Fuaran.badge ("ex-status-" + slug + "-badge") { Label = TextSource.Literal state }
+            |> Node.withTone tone
             Fuaran.progress
               ("ex-status-" + slug + "-progress")
               { Defaults.progress with
@@ -390,22 +375,21 @@ let private statusBoard: Node<obj> =
           [ Fuaran.heading
               "ex-status-title"
               { Level = 1
-                Text = TextSource.Literal "Release 4.2"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Release 4.2" }
             Fuaran.callout
               "ex-status-callout"
               { Defaults.callout with
-                  Tone = ToneVariant.Warning
                   Heading = Some(TextSource.Literal "Ship date moved")
                   Body = TextSource.Literal "Two workstreams are behind. The date moved to the 28th." }
+            |> Node.withTone ToneVariant.Warning
             Fuaran.gridLayout
               "ex-status-cols"
               { Defaults.gridLayout<obj> with
                   Cols = 3
                   Children =
-                    [ statusColumn "api" "API" "On track" BadgeVariant.Success 0.82
-                      statusColumn "web" "Web client" "At risk" BadgeVariant.Warning 0.54
-                      statusColumn "docs" "Docs" "Blocked" BadgeVariant.Critical 0.2 ] } ] }
+                    [ statusColumn "api" "API" "On track" ToneVariant.Success 0.82
+                      statusColumn "web" "Web client" "At risk" ToneVariant.Warning 0.54
+                      statusColumn "docs" "Docs" "Blocked" ToneVariant.Critical 0.2 ] } ] }
 
 // ─── Navigation – settings + an FAQ (Stack / Tabs / Disclosure) ───────────────
 
@@ -446,10 +430,8 @@ let private settingsAndFaq: Node<obj> =
                     [ Fuaran.markdown
                         "ex-settings-notify-note"
                         "Choose what reaches you. The active tab is a state slot, so a permalink restores the tab you were on."
-                      Fuaran.badge
-                        "ex-settings-notify-badge"
-                        { Label = TextSource.Literal "Weekly digest on"
-                          Variant = BadgeVariant.Info } ] }
+                      Fuaran.badge "ex-settings-notify-badge" { Label = TextSource.Literal "Weekly digest on" }
+                      |> Node.withTone ToneVariant.Info ] }
             Fuaran.stack
               "ex-settings-faq"
               { Defaults.stack with
@@ -469,13 +451,18 @@ let private settingsAndFaq: Node<obj> =
 
 // ─── Interaction – a mode toggle (Button + SetState + Switch) ─────────────────
 
-let private modeButton (slug: string) (label: string) (value: string) (variant: ButtonVariant) : Node<obj> =
-  Fuaran.button
+let private modeButton (isPrimary: bool) (slug: string) (label: string) (value: string) : Node<obj> =
+  let ctor =
+    if isPrimary then
+      Fuaran.primaryButton
+    else
+      Fuaran.secondaryButton
+
+  ctor
     ("ex-toggle-" + slug)
     { Defaults.button<obj> with
         Label = TextSource.Literal label
-        OnClick = Action.setState "gallery.mode" (Fuaran.Core.JStr value)
-        Variant = variant }
+        OnClick = Action.setState "gallery.mode" (Fuaran.Core.JStr value) }
 
 let private modeToggle: Node<obj> =
   Fuaran.card
@@ -490,9 +477,7 @@ let private modeToggle: Node<obj> =
               "ex-toggle-buttons"
               { Defaults.stack with
                   Orientation = Orientation.Horizontal
-                  Children =
-                    [ modeButton "calm" "Calm" "calm" ButtonVariant.Primary
-                      modeButton "bold" "Bold" "bold" ButtonVariant.Secondary ] }
+                  Children = [ modeButton true "calm" "Calm" "calm"; modeButton false "bold" "Bold" "bold" ] }
             Fuaran.switch
               "ex-toggle-switch"
               { Defaults.switch<obj> with
@@ -504,19 +489,19 @@ let private modeToggle: Node<obj> =
                           Fuaran.callout
                             "ex-toggle-calm"
                             { Defaults.callout with
-                                Tone = ToneVariant.Info
                                 Heading = Some(TextSource.Literal "Calm")
                                 Body =
-                                  TextSource.Literal "Quiet tones, generous spacing, nothing shouting for attention." } }
+                                  TextSource.Literal "Quiet tones, generous spacing, nothing shouting for attention." }
+                          |> Node.withTone ToneVariant.Info }
                       { Match = Some "bold"
                         When = None
                         Child =
                           Fuaran.callout
                             "ex-toggle-bold"
                             { Defaults.callout with
-                                Tone = ToneVariant.Brand
                                 Heading = Some(TextSource.Literal "Bold")
-                                Body = TextSource.Literal "High contrast, tight rhythm, the headline doing the work." } } ]
+                                Body = TextSource.Literal "High contrast, tight rhythm, the headline doing the work." }
+                          |> Node.withTone ToneVariant.Brand } ]
                   Default = Fuaran.markdown "ex-toggle-none" "_Pick a mode above._" } ] }
 
 // ─── Forms – a signup form (Form + declarative fields) ────────────────────────
@@ -582,8 +567,7 @@ let private regionalReview: Node<obj> =
           [ Fuaran.heading
               "ex-regional-title"
               { Level = 1
-                Text = TextSource.Literal "Regional review"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Regional review" }
             Fuaran.chart
               "ex-regional-chart"
               { Defaults.chart<obj> with
@@ -641,8 +625,8 @@ let private regionalReview: Node<obj> =
                         { Defaults.labelValueRow with
                             Label = TextSource.Literal "Cardiff (West)"
                             Value = Binding.Static(Some 65200.0)
-                            Format = CellFormat.Currency("GBP", None, None)
-                            Emphasis = true } ] }
+                            Format = CellFormat.Currency("GBP", None, None) }
+                      |> Node.withEmphasis Emphasis.Loud ] }
             Fuaran.map
               "ex-regional-map"
               { Defaults.map<obj> with
@@ -681,8 +665,8 @@ let private priceBoard: Node<obj> =
               { Defaults.metric with
                   Label = TextSource.Literal "List price"
                   Value = price
-                  Format = CellFormat.Currency("GBP", None, None)
-                  Tone = ToneVariant.Brand }
+                  Format = CellFormat.Currency("GBP", None, None) }
+            |> Node.withTone ToneVariant.Brand
             Fuaran.labelValueRow
               "ex-price-row"
               { Defaults.labelValueRow with
@@ -711,8 +695,8 @@ let private capabilityCard: Node<obj> =
               { Defaults.metric with
                   Label = TextSource.Literal "Value at risk (95%)"
                   Value = binding.invoke "risk.var" [ "confidence", "0.95"; "horizonDays", "1" ]
-                  Format = CellFormat.Currency("GBP", None, None)
-                  Tone = ToneVariant.Warning }
+                  Format = CellFormat.Currency("GBP", None, None) }
+            |> Node.withTone ToneVariant.Warning
             |> Node.onLoading (Fuaran.skeleton "ex-invoke-pending" 1) ] }
 
 // ─── Fragments – declare a subtree once, expand it anywhere ───────────────────
@@ -725,8 +709,7 @@ let private fragmentBoard: Node<obj> =
           [ Fuaran.heading
               "ex-fragment-title"
               { Level = 2
-                Text = TextSource.Literal "Declare once, expand anywhere"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Declare once, expand anywhere" }
             Fuaran.markdown
               "ex-fragment-note"
               "The card below is declared **once**. Each expansion namespaces the interior ids under its own, so three copies of one subtree stay individually addressable – which is what lets a targeted edit reach exactly one of them."
@@ -784,11 +767,11 @@ let private resilientPage: Node<obj> =
                   Fuaran.callout
                     "ex-boundary-fallback"
                     { Defaults.callout with
-                        Tone = ToneVariant.Warning
                         Heading = Some(TextSource.Literal "Feed unavailable")
                         Body =
                           TextSource.Literal
-                            "The live figures could not be drawn. Everything else on this page still works." } } ] }
+                            "The live figures could not be drawn. Everything else on this page still works." }
+                  |> Node.withTone ToneVariant.Warning } ] }
 
 // ─── Accessibility – roles and a live region, authored in the tree ────────────
 
@@ -800,8 +783,7 @@ let private accessibleForm: Node<obj> =
           [ Fuaran.heading
               "ex-a11y-title"
               { Level = 1
-                Text = TextSource.Literal "Book a callback"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Book a callback" }
             Fuaran.form
               "ex-a11y-form"
               { Defaults.form<obj> with
@@ -858,8 +840,7 @@ let private fileExplorer: Node<obj> =
           [ Fuaran.heading
               "ex-tree-title"
               { Level = 1
-                Text = TextSource.Literal "Project"
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "Project" }
             Fuaran.markdown
               "ex-tree-note"
               "Which branches are open, and which node is selected, are **state slots** named by the tree itself – so the host writes them, a permalink restores them, and a targeted edit can address them. There is no tree widget holding private state anywhere."

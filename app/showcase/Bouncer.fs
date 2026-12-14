@@ -205,8 +205,7 @@ let private xssHeading: Node<unit> =
   Fuaran.heading
     "atk-xss"
     { Level = 4
-      Text = TextSource.Literal "<script>alert('pwned')</script>"
-      Variant = HeadingVariant.Standard }
+      Text = TextSource.Literal "<script>alert('pwned')</script>" }
 
 [<Emit("document.querySelectorAll('.bnc-sandbox script').length")>]
 let private sandboxScriptCount () : int = jsNative

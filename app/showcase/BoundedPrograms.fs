@@ -166,95 +166,83 @@ let overCascadeAction: Action<obj> =
 let authoredTargetTree: Node<obj> =
   Fuaran.box
     "bp-prog-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
-      Role = BoxRole.Card
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Target UI tree — live projection of the wire-decoded program")
-      Children =
-        [ Fuaran.box
-            "bp-prog-badges"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ Fuaran.badge
-                    "bp-prog-stage"
-                    { Label = TextSource.Bound(Binding.State("workflow.stage", None))
-                      Variant = BadgeVariant.Brand }
-                  Fuaran.badge
-                    "bp-prog-mode"
-                    { Label = TextSource.Bound(Binding.State("workflow.mode", None))
-                      Variant = BadgeVariant.Info } ] }
-          Fuaran.box
-            "bp-prog-metrics"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ Fuaran.metric
-                    "bp-prog-step-metric"
-                    { Defaults.metric with
-                        Label = TextSource.Literal "Workflow step"
-                        Value = Binding.State("workflow.step", None)
-                        Format = CellFormat.Number(Some 0, None)
-                        Subtext = Some(TextSource.Literal "Bounded at 4 stages") }
-                  Fuaran.metric
-                    "bp-prog-spent-metric"
-                    { Defaults.metric with
-                        Label = TextSource.Literal "Effects spent"
-                        Value = Binding.State("budget.spent", None)
-                        Format = CellFormat.Number(Some 0, None)
-                        Subtext = Some(TextSource.Literal "Max 3 gated effects") }
-                  Fuaran.metric
-                    "bp-prog-rem-metric"
-                    { Defaults.metric with
-                        Label = TextSource.Literal "Effects remaining"
-                        Value = Binding.State("budget.remaining", None)
-                        Format = CellFormat.Number(Some 0, None)
-                        Subtext = Some(TextSource.Literal "Action.Require halts at 0") } ] }
-          Fuaran.progress
-            "bp-prog-progress"
-            { Defaults.progress with
-                Fraction = Binding.State("budget.fraction", None)
-                Label = Some(TextSource.Literal "Remaining effect budget (max 3)")
-                Tone = ToneVariant.Brand }
-          Fuaran.callout
-            "bp-prog-last-effect"
-            { Defaults.callout with
-                Tone = ToneVariant.Info
-                Heading = Some(TextSource.Literal "Latest gated ClientEffect payload")
-                Body = TextSource.Bound(Binding.State("effect.last", None)) }
-          Fuaran.box
-            "bp-prog-actions"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ Fuaran.button
-                    StepForwardNodeId
-                    { Defaults.button<obj> with
-                        Label = TextSource.Literal "Advance stage (reversible)"
-                        Variant = ButtonVariant.Primary
-                        OnClick = stepForwardAction }
-                  Fuaran.button
-                    DispatchEffectNodeId
-                    { Defaults.button<obj> with
-                        Label = TextSource.Literal "Dispatch gated effect (−1 budget)"
-                        Variant = ButtonVariant.Secondary
-                        OnClick = dispatchEffectAction }
-                  Fuaran.button
-                    OverCascadeNodeId
-                    { Defaults.button<obj> with
-                        Label = TextSource.Literal "Runaway 9-step cascade"
-                        Variant = ButtonVariant.Destructive
-                        OnClick = overCascadeAction } ] } ] }
+    { Defaults.box<obj> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Target UI tree — live projection of the wire-decoded program")
+        Children =
+          [ Fuaran.box
+              "bp-prog-badges"
+              { Defaults.box<obj> with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+                  Role = BoxRole.Group
+                  Children =
+                    [ Fuaran.badge "bp-prog-stage" { Label = TextSource.Bound(Binding.State("workflow.stage", None)) }
+                      |> Node.withTone ToneVariant.Brand
+                      Fuaran.badge "bp-prog-mode" { Label = TextSource.Bound(Binding.State("workflow.mode", None)) }
+                      |> Node.withTone ToneVariant.Info ] }
+            Fuaran.box
+              "bp-prog-metrics"
+              { Defaults.box<obj> with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+                  Role = BoxRole.Group
+                  Children =
+                    [ Fuaran.metric
+                        "bp-prog-step-metric"
+                        { Defaults.metric with
+                            Label = TextSource.Literal "Workflow step"
+                            Value = Binding.State("workflow.step", None)
+                            Format = CellFormat.Number(Some 0, None)
+                            Subtext = Some(TextSource.Literal "Bounded at 4 stages") }
+                      Fuaran.metric
+                        "bp-prog-spent-metric"
+                        { Defaults.metric with
+                            Label = TextSource.Literal "Effects spent"
+                            Value = Binding.State("budget.spent", None)
+                            Format = CellFormat.Number(Some 0, None)
+                            Subtext = Some(TextSource.Literal "Max 3 gated effects") }
+                      Fuaran.metric
+                        "bp-prog-rem-metric"
+                        { Defaults.metric with
+                            Label = TextSource.Literal "Effects remaining"
+                            Value = Binding.State("budget.remaining", None)
+                            Format = CellFormat.Number(Some 0, None)
+                            Subtext = Some(TextSource.Literal "Action.Require halts at 0") } ] }
+            (Fuaran.progress
+              "bp-prog-progress"
+              { Defaults.progress with
+                  Fraction = Binding.State("budget.fraction", None)
+                  Label = Some(TextSource.Literal "Remaining effect budget (max 3)") }
+             |> Node.withTone ToneVariant.Brand)
+            (Fuaran.callout
+              "bp-prog-last-effect"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Latest gated ClientEffect payload")
+                  Body = TextSource.Bound(Binding.State("effect.last", None)) }
+             |> Node.withTone ToneVariant.Info)
+            Fuaran.box
+              "bp-prog-actions"
+              { Defaults.box<obj> with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+                  Role = BoxRole.Group
+                  Children =
+                    [ Fuaran.primaryButton
+                        StepForwardNodeId
+                        { Defaults.button<obj> with
+                            Label = TextSource.Literal "Advance stage (reversible)"
+                            OnClick = stepForwardAction }
+                      Fuaran.secondaryButton
+                        DispatchEffectNodeId
+                        { Defaults.button<obj> with
+                            Label = TextSource.Literal "Dispatch gated effect (−1 budget)"
+                            OnClick = dispatchEffectAction }
+                      Fuaran.destructiveButton
+                        OverCascadeNodeId
+                        { Defaults.button<obj> with
+                            Label = TextSource.Literal "Runaway 9-step cascade"
+                            OnClick = overCascadeAction } ] } ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 /// Canonical wire bytes of the authored target program.
 let programWireJson: string = CJson.encodeNode authoredTargetTree
@@ -436,7 +424,11 @@ let dispatchNode (nodeId: string) (session: ProgramSession) : ProgramSession =
 
   let actionOpt = actionOnNode session.Program.BaseTree nodeId
   let cost = actionOpt |> Option.map Budget.actionCascadeCost |> Option.defaultValue 0
-  let isRev = actionOpt |> Option.map (CoreActions.reversible UiWitness.witness) |> Option.defaultValue false
+
+  let isRev =
+    actionOpt
+    |> Option.map (CoreActions.reversible UiWitness.witness)
+    |> Option.defaultValue false
 
   let nextProgram, output = Program.handleEvent session.Program ev
   let remAfter = readIntKey "budget.remaining" nextProgram.Store
@@ -523,18 +515,17 @@ let dispatchNode (nodeId: string) (session: ProgramSession) : ProgramSession =
           LastHalted = true
           LastRefusal = Some diagReason }
     else
-      let newPerformed =
-        if List.isEmpty output.Denials then
-          output.Effects
-        else
-          []
+      let newPerformed = if List.isEmpty output.Denials then output.Effects else []
 
       let kind, tone, heading, summary =
         if not (List.isEmpty output.Effects) then
           let effText = output.Effects |> List.map formatEffect |> String.concat "; "
 
           StepKind.GatedEffect,
-          (if remAfter = 0 then ToneVariant.Warning else ToneVariant.Info),
+          (if remAfter = 0 then
+             ToneVariant.Warning
+           else
+             ToneVariant.Info),
           sprintf "Gated effect performed (%d of %d budget remaining)" remAfter MaxEffectBudget,
           sprintf "%s · %d diff ops · one-way Leaf (outside reversible fragment)." effText diffOps.Length
         else
@@ -545,9 +536,7 @@ let dispatchNode (nodeId: string) (session: ProgramSession) : ProgramSession =
           StepKind.ReversibleForward,
           ToneVariant.Success,
           sprintf "Reversible step #%d committed -> %s (%s)" step stage mode,
-          sprintf
-            "Janus exit assertion held · %d diff ops · Bennett trace recorded and restorable."
-            diffOps.Length
+          sprintf "Janus exit assertion held · %d diff ops · Bennett trace recorded and restorable." diffOps.Length
 
       let entry: TraceEntry =
         { Seq = nextSeq
@@ -614,7 +603,9 @@ let reverseLastStep (session: ProgramSession) : ProgramSession =
         LastHalted = false
         LastRefusal = Some reason }
 
-  | { Inverse = None; Label = lbl; NodeId = nid } :: _ ->
+  | { Inverse = None
+      Label = lbl
+      NodeId = nid } :: _ ->
     let reason =
       sprintf
         "Cannot reverse '%s': WriteToClipboard is a Leaf outside BoundedActions.reversible — emitted effects are one-way."
@@ -643,8 +634,12 @@ let reverseLastStep (session: ProgramSession) : ProgramSession =
         LastHalted = false
         LastRefusal = Some reason }
 
-  | { Inverse = Some inv; Label = lbl; NodeId = nid; InverseShape = shape } :: rest ->
-    let outcome = CoreActions.runReversed UiWitness.witness nid inv session.Program.Store
+  | { Inverse = Some inv
+      Label = lbl
+      NodeId = nid
+      InverseShape = shape } :: rest ->
+    let outcome =
+      CoreActions.runReversed UiWitness.witness nid inv session.Program.Store
 
     if outcome.Halted then
       let reason =
@@ -675,12 +670,7 @@ let reverseLastStep (session: ProgramSession) : ProgramSession =
       let remAfter = readIntKey "budget.remaining" outcome.Store
 
       let summary =
-        sprintf
-          "BoundedActions.runReversed restored step %d (%s · %s) via %d diff ops."
-          step
-          stage
-          mode
-          diffOps.Length
+        sprintf "BoundedActions.runReversed restored step %d (%s · %s) via %d diff ops." step stage mode diffOps.Length
 
       let entry: TraceEntry =
         { Seq = nextSeq
@@ -739,54 +729,58 @@ type private Msg =
 let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
   Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
-let private uiButton (id: string) (label: string) (variant: ButtonVariant) (disabled: bool) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+let private uiButton
+  (id: string)
+  (label: string)
+  (ctor: string -> ButtonSpec<'msg> -> Node<'msg>)
+  (disabled: bool)
+  (msg: 'msg)
+  : Node<'msg> =
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = variant
         Disabled = if disabled then Some(Binding.Static(Some true)) else None
         OnClick = Action.dispatch msg }
 
 let private uiRow (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 let private uiStack (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
-let private uiBadge (id: string) (variant: BadgeVariant) (label: string) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = variant }
+let private uiBadge (id: string) (tone: ToneVariant) (label: string) : Node<'msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
 let private uiCallout (id: string) (tone: ToneVariant) (heading: string) (body: string) : Node<'msg> =
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = Some(TextSource.Literal heading)
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
 let private uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
   let esc (s: string) = s.Replace("|", "\\|")
   let hdrLine = "| " + String.concat " | " (headers |> List.map esc) + " |"
-  let sepLine = "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
-  let bodyLines = rows |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
+  let sepLine =
+    "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
+
+  let bodyLines =
+    rows
+    |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
   Fuaran.markdown id (String.concat "\n" (hdrLine :: sepLine :: bodyLines))
 
 /// Wire host click-forwarding onto the three button nodes inside the resolved
@@ -843,9 +837,9 @@ let private BoundedProgramsView () : ReactElement =
     else ToneVariant.Success
 
   let budgetBadgeVariant =
-    if remaining = 0 then BadgeVariant.Critical
-    elif remaining = 1 then BadgeVariant.Warning
-    else BadgeVariant.Success
+    if remaining = 0 then ToneVariant.Critical
+    elif remaining = 1 then ToneVariant.Warning
+    else ToneVariant.Success
 
   let canReverseTop =
     match session.UndoStack with
@@ -865,14 +859,17 @@ let private BoundedProgramsView () : ReactElement =
       [ uiRow
           "bp-badges-row"
           8
-          [ uiBadge "bp-b-wire" BadgeVariant.Success "WireTree decoded (0 closures)"
-            uiBadge "bp-b-stage" BadgeVariant.Brand (sprintf "Stage: %s (%d/%d)" curStage curStep MaxWorkflowSteps)
-            uiBadge "bp-b-mode" BadgeVariant.Info (sprintf "Mode: %s" curMode)
+          [ uiBadge "bp-b-wire" ToneVariant.Success "WireTree decoded (0 closures)"
+            uiBadge "bp-b-stage" ToneVariant.Brand (sprintf "Stage: %s (%d/%d)" curStage curStep MaxWorkflowSteps)
+            uiBadge "bp-b-mode" ToneVariant.Info (sprintf "Mode: %s" curMode)
             uiBadge "bp-b-budget" budgetBadgeVariant (sprintf "Effect budget: %d/%d left" remaining MaxEffectBudget)
             uiBadge
               "bp-b-closure"
-              BadgeVariant.Success
-              (sprintf "Closure: %.0f%% (%d exits)" (float demandedProjection.Closure.BasisPoints / 100.0) demandedProjection.Closure.Exits) ]
+              ToneVariant.Success
+              (sprintf
+                "Closure: %.0f%% (%d exits)"
+                (float demandedProjection.Closure.BasisPoints / 100.0)
+                demandedProjection.Closure.Exits) ]
         uiRow
           "bp-metrics-row"
           12
@@ -882,8 +879,8 @@ let private BoundedProgramsView () : ReactElement =
                   Label = TextSource.Literal "Remaining effect budget"
                   Value = Binding.Static(Some(float remaining))
                   Format = CellFormat.Number(Some 0, None)
-                  Tone = budgetTone
                   Subtext = Some(TextSource.Literal(sprintf "%d of %d spent" spent MaxEffectBudget)) }
+            |> Node.withTone budgetTone
             Fuaran.metric
               "bp-m-performed"
               { Defaults.metric with
@@ -907,44 +904,37 @@ let private BoundedProgramsView () : ReactElement =
                   Subtext =
                     Some(
                       TextSource.Literal(
-                        if canReverseTop then
-                          "Top step is reversible"
-                        elif List.isEmpty session.UndoStack then
-                          "At genesis"
-                        else
-                          "Top step is one-way effect"
+                        if canReverseTop then "Top step is reversible"
+                        elif List.isEmpty session.UndoStack then "At genesis"
+                        else "Top step is one-way effect"
                       )
                     ) } ]
         Fuaran.progress
           "bp-budget-progress"
           { Defaults.progress with
               Fraction = Binding.Static(Some fraction)
-              Tone = budgetTone
-              Label = Some(TextSource.Literal(sprintf "Finite effect budget: %d of %d remaining" remaining MaxEffectBudget)) }
+              Label =
+                Some(TextSource.Literal(sprintf "Finite effect budget: %d of %d remaining" remaining MaxEffectBudget)) }
+        |> Node.withTone budgetTone
         uiRow
           "bp-controls-row"
           8
-          [ uiButton "bp-step-forward" "Step forward" ButtonVariant.Primary false (Msg.FireNode StepForwardNodeId)
+          [ uiButton "bp-step-forward" "Step forward" Fuaran.primaryButton false (Msg.FireNode StepForwardNodeId)
             uiButton
               "bp-dispatch-effect"
               "Dispatch gated effect"
-              ButtonVariant.Secondary
+              Fuaran.secondaryButton
               false
               (Msg.FireNode DispatchEffectNodeId)
-            uiButton "bp-exhaust-budget" "Exhaust budget" ButtonVariant.Destructive false Msg.ExhaustBudget
+            uiButton "bp-exhaust-budget" "Exhaust budget" Fuaran.destructiveButton false Msg.ExhaustBudget
             uiButton
               "bp-over-cascade"
               "Over-cascade (9 > 8)"
-              ButtonVariant.Destructive
+              Fuaran.destructiveButton
               false
               (Msg.FireNode OverCascadeNodeId)
-            uiButton
-              "bp-reverse-step"
-              undoLabel
-              ButtonVariant.Secondary
-              (List.isEmpty session.UndoStack)
-              Msg.ReverseStep
-            uiButton "bp-reset" "Reset" ButtonVariant.Tertiary false Msg.Reset ]
+            uiButton "bp-reverse-step" undoLabel Fuaran.secondaryButton (List.isEmpty session.UndoStack) Msg.ReverseStep
+            uiButton "bp-reset" "Reset" Fuaran.tertiaryButton false Msg.Reset ]
         uiCallout "bp-verdict" session.LastTone session.LastHeading session.LastSummary
         attachPreviewClicks session.Program.Resolved ]
 
@@ -956,7 +946,13 @@ let private BoundedProgramsView () : ReactElement =
 
   let traceRows =
     if List.isEmpty session.Trace then
-      [ [ "`#0`"; "Genesis"; "`0`"; "initial"; "Program booted via Program.mkBoundedStrict"; sprintf "`%d/%d`" MaxEffectBudget MaxEffectBudget; "—" ] ]
+      [ [ "`#0`"
+          "Genesis"
+          "`0`"
+          "initial"
+          "Program booted via Program.mkBoundedStrict"
+          sprintf "`%d/%d`" MaxEffectBudget MaxEffectBudget
+          "—" ] ]
     else
       session.Trace
       |> List.rev
@@ -986,8 +982,7 @@ let private BoundedProgramsView () : ReactElement =
 
   let denyAllSummary =
     match denyAllStrictResult with
-    | Error findings ->
-      findings |> List.map CoreDemanded.describe |> String.concat "; "
+    | Error findings -> findings |> List.map CoreDemanded.describe |> String.concat "; "
     | Ok _ -> "admitted"
 
   let strictRegSummary =
@@ -1001,12 +996,30 @@ let private BoundedProgramsView () : ReactElement =
     |> String.concat ", "
 
   let contractRows =
-    [ [ "`prog-step-forward`"; sprintf "`%d` (≤ %d)" (Budget.actionCascadeCost stepForwardAction) programBudget.MaxActions; "`true` (Janus Choose + Require + SetState)"; "Advances stage & toggles mode reversibly" ]
-      [ "`prog-dispatch-effect`"; sprintf "`%d` (≤ %d)" (Budget.actionCascadeCost dispatchEffectAction) programBudget.MaxActions; "`false` (WriteToClipboard Leaf)"; "Guarded by `budget.spent < 3`; halts at 0" ]
-      [ "`prog-over-cascade`"; sprintf "`%d` (> %d)" (Budget.actionCascadeCost overCascadeAction) programBudget.MaxActions; "`true` (9 SetStates)"; "Refused pre-fold with `BudgetExceeded`" ]
-      [ "Static `Demanded.ofTree`"; sprintf "`%d` effects · `%d` exits" demandedProjection.Effects.Length demandedProjection.Closure.Exits; sprintf "`%d` bps closed" demandedProjection.Closure.BasisPoints; "Namespaces: " + namespacesSummary ]
-      [ "`mkBoundedStrict` (denyAll)"; "Default-deny host"; "Refused before render"; denyAllSummary ]
-      [ "`mkBoundedStrict` (registered)"; "WriteToClipboard gated"; "Admitted"; strictRegSummary ] ]
+    [ [ "`prog-step-forward`"
+        sprintf "`%d` (≤ %d)" (Budget.actionCascadeCost stepForwardAction) programBudget.MaxActions
+        "`true` (Janus Choose + Require + SetState)"
+        "Advances stage & toggles mode reversibly" ]
+      [ "`prog-dispatch-effect`"
+        sprintf "`%d` (≤ %d)" (Budget.actionCascadeCost dispatchEffectAction) programBudget.MaxActions
+        "`false` (WriteToClipboard Leaf)"
+        "Guarded by `budget.spent < 3`; halts at 0" ]
+      [ "`prog-over-cascade`"
+        sprintf "`%d` (> %d)" (Budget.actionCascadeCost overCascadeAction) programBudget.MaxActions
+        "`true` (9 SetStates)"
+        "Refused pre-fold with `BudgetExceeded`" ]
+      [ "Static `Demanded.ofTree`"
+        sprintf "`%d` effects · `%d` exits" demandedProjection.Effects.Length demandedProjection.Closure.Exits
+        sprintf "`%d` bps closed" demandedProjection.Closure.BasisPoints
+        "Namespaces: " + namespacesSummary ]
+      [ "`mkBoundedStrict` (denyAll)"
+        "Default-deny host"
+        "Refused before render"
+        denyAllSummary ]
+      [ "`mkBoundedStrict` (registered)"
+        "WriteToClipboard gated"
+        "Admitted"
+        strictRegSummary ] ]
 
   let tracePanel =
     Exhibit.panel
@@ -1019,7 +1032,13 @@ let private BoundedProgramsView () : ReactElement =
             14
             [ uiTable
                 "bp-trace-table"
-                [ "Seq"; "Action"; "Cost"; "Fragment"; "Outcome / Refusal"; "Budget"; "Inverse shape" ]
+                [ "Seq"
+                  "Action"
+                  "Cost"
+                  "Fragment"
+                  "Outcome / Refusal"
+                  "Budget"
+                  "Inverse shape" ]
                 traceRows
               uiTable
                 "bp-contract-table"

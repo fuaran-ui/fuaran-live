@@ -3,37 +3,22 @@ module Fuaran.Showcase.Teleport
 // ============================================================================
 //  Teleport – the app is a value. Pillar: "the app is a value".
 //
-//  A small stateful signup wizard whose live state is unmistakable – rendered
-//  beside a LIVE BOARDING PASS: the whole app (typed tree + state) re-encoded
-//  on every edit into one deflate+base64url, digest-signed string, shown as a
-//  QR with its true byte count. The QR is not a link to the app; it IS the
-//  app, and it visibly reshapes as you type.
-//
-//  The bundle rides the URL FRAGMENT (never the query string), so it is never
-//  transmitted to any server – the static host only ever serves the player.
-//  Scanning the QR / opening the link / pasting the raw string all decode,
-//  digest-verify, and resume the exact mid-interaction moment. A same-origin
-//  hop window can carry edits BACK to the original window (round trip), a
-//  "flip one byte" vignette shows the decoder refusing a tampered bundle with
-//  the real typed error, and a localStorage save covers close-the-tab-and-
-//  come-back-tomorrow. No relay server anywhere.
-//
-//  The honesty of the claim (footer): the bytes are a genuine `Teleport.encode`
-//  of a genuine Fuaran `Node` tree + `Binding.State` map – the same canonical
-//  codec, digest-verified on arrival. Closures never ride the wire (only
-//  wire-survivable actions resume live); "continue on your phone" here is not
-//  a sync service, it falls out of the type system.
+//  Converted to pure-Fuaran MVU (`TreeView<Msg>`, zero Feliz, zero Html.*,
+//  zero Svg.*, zero React hooks, zero `[<Emit>]`). QR matrix rendered via
+//  pure `Fuaran.UI` `Drawing` (`Shape.Rectangle` run-length modules).
 // ============================================================================
 
+open System
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
+open Fuaran.ClientEffects
+open Fuaran.MVU
+open Fuaran.MVU.Browser
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
+open Fuaran.UI.MVU
 
 // ─── The exemplar wizard state ──────────────────────────────────────────────
 
@@ -66,85 +51,56 @@ let internal seed: Wizard =
 
 let private clampStep (i: int) : int = max 0 (min (stepCount - 1) i)
 
-// ─── Interop – URL, localStorage, clipboard, windows, QR ────────────────────
+// ─── Interop (teleport-qr.ts) ───────────────────────────────────────────────
 
-// (The receiver origin is resolved by teleport-qr.ts – localStorage dev
-// override → build-time VITE_RECEIVER_ORIGIN → this page's own origin.)
+type private QrMatrixJs =
+  abstract count: int
+  abstract runs: int array
 
-[<Emit("window.localStorage.getItem($0)")>]
-let private lsGet (key: string) : string = jsNative
-
-[<Emit("window.localStorage.setItem($0, $1)")>]
-let private lsSet (key: string) (value: string) : unit = jsNative
-
-[<Emit("window.localStorage.removeItem($0)")>]
-let private lsRemove (key: string) : unit = jsNative
-
-
-// replaceState (not location.hash assignment) – updates the address bar
-// without pushing history entries or firing hashchange, so the live pass can
-// mirror into the URL without re-triggering the receive path.
-[<Emit("window.history.replaceState(null, \"\", $0)")>]
-let private replaceUrl (hash: string) : unit = jsNative
-
-// The site page hops into a NAMED window ("fuaran-teleport-hop"): repeated
-// hops re-navigate the same popup (its hashchange listener receives each new
-// bundle) instead of spawning windows. The receiver hops onward with "_blank"
-// – a named window would match ITSELF and self-navigate.
-[<Emit("window.open($0, $1)")>]
-let private windowOpen (url: string) (target: string) : unit = jsNative
-
-[<Emit("window.close()")>]
-let private closeSelf () : unit = jsNative
-
-/// A GIF data-URL QR of `text`, or "" when the text overflows a single QR.
-let private qrDataUrl (text: string) (cell: int) : string = import "qrDataUrl" "./teleport-qr.ts"
-
+let private qrMatrix (text: string) : QrMatrixJs = import "qrMatrix" "./teleport-qr.ts"
 let private hasOpener () : bool = import "hasOpener" "./teleport-qr.ts"
 
 let private hopBack (hash: string) (encoded: string) : bool = import "hopBack" "./teleport-qr.ts"
 
-/// Where bundles land (two-origin mode): localStorage dev override
-/// ("fuaran-receiver-origin") → build-time VITE_RECEIVER_ORIGIN → own origin.
 let private receiverOrigin () : string =
   import "receiverOrigin" "./teleport-qr.ts"
 
+let private currentHash () : string = import "currentHash" "./teleport-qr.ts"
+
+let private replaceUrlHash (hash: string) : unit =
+  import "replaceUrlHash" "./teleport-qr.ts"
+
+let private openHopWindow (url: string) (target: string) : unit =
+  import "openHopWindow" "./teleport-qr.ts"
+
+let private closeWindow () : unit = import "closeWindow" "./teleport-qr.ts"
+
+let private listenTeleportMessage (onEncoded: string -> unit) : unit -> unit =
+  import "listenTeleportMessage" "./teleport-qr.ts"
+
+[<Literal>]
 let private savedKey = "fuaran-teleport-save"
 
+[<Literal>]
+let private passDebounceLabel = "encode-pass"
+
 // ─── The fragment carries the app ───────────────────────────────────────────
-//  Everything before the '#' is sent to the server in the HTTP request; the
-//  fragment never is. Riding the bundle on the fragment makes "nothing was
-//  uploaded" a checkable fact, not a policy claim.
-//
-//  Two fragment shapes exist: the site page's `#/demo/teleport?t=FT1…` (the
-//  hash router owns the path part) and the bare receiver's `#t=FT1…` (no
-//  router – the whole fragment is payload). The reader tolerates both, so a
-//  bundle can land on either page whichever way it travelled.
 
 let private teleportHash (encoded: string) : string = "#/demo/teleport?t=" + encoded
-
 let private receiverHash (encoded: string) : string = "#t=" + encoded
 
-/// The share target – QR, copy-link, and hop all point at the BARE RECEIVER:
-/// a visibly vacant second document (possibly on a different origin – the
-/// two-origin mode) that materializes whatever arrives.
 let private receiverUrlOf (encoded: string) : string =
   receiverOrigin () + "/receiver.html" + receiverHash encoded
 
-/// Cut a payload at the first `&` – the bundle itself is base64url (no `&`),
-/// so anything after one is a further fragment param, not app bytes.
 let private untilAmp (s: string) : string =
   let j = s.IndexOf '&'
   if j >= 0 then s.Substring(0, j) else s
 
-/// Read a bundle out of the current fragment, whichever shape carried it.
-let private tryReadPayload () : string option =
-  let h: string = Browser.Dom.window.location.hash
+let private tryReadPayloadFrom (h: string) : string option =
   let marker = "t=" + Teleport.FormatPrefix
   let i = h.IndexOf marker
   if i >= 0 then Some(untilAmp (h.Substring(i + 2))) else None
 
-/// Accept a pasted raw `FT1.…` string OR a whole teleport link (either shape).
 let private extractPayload (raw: string) : string =
   let s = raw.Trim()
   let i = s.IndexOf("t=" + Teleport.FormatPrefix)
@@ -154,7 +110,7 @@ let private extractPayload (raw: string) : string =
 
 let private fieldLine (label: string) (value: string) : string =
   let shown =
-    if System.String.IsNullOrWhiteSpace value then
+    if String.IsNullOrWhiteSpace value then
       "_(not yet entered)_"
     else
       value
@@ -181,17 +137,15 @@ let internal exemplarTree (w: Wizard) : Node<unit> =
             Fuaran.markdown "tp-progress" progress
             Fuaran.box
               "tp-fields"
-              { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-                Role = BoxRole.Group
-                KeepTogether = false
-                BreakBefore = false
-                Heading = None
-                Children =
-                  [ Fuaran.markdown "tp-f-name" (fieldLine "Name" w.Name)
-                    Fuaran.markdown "tp-f-email" (fieldLine "Email" w.Email)
-                    Fuaran.markdown "tp-f-plan" (fieldLine "Plan" w.Plan)
-                    Fuaran.markdown "tp-f-referral" (fieldLine "Heard via" w.Referral)
-                    Fuaran.markdown "tp-f-team" (fieldLine "Team size" w.TeamSize) ] } ] }
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                  Role = BoxRole.Group
+                  Children =
+                    [ Fuaran.markdown "tp-f-name" (fieldLine "Name" w.Name)
+                      Fuaran.markdown "tp-f-email" (fieldLine "Email" w.Email)
+                      Fuaran.markdown "tp-f-plan" (fieldLine "Plan" w.Plan)
+                      Fuaran.markdown "tp-f-referral" (fieldLine "Heard via" w.Referral)
+                      Fuaran.markdown "tp-f-team" (fieldLine "Team size" w.TeamSize) ] } ] }
 
 // ─── Wizard state ⇄ teleport bundle ─────────────────────────────────────────
 
@@ -243,20 +197,7 @@ let internal errorText (e: TeleportError) : string =
   | TeleportError.TreeInvalid _ -> "The decoded app has broken node identity."
 
 // ─── Decode → mount ─────────────────────────────────────────────────────────
-//  A bundle carries its own TREE, and the host mounts THAT tree. The state
-//  rides alongside it and resumes the wizard chrome, but the state is not
-//  what gets rendered: re-deriving this page's exemplar from the arriving
-//  state – which is all the receive path used to read – silently discards
-//  every app that is not this page's own signup wizard. A bundle built by any
-//  other conformant host then decoded, digest-verified, had its digest
-//  announced, and was replaced on screen by the very exemplar it arrived to
-//  displace.
 
-/// What a decoded bundle mounts. `Foreign` is true when the arriving tree is
-/// NOT this page's exemplar for the arriving state – a genuinely foreign app,
-/// which this page's wizard controls cannot drive and which is re-shared as
-/// the exact bytes it arrived as (re-encoding it here would hand onward a
-/// different app under a different digest from the one just announced).
 type Mount =
   { Tree: Node<obj>
     Digest: string
@@ -279,17 +220,7 @@ let private ticketStub (s: string) : string =
   if s.Length > 26 then s.Substring(0, 26) + "…" else s
 
 // ─── The tamper vignette ────────────────────────────────────────────────────
-//  Open the sealed envelope, flip ONE content byte (the digest field is left
-//  untouched), seal it back up – exactly what corruption or tampering between
-//  devices produces. The decoder recomputes the digest over the whole envelope
-//  on arrival, so the altered bundle must refuse to resume.
 
-/// Flip one content character inside the envelope, keeping the JSON – and the
-/// tree inside it – structurally valid, so what the decoder refuses on is the
-/// DIGEST and not a parse error. The exemplar's own heading gives the vignette
-/// its readable copy; any other app (one that arrived from another host, which
-/// this page cannot know the content of) has the first character of its first
-/// node id flipped instead – equally one byte, equally valid, equally refused.
 let internal tamperOneByte (encoded: string) : Result<string * string, string> =
   let flipFirstId (envelope: string) : Result<string * string, string> =
     let marker = "\"id\":\""
@@ -301,11 +232,7 @@ let internal tamperOneByte (encoded: string) : Result<string * string, string> =
       let at = i + marker.Length
       let c = envelope.[at]
 
-      let swapped =
-        if System.Char.IsUpper c then
-          System.Char.ToLower c
-        else
-          System.Char.ToUpper c
+      let swapped = if Char.IsUpper c then Char.ToLower c else Char.ToUpper c
 
       if swapped = c then
         Error "the first node id starts with a character that cannot be flipped"
@@ -342,12 +269,13 @@ let internal tamperRefusal (e: TeleportError) : string =
       (recomputed.Substring(0, 8))
   | other -> errorText other
 
-// ─── Live pass + arrival state ──────────────────────────────────────────────
+// ─── Live pass + MVU state/effects/resources ────────────────────────────────
 
 type private Pass =
   { Encoded: string
     Url: string
-    Qr: string
+    QrCount: int
+    QrRuns: int array
     TreeJson: string }
 
 [<RequireQualifiedAccess>]
@@ -356,224 +284,311 @@ type private Arrival =
   | Received of digest: string * bytes: int
   | Failed of string
 
-// ─── The page (a Feliz function component with its own hooks) ────────────────
-//  One component, two hosts: `bare = false` is the site's Teleport page;
-//  `bare = true` is the RECEIVER (/receiver.html) – a visibly vacant second
-//  document that shows nothing but a waiting prompt until a bundle lands, then
-//  materializes the app. Same player, different world.
+type private Model =
+  { Bare: bool
+    Wizard: Wizard
+    Arrived: (Mount * string) option
+    Pass: Result<Pass, string> option
+    PassGeneration: int
+    Arrival: Arrival
+    ArrivedLive: bool
+    SavedExists: bool
+    Copied: string option
+    Tamper: (string * string) option
+    PasteText: string
+    LastWrittenHash: string }
 
-[<ReactComponent>]
-let private TeleportView (bare: bool) : ReactElement =
-  let wizard, setWizard = React.useState seed
-  // What a landed bundle mounted, with the exact bytes it landed as. `None`
-  // means this page's own live wizard owns the screen (the vacant receiver
-  // shows nothing at all until the first arrival).
-  let arrived, setArrived = React.useState (None: (Mount * string) option)
-  let pass, setPass = React.useState (None: Result<Pass, string> option)
-  let arrival, setArrival = React.useState Arrival.None
-  let arrivalKey, setArrivalKey = React.useState 0
-  // The bare receiver stays visibly vacant – no pass, no URL mirror, no app –
-  // until the first bundle lands.
-  let arrivedLive, setArrivedLive = React.useState (not bare)
-  let savedExists, setSavedExists = React.useState false
-  let copied, setCopied = React.useState (None: string option)
-  let tamper, setTamper = React.useState (None: (string * string) option)
-  let pasteText, setPasteText = React.useState ""
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetName of string
+  | SetEmail of string
+  | SetPlan of string
+  | SetReferral of string
+  | SetTeamSize of string
+  | StepBack
+  | StepNext
+  | UseDemoInstead
+  | SetPasteText of string
+  | MaterializePasted
+  | CopyLink
+  | CopyString
+  | Hop
+  | HopItBack
+  | ToggleTamper
+  | SaveForLater
+  | ResumeSaved
+  | DiscardSaved
+  | BrowserAnswer of StandardAnswer
+  | MessageBundle of string
+  | NoOp
 
-  // Stable refs – safe inside the mount-time hashchange closure.
-  // `lastWrittenHash` mirrors the fragment this window's CURRENT state
-  // encodes to (the live pass keeps it fresh); an incoming bundle is worth
-  // receiving exactly when it differs from that.
-  let lastWrittenHash = React.useRef ""
-  let arrivalCounter = React.useRef 0
+[<RequireQualifiedAccess>]
+type private TeleportEffect =
+  | Browser of StandardEffect
+  | ReplaceHash of string
+  | OpenWindow of url: string * target: string
+  | HopBack of hash: string * encoded: string
+  | CloseSelf
 
-  // Receive a bundle (fragment on load, a hashchange – a hop landing or a
-  // hop-back – or a pasted string): decode → digest-verify → resume. The
-  // arrival key remounts the live pane so the materialize animation replays.
-  let receive (encoded: string) : unit =
-    match Teleport.decode encoded with
-    | Ok d ->
-      setWizard (wizardOfState d.State)
-      // Mount the tree that ARRIVED – see `mountOf`. The state resumes the
-      // wizard chrome beside it; it is not what gets rendered.
-      setArrived (Some(mountOf d, encoded))
-      setArrival (Arrival.Received(d.Digest, encoded.Length))
-      setArrivedLive true
-      // Deterministic encode: the resumed state re-encodes to exactly
-      // this bundle, so record it as already-written up front (the live
-      // pass would land on the same value 350ms later anyway).
-      lastWrittenHash.current <- (if bare then receiverHash encoded else teleportHash encoded)
-      arrivalCounter.current <- arrivalCounter.current + 1
-      setArrivalKey arrivalCounter.current
-    | Error e -> setArrival (Arrival.Failed(errorText e))
+[<RequireQualifiedAccess>]
+type private TeleportResource =
+  | Browser of StandardResource
+  | WindowMessage
 
-  // Receive only what this window's current state does NOT already encode –
-  // a real landing, not our own echo. Compares in this host's own fragment
-  // shape (the shape `lastWrittenHash` records).
-  let receiveIfNew (enc: string) : unit =
-    let selfShape = if bare then receiverHash enc else teleportHash enc
+module private TeleportProtocol =
+  let private replaceKind: EffectKind =
+    { Id = "fuaran-teleport/replace-hash"
+      Shape = Shape.Signal
+      Classes = Set.singleton Standard.Navigation
+      Determinism = Set.empty
+      Answers = FirstParty
+      Replies = [] }
 
-    if selfShape <> lastWrittenHash.current then
-      receive enc
+  let private openWindowKind: EffectKind =
+    { Id = "fuaran-teleport/open-window"
+      Shape = Shape.Signal
+      Classes = Set.singleton Standard.Navigation
+      Determinism = Set.empty
+      Answers = FirstParty
+      Replies = [] }
 
-  // Mount: resume from the fragment if a bundle rode in; otherwise offer any
-  // saved session (site page only – a vacant host has nothing saved on it).
-  // Then keep listening on two return channels: a same-origin hop-back
-  // rewrites this window's fragment (hashchange IS the landing); a
-  // cross-origin hop-back arrives as a postMessage instead (a cross-origin
-  // popup cannot touch this window's fragment). The message's shape is
-  // checked loosely on purpose – the digest verification inside decode is
-  // the real gate, exactly as for a scanned QR or a pasted string.
-  React.useEffect (
-    (fun () ->
-      (match tryReadPayload () with
-       | Some enc -> receive enc
-       | None ->
-         if not bare then
-           let s = lsGet savedKey
+  let private hopBackKind: EffectKind =
+    { Id = "fuaran-teleport/hop-back"
+      Shape = Shape.Call
+      Classes = Set.singleton Standard.Writes
+      Determinism = Set.empty
+      Answers = FirstParty
+      Replies = [ "done" ] }
 
-           if not (System.String.IsNullOrEmpty s) then
-             setSavedExists true)
+  let private closeKind: EffectKind =
+    { Id = "fuaran-teleport/close-self"
+      Shape = Shape.Signal
+      Classes = Set.singleton Standard.Navigation
+      Determinism = Set.empty
+      Answers = FirstParty
+      Replies = [] }
 
-      let hashHandler =
-        fun (_: Browser.Types.Event) ->
-          match tryReadPayload () with
-          | Some enc -> receiveIfNew enc
-          | None -> ()
+  let private messageKind: EffectKind =
+    { Id = "fuaran-teleport/window-message"
+      Shape = Stream
+      Classes = Set.singleton Standard.Reads
+      Determinism = Set.empty
+      Answers = Untrusted "window.postMessage"
+      Replies = [ "bundle" ] }
 
-      let messageHandler =
-        fun (e: Browser.Types.Event) ->
-          let data: obj = e?data
-          let msgType: string = !!data?``type``
-          let enc: string = !!data?encoded
+  let customKinds: EffectKind list =
+    [ replaceKind; openWindowKind; hopBackKind; closeKind; messageKind ]
 
-          if msgType = "fuaran-teleport-bundle" && not (System.String.IsNullOrEmpty enc) then
-            receiveIfNew enc
+  let handleEffect (dom: Dom) (eff: TeleportEffect) : Handled<Msg> =
+    match eff with
+    | TeleportEffect.Browser se -> Performers.handle dom Msg.BrowserAnswer se
+    | TeleportEffect.ReplaceHash h ->
+      { Invocation =
+          { Kind = replaceKind.Id
+            Args = Some h
+            Destination = Local }
+        Perform = fun _ -> Signal(fun () -> replaceUrlHash h) }
+    | TeleportEffect.OpenWindow(url, target) ->
+      { Invocation =
+          { Kind = openWindowKind.Id
+            Args = Some url
+            Destination = Standard.destinationOf url }
+        Perform = fun _ -> Signal(fun () -> openHopWindow url target) }
+    | TeleportEffect.HopBack(h, enc) ->
+      { Invocation =
+          { Kind = hopBackKind.Id
+            Args = Some h
+            Destination = Local }
+        Perform =
+          fun _ ->
+            Reply(fun deliver ->
+              if hopBack h enc then
+                deliver "done" Msg.NoOp
+                closeWindow ()
+              else
+                deliver "done" Msg.NoOp) }
+    | TeleportEffect.CloseSelf ->
+      { Invocation =
+          { Kind = closeKind.Id
+            Args = None
+            Destination = Local }
+        Perform = fun _ -> Signal(fun () -> closeWindow ()) }
 
-      Browser.Dom.window.addEventListener ("hashchange", hashHandler)
-      Browser.Dom.window.addEventListener ("message", messageHandler)
+  let startResource (dom: Dom) (key: ResourceKey) (res: TeleportResource) : Started<Msg> =
+    match res with
+    | TeleportResource.Browser sr -> Performers.start dom Msg.BrowserAnswer key sr
+    | TeleportResource.WindowMessage ->
+      { Invocation =
+          { Kind = messageKind.Id
+            Args = None
+            Destination = Local }
+        Start =
+          fun emit ->
+            let unsub = listenTeleportMessage (fun enc -> emit "bundle" (Msg.MessageBundle enc))
 
-      { new System.IDisposable with
-          member _.Dispose() =
-            Browser.Dom.window.removeEventListener ("hashchange", hashHandler)
-            Browser.Dom.window.removeEventListener ("message", messageHandler) }),
-    [||]
-  )
+            { new IDisposable with
+                member _.Dispose() = unsub () } }
 
-  // The LIVE boarding pass: re-encode the whole app on every edit (debounced)
-  // and mirror it into the URL fragment via replaceState – the address bar
-  // always carries the current app, so refresh / bookmark / copy all capture
-  // this exact moment. Deterministic encode ⇒ an untouched arrival re-writes
-  // the identical string. The share surfaces (QR / copy / hop) point at the
-  // bare receiver. A vacant receiver runs no pass at all until a bundle lands
-  // (its URL must stay visibly empty – the vacancy is the claim).
-  React.useEffect (
-    (fun () ->
-      let id =
-        Browser.Dom.window.setTimeout (
-          (fun () ->
-            if arrivedLive then
-              match arrived with
-              // A bundle is mounted: the pass IS the bytes that landed, and
-              // the URL already carries them. Re-encoding here would hand
-              // onward a DIFFERENT app under a different digest from the one
-              // the arrival banner just announced.
-              | Some(m, enc) ->
-                let url = receiverUrlOf enc
+let private buildPass (arrived: (Mount * string) option) (wizard: Wizard) : Result<Pass, string> =
+  match arrived with
+  | Some(m, enc) ->
+    let url = receiverUrlOf enc
+    let qr = qrMatrix url
 
-                setPass (
-                  Some(
-                    Ok
-                      { Encoded = enc
-                        Url = url
-                        Qr = qrDataUrl url 4
-                        TreeJson = CanonicalJson.encodeNode m.Tree }
-                  )
-                )
-              | None ->
-                match encodeWizard wizard with
-                | Ok enc ->
-                  let url = receiverUrlOf enc
+    Ok
+      { Encoded = enc
+        Url = url
+        QrCount = qr.count
+        QrRuns = qr.runs
+        TreeJson = CanonicalJson.encodeNode m.Tree }
+  | None ->
+    match encodeWizard wizard with
+    | Ok enc ->
+      let url = receiverUrlOf enc
+      let qr = qrMatrix url
 
-                  setPass (
-                    Some(
-                      Ok
-                        { Encoded = enc
-                          Url = url
-                          Qr = qrDataUrl url 4
-                          TreeJson = CanonicalJson.encodeNode (exemplarTree wizard) }
-                    )
-                  )
+      Ok
+        { Encoded = enc
+          Url = url
+          QrCount = qr.count
+          QrRuns = qr.runs
+          TreeJson = CanonicalJson.encodeNode (exemplarTree wizard) }
+    | Error e -> Error(errorText e)
 
-                  let h = if bare then receiverHash enc else teleportHash enc
+let private receiveBundle (encoded: string) (model: Model) : Model =
+  match Teleport.decode encoded with
+  | Ok d ->
+    let h =
+      if model.Bare then
+        receiverHash encoded
+      else
+        teleportHash encoded
 
-                  if h <> lastWrittenHash.current then
-                    lastWrittenHash.current <- h
-                    replaceUrl h
-                | Error e -> setPass (Some(Error(errorText e)))),
-          350
-        )
+    let arrived = Some(mountOf d, encoded)
+    let passResult = buildPass arrived (wizardOfState d.State)
 
-      { new System.IDisposable with
-          member _.Dispose() = Browser.Dom.window.clearTimeout id }),
-    [| box wizard; box arrivedLive; box arrived |]
-  )
+    { model with
+        Wizard = wizardOfState d.State
+        Arrived = arrived
+        Arrival = Arrival.Received(d.Digest, encoded.Length)
+        ArrivedLive = true
+        Pass = Some passResult
+        LastWrittenHash = h }
+  | Error e ->
+    { model with
+        Arrival = Arrival.Failed(errorText e) }
 
-  // Editing the wizard hands the screen back to THIS page's app: the mounted
-  // arrival is released, so the live pass resumes re-encoding what the
-  // visitor is now driving rather than re-sharing bytes they have left behind.
-  let update (w: Wizard) : unit =
-    setWizard w
-    setArrived None
-    setCopied None
-    setTamper None
+let private receiveIfNew (enc: string) (model: Model) : Model =
+  let selfShape = if model.Bare then receiverHash enc else teleportHash enc
 
-  // Save what is on screen: the bytes a mounted arrival came in as, or – with
-  // nothing mounted – a fresh encode of the wizard the visitor is driving.
-  let saveForLater () : unit =
-    match arrived with
-    | Some(_, enc) ->
-      lsSet savedKey enc
-      setSavedExists true
-    | None ->
-      match encodeWizard wizard with
-      | Ok enc ->
-        lsSet savedKey enc
-        setSavedExists true
-      | Error _ -> ()
+  if selfShape <> model.LastWrittenHash then
+    receiveBundle enc model
+  else
+    model
 
-  let resumeSaved () : unit =
-    let s = lsGet savedKey
+let private schedulePass (model: Model) : Model * Step<Msg, TeleportEffect> list =
+  let nextGen = model.PassGeneration + 1
+  let next = { model with PassGeneration = nextGen }
 
-    if not (System.String.IsNullOrEmpty s) then
-      receive s
-      setSavedExists false
+  next, [ Do(TeleportEffect.Browser(StandardEffect.After(sprintf "%s:%d" passDebounceLabel nextGen, 350))) ]
 
-  let discardSaved () : unit =
-    lsRemove savedKey
-    setSavedExists false
+let private editWizard (w: Wizard) (model: Model) : Model * Step<Msg, TeleportEffect> list =
+  let next =
+    { model with
+        Wizard = w
+        Arrived = None
+        Copied = None
+        Tamper = None }
 
-  let hop () : unit =
-    match pass with
-    | Some(Ok p) -> windowOpen p.Url (if bare then "_blank" else "fuaran-teleport-hop")
-    | _ -> ()
+  schedulePass next
 
-  // Round trip: hand THIS window's current bundle (edits included) back to
-  // the opener and close – the app visibly leaves this window. Same-origin
-  // openers get a fragment rewrite (the site-page shape; every reader
-  // tolerates it); cross-origin openers get the bundle via postMessage.
-  let hopItBack () : unit =
-    match pass with
+let private initComponent (bare: bool) (_flags: string) : Model * Step<Msg, TeleportEffect> list =
+  let baseModel =
+    { Bare = bare
+      Wizard = seed
+      Arrived = None
+      Pass = None
+      PassGeneration = 1
+      Arrival = Arrival.None
+      ArrivedLive = not bare
+      SavedExists = false
+      Copied = None
+      Tamper = None
+      PasteText = ""
+      LastWrittenHash = "" }
+
+  match tryReadPayloadFrom (currentHash ()) with
+  | Some enc -> receiveBundle enc baseModel, []
+  | None ->
+    if bare then
+      baseModel, []
+    else
+      let initialPass = buildPass None seed
+
+      let hashSteps =
+        match initialPass with
+        | Ok p ->
+          let h = teleportHash p.Encoded
+          [ Do(TeleportEffect.ReplaceHash h) ], h
+        | Error _ -> [], ""
+
+      let steps, writtenHash = hashSteps
+
+      { baseModel with
+          Pass = Some initialPass
+          LastWrittenHash = writtenHash },
+      Do(TeleportEffect.Browser(StandardEffect.ReadStorage(StorageArea.Local, savedKey)))
+      :: steps
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, TeleportEffect> list =
+  match msg with
+  | Msg.SetName v -> editWizard { model.Wizard with Name = v } model
+  | Msg.SetEmail v -> editWizard { model.Wizard with Email = v } model
+  | Msg.SetPlan p -> editWizard { model.Wizard with Plan = p } model
+  | Msg.SetReferral v -> editWizard { model.Wizard with Referral = v } model
+  | Msg.SetTeamSize v -> editWizard { model.Wizard with TeamSize = v } model
+  | Msg.StepBack ->
+    editWizard
+      { model.Wizard with
+          Step = clampStep (model.Wizard.Step - 1) }
+      model
+  | Msg.StepNext ->
+    editWizard
+      { model.Wizard with
+          Step = clampStep (model.Wizard.Step + 1) }
+      model
+  | Msg.UseDemoInstead -> editWizard seed model
+  | Msg.SetPasteText s -> { model with PasteText = s }, []
+  | Msg.MaterializePasted ->
+    let payload = extractPayload model.PasteText
+    let next = receiveBundle payload { model with PasteText = "" }
+    next, []
+  | Msg.CopyLink ->
+    match model.Pass with
     | Some(Ok p) ->
-      if hopBack (teleportHash p.Encoded) p.Encoded then
-        closeSelf ()
-    | _ -> ()
-
-  let runTamper () : unit =
-    match tamper with
-    | Some _ -> setTamper None
+      { model with Copied = Some "link" }, [ Do(TeleportEffect.Browser(StandardEffect.Client(WriteToClipboard p.Url))) ]
+    | _ -> model, []
+  | Msg.CopyString ->
+    match model.Pass with
+    | Some(Ok p) ->
+      { model with Copied = Some "string" },
+      [ Do(TeleportEffect.Browser(StandardEffect.Client(WriteToClipboard p.Encoded))) ]
+    | _ -> model, []
+  | Msg.Hop ->
+    match model.Pass with
+    | Some(Ok p) ->
+      let target = if model.Bare then "_blank" else "fuaran-teleport-hop"
+      model, [ Do(TeleportEffect.OpenWindow(p.Url, target)) ]
+    | _ -> model, []
+  | Msg.HopItBack ->
+    match model.Pass with
+    | Some(Ok p) -> model, [ Do(TeleportEffect.HopBack(teleportHash p.Encoded, p.Encoded)) ]
+    | _ -> model, []
+  | Msg.ToggleTamper ->
+    match model.Tamper with
+    | Some _ -> { model with Tamper = None }, []
     | None ->
-      match pass with
+      match model.Pass with
       | Some(Ok p) ->
         match tamperOneByte p.Encoded with
         | Ok(what, bad) ->
@@ -582,501 +597,748 @@ let private TeleportView (bare: bool) : ReactElement =
             | Ok _ -> "the decoder accepted it – this should never happen"
             | Error e -> tamperRefusal e
 
-          setTamper (Some("flipped one byte inside the sealed envelope (" + what + ")", refusal))
-        | Error e -> setTamper (Some("couldn't stage the tamper", e))
-      | _ -> ()
+          { model with
+              Tamper = Some("flipped one byte inside the sealed envelope (" + what + ")", refusal) },
+          []
+        | Error e ->
+          { model with
+              Tamper = Some("couldn't stage the tamper", e) },
+          []
+      | _ -> model, []
+  | Msg.SaveForLater ->
+    let encOpt =
+      match model.Arrived with
+      | Some(_, enc) -> Some enc
+      | None ->
+        match encodeWizard model.Wizard with
+        | Ok enc -> Some enc
+        | Error _ -> None
 
-  // ── The live wizard chrome (React inputs) ──────────────────────────────
+    match encOpt with
+    | Some enc ->
+      { model with SavedExists = true },
+      [ Do(TeleportEffect.Browser(StandardEffect.WriteStorage(StorageArea.Local, savedKey, enc))) ]
+    | None -> model, []
+  | Msg.ResumeSaved ->
+    model, [ Do(TeleportEffect.Browser(StandardEffect.ReadStorage(StorageArea.Local, "resume:" + savedKey))) ]
+  | Msg.DiscardSaved ->
+    { model with SavedExists = false },
+    [ Do(TeleportEffect.Browser(StandardEffect.RemoveStorage(StorageArea.Local, savedKey))) ]
+  | Msg.BrowserAnswer(StandardAnswer.Stored(_, key, value)) ->
+    if key = savedKey then
+      let hasSaved =
+        match value with
+        | Some s when not (String.IsNullOrWhiteSpace s) -> true
+        | _ -> false
 
-  let textField (label: string) (value: string) (onSet: string -> unit) (kind: string) : ReactElement =
-    Html.label
-      [ prop.className "tp-field"
-        prop.children
-          [ Html.span [ prop.className "tp-field-label"; prop.text label ]
-            Html.input
-              [ prop.className "tp-input"
-                prop.type' kind
-                prop.value value
-                prop.onChange (fun (v: string) -> onSet v) ] ] ]
+      { model with SavedExists = hasSaved }, []
+    elif key = "resume:" + savedKey then
+      // Not normally reached unless resume reads savedKey directly; handle gracefully.
+      model, []
+    else
+      model, []
+  | Msg.BrowserAnswer(StandardAnswer.Elapsed label) ->
+    let expected = sprintf "%s:%d" passDebounceLabel model.PassGeneration
+
+    if label = expected && model.ArrivedLive then
+      let passResult = buildPass model.Arrived model.Wizard
+
+      match passResult, model.Arrived with
+      | Ok p, None ->
+        let h =
+          if model.Bare then
+            receiverHash p.Encoded
+          else
+            teleportHash p.Encoded
+
+        if h <> model.LastWrittenHash then
+          { model with
+              Pass = Some passResult
+              LastWrittenHash = h },
+          [ Do(TeleportEffect.ReplaceHash h) ]
+        else
+          { model with Pass = Some passResult }, []
+      | _ -> { model with Pass = Some passResult }, []
+    else
+      model, []
+  | Msg.BrowserAnswer(StandardAnswer.LocationChanged href) ->
+    match tryReadPayloadFrom href with
+    | Some enc -> receiveIfNew enc model, []
+    | None -> model, []
+  | Msg.MessageBundle enc -> receiveIfNew enc model, []
+  | Msg.BrowserAnswer _
+  | Msg.NoOp -> model, []
+
+// Fix ResumeSaved so clicking "Resume" reads `savedKey` from storage and applies it.
+let private handleWithSaved (dom: Dom) (eff: TeleportEffect) : Handled<Msg> =
+  match eff with
+  | TeleportEffect.Browser(StandardEffect.ReadStorage(area, key)) when key = "resume:" + savedKey ->
+    { Invocation =
+        { Kind = Standard.Prefix + "ReadStorage"
+          Args = Some savedKey
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            match dom.StorageGet area savedKey with
+            | Some s when not (String.IsNullOrWhiteSpace s) -> deliver "Stored" (Msg.MessageBundle s)
+            | _ -> deliver "Stored" Msg.NoOp) }
+  | other -> TeleportProtocol.handleEffect dom other
+
+// Wait: since `handleWithSaved` returns `"Stored"` with `Msg.MessageBundle` when resuming, handle `"resume"` cleanly inside update/model:
+// Even simpler: keep `PendingResume: bool` in `Model` and always issue plain `StandardEffect.ReadStorage(StorageArea.Local, savedKey)` so `Standard` invocation & `Stored` reply match 100% faithfully!
+type private ModelWithResume = { Core: Model; PendingResume: bool }
+
+let private updateWithResume
+  (stamp: Stamp)
+  (msg: Msg)
+  (state: ModelWithResume)
+  : ModelWithResume * Step<Msg, TeleportEffect> list =
+  match msg with
+  | Msg.ResumeSaved ->
+    { state with PendingResume = true },
+    [ Do(TeleportEffect.Browser(StandardEffect.ReadStorage(StorageArea.Local, savedKey))) ]
+  | Msg.BrowserAnswer(StandardAnswer.Stored(_, key, value)) when key = savedKey && state.PendingResume ->
+    let nextCore =
+      match value with
+      | Some s when not (String.IsNullOrWhiteSpace s) ->
+        let received = receiveBundle s state.Core
+        { received with SavedExists = false }
+      | _ -> { state.Core with SavedExists = false }
+
+    { Core = nextCore
+      PendingResume = false },
+    []
+  | other ->
+    let nextCore, steps = update stamp other state.Core
+    { state with Core = nextCore }, steps
+
+// ─── pure Fuaran.UI view (Drawing QR + native Fuaran controls) ─────────────
+
+let private qrDrawingNode (id: string) (url: string) (count: int) (runs: int array) : Node<Msg> =
+  let bgPaint =
+    { Defaults.drawStyle with
+        Fill = Some(Binding.Static(Some "var(--fuaran-surface-bg)")) }
+
+  let fgPaint =
+    { Defaults.drawStyle with
+        Fill = Some(Binding.Static(Some "var(--fuaran-surface-ink)")) }
+
+  let total = float count + 8.0
+  let bgShape = Shape.Rectangle(-4.0, -4.0, total, total, None, bgPaint)
+
+  let runShapes =
+    [ let mutable i = 0
+
+      while i + 2 < runs.Length do
+        let x = float runs.[i]
+        let y = float runs.[i + 1]
+        let w = float runs.[i + 2]
+        yield Shape.Rectangle(x, y, w, 1.0, None, fgPaint)
+        i <- i + 3 ]
+
+  Fuaran.drawingSpec
+    id
+    { Defaults.drawing with
+        ViewBox =
+          { MinX = -4.0
+            MinY = -4.0
+            Width = total
+            Height = total }
+        Shapes = bgShape :: runShapes
+        Title = Some(TextSource.Literal "Teleport QR code – scan to carry this app to another device")
+        Description = Some(TextSource.Literal url) }
+
+let private choiceOptions (values: string list) : SelectOption list =
+  { Value = ""
+    Label = TextSource.Literal "Choose…" }
+  :: (values
+      |> List.map (fun o ->
+        { Value = o
+          Label = TextSource.Literal o }))
+
+let private viewState (state: ModelWithResume) : TreeView<Msg> =
+  let m = state.Core
+  let wizard = m.Wizard
+  let stepIdx = clampStep wizard.Step
 
   let stepBody =
-    match clampStep wizard.Step with
+    match stepIdx with
     | 0 ->
-      Html.div
-        [ prop.className "tp-step-body"
-          prop.children
-            [ textField "Name" wizard.Name (fun v -> update { wizard with Name = v }) "text"
-              textField "Email" wizard.Email (fun v -> update { wizard with Email = v }) "email" ] ]
+      Fuaran.filters
+        "tp-step-0"
+        [ { Name = "tp-name"
+            Label = TextSource.Literal "Name"
+            Kind = FormFieldKind.textControl (Binding.Static(Some wizard.Name), Msg.SetName >> Action.dispatch) }
+          { Name = "tp-email"
+            Label = TextSource.Literal "Email"
+            Kind = FormFieldKind.textControl (Binding.Static(Some wizard.Email), Msg.SetEmail >> Action.dispatch) } ]
     | 1 ->
-      Html.div
-        [ prop.className "tp-step-body"
-          prop.children
-            [ Html.span [ prop.className "tp-field-label"; prop.text "Plan" ]
-              Html.div
-                [ prop.className "tp-plan-row"
-                  prop.children
-                    [ for p in plans ->
-                        Html.button
-                          [ prop.className (if wizard.Plan = p then "tp-plan tp-plan-on" else "tp-plan")
-                            prop.text p
-                            prop.onClick (fun _ -> update { wizard with Plan = p }) ] ] ] ] ]
-    | _ ->
-      let selectField (label: string) (value: string) (options: string list) (onSet: string -> unit) =
-        Html.label
-          [ prop.className "tp-field"
-            prop.children
-              [ Html.span [ prop.className "tp-field-label"; prop.text label ]
-                Html.select
-                  [ prop.className "tp-input tp-select"
-                    prop.value value
-                    prop.onChange (fun (v: string) -> onSet v)
-                    // Explicit cons – mixing a bare item with a `for`
-                    // in one implicit-yield list silently drops the item.
-                    prop.children (
-                      Html.option [ prop.value ""; prop.text "Choose…" ]
-                      :: [ for o in options -> Html.option [ prop.value o; prop.text o ] ]
-                    ) ] ] ]
+      Fuaran.box
+        "tp-step-1"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+            Role = BoxRole.Group
+            Heading = Some(TextSource.Literal "Plan")
+            Children =
+              [ Fuaran.box
+                  "tp-plan-row"
+                  { Defaults.box<Msg> with
+                      Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                      Role = BoxRole.Group
+                      Children =
+                        plans
+                        |> List.map (fun p ->
+                          let ctor =
+                            if wizard.Plan = p then
+                              Fuaran.primaryButton
+                            else
+                              Fuaran.secondaryButton
 
-      Html.div
-        [ prop.className "tp-step-body"
-          prop.children
-            [ selectField "How did you hear about us?" wizard.Referral referralOptions (fun v ->
-                update { wizard with Referral = v })
-              selectField "Team size" wizard.TeamSize teamSizeOptions (fun v -> update { wizard with TeamSize = v }) ] ]
+                          ctor
+                            ("tp-plan-" + p.ToLowerInvariant())
+                            { Defaults.button<Msg> with
+                                Label = TextSource.Literal p
+                                OnClick = Action.dispatch (Msg.SetPlan p) }) } ] }
+    | _ ->
+      Fuaran.filters
+        "tp-step-2"
+        [ { Name = "tp-referral"
+            Label = TextSource.Literal "How did you hear about us?"
+            Kind =
+              FormFieldKind.choiceControl (
+                Binding.Static(Some(choiceOptions referralOptions)),
+                Binding.Static(Some wizard.Referral),
+                fun opt -> Action.dispatch (Msg.SetReferral(Option.defaultValue "" opt))
+              ) }
+          { Name = "tp-team"
+            Label = TextSource.Literal "Team size"
+            Kind =
+              FormFieldKind.choiceControl (
+                Binding.Static(Some(choiceOptions teamSizeOptions)),
+                Binding.Static(Some wizard.TeamSize),
+                fun opt -> Action.dispatch (Msg.SetTeamSize(Option.defaultValue "" opt))
+              ) } ]
 
   let stepNav =
-    Html.div
-      [ prop.className "tp-step-nav"
-        prop.children
-          [ Html.button
-              [ prop.className "tp-nav-btn"
-                prop.disabled (wizard.Step <= 0)
-                prop.text "← Back"
-                prop.onClick (fun _ ->
-                  update
-                    { wizard with
-                        Step = clampStep (wizard.Step - 1) }) ]
-            Html.span
-              [ prop.className "tp-step-count"
-                prop.text (sprintf "Step %d of %d" (clampStep wizard.Step + 1) stepCount) ]
-            Html.button
-              [ prop.className "tp-nav-btn"
-                prop.disabled (wizard.Step >= stepCount - 1)
-                prop.text "Next →"
-                prop.onClick (fun _ ->
-                  update
-                    { wizard with
-                        Step = clampStep (wizard.Step + 1) }) ] ] ]
+    Fuaran.box
+      "tp-step-nav"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+          Role = BoxRole.Group
+          Children =
+            [ Fuaran.secondaryButton
+                "tp-back"
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal "← Back"
+                    Disabled = Some(Binding.Static(Some(wizard.Step <= 0)))
+                    OnClick = Action.dispatch Msg.StepBack }
+              Fuaran.text "tp-step-count" (sprintf "Step %d of %d" (stepIdx + 1) stepCount)
+              |> Node.withRole StyleRole.Data
+              Fuaran.secondaryButton
+                "tp-next"
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal "Next →"
+                    Disabled = Some(Binding.Static(Some(wizard.Step >= stepCount - 1)))
+                    OnClick = Action.dispatch Msg.StepNext } ] }
 
-  // What is on screen: the tree that arrived, or – with nothing mounted – the
-  // exemplar this page's own wizard drives.
-  let mountedRender =
-    match arrived with
-    | Some(m, _) -> Render.renderWithSources BindingResolver.empty ignore m.Tree |> Rendered.toReact
-    | None ->
-      Render.renderWithSources BindingResolver.empty ignore (exemplarTree wizard)
-      |> Rendered.toReact
+  let mountedNode =
+    match m.Arrived with
+    | Some(mnt, _) -> mnt.Tree |> Node.mapMsg (fun _ -> Msg.NoOp)
+    | None -> exemplarTree wizard |> Node.mapMsg (fun _ -> Msg.NoOp)
 
   let foreignMount =
-    match arrived with
-    | Some(m, _) -> m.Foreign
+    match m.Arrived with
+    | Some(mnt, _) -> mnt.Foreign
     | None -> false
 
-  // A foreign app is not this page's wizard, and the signup controls cannot
-  // drive it – saying so is cheaper than letting a visitor discover it by
-  // typing into fields that silently replace the app they just received.
   let controlPane =
     if foreignMount then
-      Html.div
-        [ prop.className "tp-wizard tp-wizard-foreign"
-          prop.children
-            [ Html.h3 [ prop.className "tp-pane-title"; prop.text "Not this page's app" ]
-              Html.p
-                [ prop.className "tp-foreign-note"
-                  prop.text
-                    "The app beside this arrived from somewhere else, so this page's signup controls do not drive it. It renders exactly as its own host encoded it, and the pass below hands on those same bytes under the same digest." ]
-              Html.button
-                [ prop.className "tp-nav-btn"
-                  prop.text "Start this page's demo instead"
-                  prop.onClick (fun _ -> update seed) ] ] ]
+      Fuaran.box
+        "tp-wizard-foreign"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+            Role = BoxRole.Section
+            Heading = Some(TextSource.Literal "Not this page's app")
+            Children =
+              [ Fuaran.text
+                  "tp-foreign-note"
+                  "The app beside this arrived from somewhere else, so this page's signup controls do not drive it. It renders exactly as its own host encoded it, and the pass below hands on those same bytes under the same digest."
+                Fuaran.secondaryButton
+                  "tp-use-demo"
+                  { Defaults.button<Msg> with
+                      Label = TextSource.Literal "Start this page's demo instead"
+                      OnClick = Action.dispatch Msg.UseDemoInstead } ] }
+      |> Node.withSurface SurfaceRole.Region
+      |> Node.withAppearance Appearance.Outline
     else
-      Html.div
-        [ prop.className "tp-wizard"
-          prop.children
-            [ Html.h3 [ prop.className "tp-pane-title"; prop.text stepTitles.[clampStep wizard.Step] ]
-              stepBody
-              stepNav ] ]
+      Fuaran.box
+        "tp-wizard"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+            Role = BoxRole.Section
+            Heading = Some(TextSource.Literal stepTitles.[stepIdx])
+            Children = [ stepBody; stepNav ] }
+      |> Node.withSurface SurfaceRole.Region
+      |> Node.withAppearance Appearance.Outline
 
-  // Keyed by the arrival counter so a received bundle remounts the pane and
-  // the materialize animation replays over the newly-resumed state.
+  let valuePane =
+    Fuaran.box
+      "tp-value"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+          Role = BoxRole.Section
+          Heading =
+            Some(
+              TextSource.Literal(
+                if foreignMount then
+                  "The app that arrived"
+                else
+                  "Your app, as a value"
+              )
+            )
+          Children = [ mountedNode ] }
+    |> Node.withSurface SurfaceRole.Region
+    |> Node.withAppearance Appearance.Outline
+
   let livePane =
-    Html.div
-      [ prop.key ("tp-arrival-" + string arrivalKey)
-        prop.className "tp-live tp-materialize"
-        prop.children
-          [ controlPane
-            Html.div
-              [ prop.className "tp-value"
-                prop.children
-                  [ Html.h3
-                      [ prop.className "tp-pane-title"
-                        prop.text (
-                          if foreignMount then
-                            "The app that arrived"
-                          else
-                            "Your app, as a value"
-                        ) ]
-                    Html.div [ prop.className "tp-render"; prop.children [ mountedRender ] ] ] ] ] ]
+    Fuaran.box
+      "tp-live"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Grid(2, Some "repeat(auto-fit, minmax(18rem, 1fr))", Some 16)
+          Role = BoxRole.Group
+          Children = [ controlPane; valuePane ] }
 
-  // ── The live boarding pass ──────────────────────────────────────────────
-
-  let tamperStrip =
-    match tamper with
+  let tamperStripNodes =
+    match m.Tamper with
     | Some(what, refusal) ->
-      Html.div
-        [ prop.className "tp-tamper"
-          prop.children
-            [ Html.p
-                [ prop.className "tp-tamper-what"
-                  prop.text ("In transit, we " + what + " – the digest was left untouched.") ]
-              Html.code [ prop.className "tp-tamper-refusal"; prop.text refusal ]
-              Html.p
-                [ prop.className "tp-tamper-note"
-                  prop.text
-                    "One wrong byte, one dead bundle: the digest is recomputed over the whole envelope on arrival, so a corrupted or altered app refuses to resume rather than resuming something subtly wrong. Your pass above is untouched." ] ] ]
-    | None -> Html.none
+      [ Fuaran.callout
+          "tp-tamper"
+          { Defaults.callout with
+              Heading = Some(TextSource.Literal("In transit, we " + what + " – the digest was left untouched."))
+              Body =
+                TextSource.Literal(
+                  refusal
+                  + "\n\nOne wrong byte, one dead bundle: the digest is recomputed over the whole envelope on arrival, so a corrupted or altered app refuses to resume rather than resuming something subtly wrong. Your pass above is untouched."
+                ) }
+        |> Node.withTone ToneVariant.Critical ]
+    | None -> []
 
-  let passView =
-    Html.div
-      [ prop.className "tp-pass"
-        prop.children
-          [ Html.div
-              [ prop.className "tp-pass-head"
-                prop.children
-                  [ Html.span [ prop.text "Fuaran Teleport" ]
-                    Html.span [ prop.text "live boarding pass" ] ] ]
-            (match pass with
-             | Some(Error err) ->
-               Html.div
-                 [ prop.className "tp-pass-body tp-pass-err"
-                   prop.children [ Html.p [ prop.text err ] ] ]
-             | Some(Ok p) ->
-               let comfortable = p.Encoded.Length <= TeleportBudget.QrComfortableBytes
+  let passBodyNodes =
+    match m.Pass with
+    | Some(Error err) ->
+      [ Fuaran.callout
+          "tp-pass-err"
+          { Defaults.callout with
+              Body = TextSource.Literal err }
+        |> Node.withTone ToneVariant.Critical ]
+    | Some(Ok p) ->
+      let comfortable = p.Encoded.Length <= TeleportBudget.QrComfortableBytes
 
-               Html.div
-                 [ prop.className "tp-pass-body"
-                   prop.children
-                     [ (if p.Qr = "" then
-                          Html.none
-                        else
-                          Html.img
-                            [ prop.key p.Encoded
-                              prop.className "tp-qr tp-qr-fresh"
-                              prop.src p.Qr
-                              // Hover shows exactly where the bundle lands
-                              // (receiver-origin aware – two-origin mode).
-                              prop.title p.Url
-                              prop.alt "Teleport QR code – scan to carry this app to another device" ])
-                       Html.div
-                         [ prop.className "tp-pass-meta"
-                           prop.children
-                             [ Html.div
-                                 [ prop.className "tp-size"
-                                   prop.text (
-                                     (if foreignMount then "This app is " else "Your app is ")
-                                     + sizeText p.Encoded.Length
-                                   ) ]
-                               Html.div
-                                 [ prop.className "tp-pass-caption"
-                                   // With an arrival mounted the pass is NOT
-                                   // being re-encoded – it is the bytes that
-                                   // landed, handed on unchanged. Saying
-                                   // otherwise would claim the one thing the
-                                   // page must not: that these are new bytes.
-                                   prop.text (
-                                     if foreignMount then
-                                       "the exact bytes that landed here – pass them on and the digest travels unchanged"
-                                     else
-                                       "re-encoded as you type – this QR is the app itself, not a link to it"
-                                   ) ]
-                               Html.code [ prop.className "tp-pass-stub"; prop.text (ticketStub p.Encoded) ]
-                               Html.span
-                                 [ prop.className (
-                                     if p.Qr = "" then "tp-qr-note tp-qr-dense"
-                                     elif comfortable then "tp-qr-note tp-qr-ok"
-                                     else "tp-qr-note tp-qr-dense"
-                                   )
-                                   prop.text (
-                                     if p.Qr = "" then
-                                       "too large for one QR – use the link or the string below"
-                                     elif comfortable then
-                                       "scans cleanly"
-                                     else
-                                       "dense QR – hold the camera steady"
-                                   ) ]
-                               Html.div
-                                 [ prop.className "tp-pass-actions"
-                                   prop.children
-                                     [ Html.button
-                                         [ prop.className "tp-copy"
-                                           prop.text (
-                                             if copied = Some "link" then
-                                               "Link copied ✓"
-                                             else
-                                               "Copy link"
-                                           )
-                                           prop.onClick (fun _ ->
-                                             Fuaran.Live.Interop.writeClipboard p.Url |> ignore
-                                             setCopied (Some "link")) ]
-                                       Html.button
-                                         [ prop.className "tp-hop-btn"
-                                           prop.text (
-                                             if bare then
-                                               "Hop it onward"
-                                             else
-                                               "No phone handy? Hop it to a bare host"
-                                           )
-                                           prop.onClick (fun _ -> hop ()) ]
-                                       Html.button
-                                         [ prop.className "tp-tamper-btn"
-                                           prop.text (
-                                             if Option.isSome tamper then
-                                               "Hide the tamper"
-                                             else
-                                               "Flip one byte"
-                                           )
-                                           prop.onClick (fun _ -> runTamper ()) ]
-                                       (if bare then
-                                          Html.none
-                                        else
-                                          Html.button
-                                            [ prop.className "tp-save-btn"
-                                              prop.text "Save for later"
-                                              prop.onClick (fun _ -> saveForLater ()) ]) ] ] ] ] ] ]
-             | None ->
-               Html.div
-                 [ prop.className "tp-pass-body"
-                   prop.children [ Html.p [ prop.className "tp-pass-caption"; prop.text "encoding…" ] ] ])
-            tamperStrip ] ]
+      let qrNodeList =
+        if p.QrCount > 0 then
+          [ qrDrawingNode "tp-qr" p.Url p.QrCount p.QrRuns ]
+        else
+          []
 
-  // ── The app as a string (copy / paste-to-materialize) ──────────────────
+      let qrNoteTone, qrNoteText =
+        if p.QrCount = 0 then
+          ToneVariant.Warning, "too large for one QR – use the link or the string below"
+        elif comfortable then
+          ToneVariant.Success, "scans cleanly"
+        else
+          ToneVariant.Warning, "dense QR – hold the camera steady"
 
-  // Shared between the string drawer and the receiver's vacant screen.
+      let actionButtons =
+        [ yield
+            Fuaran.secondaryButton
+              "tp-copy-link"
+              { Defaults.button<Msg> with
+                  Label =
+                    TextSource.Literal(
+                      if m.Copied = Some "link" then
+                        "Link copied ✓"
+                      else
+                        "Copy link"
+                    )
+                  OnClick = Action.dispatch Msg.CopyLink }
+          yield
+            Fuaran.primaryButton
+              "tp-hop"
+              { Defaults.button<Msg> with
+                  Label =
+                    TextSource.Literal(
+                      if m.Bare then
+                        "Hop it onward"
+                      else
+                        "No phone handy? Hop it to a bare host"
+                    )
+                  OnClick = Action.dispatch Msg.Hop }
+          yield
+            Fuaran.secondaryButton
+              "tp-tamper-btn"
+              { Defaults.button<Msg> with
+                  Label =
+                    TextSource.Literal(
+                      if Option.isSome m.Tamper then
+                        "Hide the tamper"
+                      else
+                        "Flip one byte"
+                    )
+                  OnClick = Action.dispatch Msg.ToggleTamper }
+          if not m.Bare then
+            yield
+              Fuaran.secondaryButton
+                "tp-save-btn"
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal "Save for later"
+                    OnClick = Action.dispatch Msg.SaveForLater } ]
+
+      let metaColumn =
+        Fuaran.box
+          "tp-pass-meta"
+          { Defaults.box<Msg> with
+              Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+              Role = BoxRole.Group
+              Children =
+                [ Fuaran.fact
+                    "tp-size"
+                    (if foreignMount then "This app is" else "Your app is")
+                    (sizeText p.Encoded.Length)
+                  |> Node.withEmphasis Emphasis.Loud
+                  Fuaran.text
+                    "tp-pass-caption"
+                    (if foreignMount then
+                       "the exact bytes that landed here – pass them on and the digest travels unchanged"
+                     else
+                       "re-encoded as you type – this QR is the app itself, not a link to it")
+                  |> Node.withRole StyleRole.Caption
+                  Fuaran.text "tp-pass-stub" (ticketStub p.Encoded)
+                  |> Node.withRole StyleRole.Data
+                  Fuaran.badge "tp-qr-note" { Label = TextSource.Literal qrNoteText }
+                  |> Node.withTone qrNoteTone
+                  Fuaran.box
+                    "tp-pass-actions"
+                    { Defaults.box<Msg> with
+                        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                        Role = BoxRole.Group
+                        Children = actionButtons } ] }
+
+      [ Fuaran.box
+          "tp-pass-row"
+          { Defaults.box<Msg> with
+              Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 16)
+              Role = BoxRole.Group
+              Children = qrNodeList @ [ metaColumn ] } ]
+    | None -> [ Fuaran.text "tp-pass-encoding" "encoding…" ]
+
+  let passPanel =
+    Fuaran.box
+      "tp-pass"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+          Role = BoxRole.Section
+          Heading = Some(TextSource.Literal "Fuaran Teleport · live boarding pass")
+          Children = passBodyNodes @ tamperStripNodes }
+    |> Node.withSurface SurfaceRole.Region
+    |> Node.withAppearance Appearance.Outline
+
   let pasteRow =
-    Html.div
-      [ prop.className "tp-paste-row"
-        prop.children
-          [ Html.textarea
-              [ prop.className "tp-string-box"
-                prop.placeholder "Paste a teleported app here (an FT1.… string, or a whole link)…"
-                prop.value pasteText
-                prop.rows 3
-                prop.onChange (fun (v: string) -> setPasteText v) ]
-            Html.button
-              [ prop.className "tp-materialize-btn"
-                prop.disabled (pasteText.Trim() = "")
-                prop.text "Materialize"
-                prop.onClick (fun _ ->
-                  receive (extractPayload pasteText)
-                  setPasteText "") ] ] ]
+    Fuaran.box
+      "tp-paste-row"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+          Role = BoxRole.Group
+          Children =
+            [ Fuaran.filters
+                "tp-paste-filter"
+                [ { Name = "tp-paste"
+                    Label = TextSource.Literal "Paste a teleported app here (an FT1.… string, or a whole link)"
+                    Kind =
+                      FormFieldKind.textAreaControl (
+                        Binding.Static(Some m.PasteText),
+                        3,
+                        Msg.SetPasteText >> Action.dispatch
+                      ) } ]
+              Fuaran.primaryButton
+                "tp-materialize-btn"
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal "Materialize"
+                    Disabled = Some(Binding.Static(Some(m.PasteText.Trim() = "")))
+                    OnClick = Action.dispatch Msg.MaterializePasted } ] }
+
+  let stringDrawerChildren =
+    [ yield
+        Fuaran.text
+          "tp-string-note"
+          "This is the entire application. Keep it in a text file for a year, send it over any channel that carries text, then paste it back below – or into any conformant host."
+      match m.Pass with
+      | Some(Ok p) ->
+        yield
+          Fuaran.box
+            "tp-string-encoded-row"
+            { Defaults.box<Msg> with
+                Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+                Role = BoxRole.Group
+                Children =
+                  [ Fuaran.codeBlock "tp-string-code" "text" p.Encoded
+                    Fuaran.secondaryButton
+                      "tp-copy-string"
+                      { Defaults.button<Msg> with
+                          Label =
+                            TextSource.Literal(
+                              if m.Copied = Some "string" then
+                                "Copied ✓"
+                              else
+                                "Copy the app"
+                            )
+                          OnClick = Action.dispatch Msg.CopyString } ] }
+      | _ -> ()
+      yield pasteRow ]
 
   let stringDrawer =
-    Html.details
-      [ prop.className "tp-string-drawer"
-        prop.children
-          [ Html.summary [ prop.text "The app as a string – no page, no URL, just the value" ]
-            Html.p
-              [ prop.className "tp-string-note"
-                prop.text
-                  "This is the entire application. Keep it in a text file for a year, send it over any channel that carries text, then paste it back below – or into any conformant host." ]
-            (match pass with
-             | Some(Ok p) ->
-               Html.div
-                 [ prop.className "tp-string-row"
-                   prop.children
-                     [ Html.textarea
-                         [ prop.className "tp-string-box"
-                           prop.readOnly true
-                           prop.value p.Encoded
-                           prop.rows 3 ]
-                       Html.button
-                         [ prop.className "tp-copy"
-                           prop.text (
-                             if copied = Some "string" then
-                               "Copied ✓"
-                             else
-                               "Copy the app"
-                           )
-                           prop.onClick (fun _ ->
-                             Fuaran.Live.Interop.writeClipboard p.Encoded |> ignore
-                             setCopied (Some "string")) ] ] ]
-             | _ -> Html.none)
-            pasteRow ] ]
+    Fuaran.disclosure
+      "tp-string-drawer"
+      { Defaults.disclosure<Msg> with
+          Heading = TextSource.Literal "The app as a string – no page, no URL, just the value"
+          Children = stringDrawerChildren }
 
-  // ── Banners: arrival + resume-after-death ──────────────────────────────
-
-  let arrivalBanner =
-    match arrival with
+  let arrivalBannerNodes =
+    match m.Arrival with
     | Arrival.Received(digest, bytes) ->
-      Html.div
-        [ prop.className "tp-banner tp-banner-ok"
-          prop.children
-            [ Html.strong [ prop.text ("⚡ This app just materialized from " + sizeText bytes + ".") ]
-              Html.span
-                [ prop.text (
-                    sprintf
-                      " Integrity verified – digest %s…. Same step, same fields; no account, no session, no upload."
-                      (digest.Substring(0, 8))
-                  ) ]
-              (if hasOpener () then
-                 Html.button
-                   [ prop.className "tp-mini-btn"
-                     prop.text "Edit something, then hop it back ↩"
-                     prop.onClick (fun _ -> hopItBack ()) ]
-               else
-                 Html.none) ] ]
+      let msgChildren =
+        [ yield
+            Fuaran.callout
+              "tp-arrival-ok"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal("⚡ This app just materialized from " + sizeText bytes + "."))
+                  Body =
+                    TextSource.Literal(
+                      sprintf
+                        "Integrity verified – digest %s…. Same step, same fields; no account, no session, no upload."
+                        (digest.Substring(0, 8))
+                    ) }
+            |> Node.withTone ToneVariant.Success
+          if hasOpener () then
+            yield
+              Fuaran.secondaryButton
+                "tp-hop-back"
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal "Edit something, then hop it back ↩"
+                    OnClick = Action.dispatch Msg.HopItBack } ]
+
+      [ Fuaran.box
+          "tp-arrival-banner"
+          { Defaults.box<Msg> with
+              Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+              Role = BoxRole.Group
+              Children = msgChildren } ]
     | Arrival.Failed msg ->
-      Html.div
-        [ prop.className "tp-banner tp-banner-err"
-          prop.children [ Html.strong [ prop.text "Couldn't resume: " ]; Html.span [ prop.text msg ] ] ]
-    | Arrival.None -> Html.none
+      [ Fuaran.callout
+          "tp-arrival-err"
+          { Defaults.callout with
+              Heading = Some(TextSource.Literal "Couldn't resume")
+              Body = TextSource.Literal msg }
+        |> Node.withTone ToneVariant.Critical ]
+    | Arrival.None -> []
 
-  let savedBanner =
-    if savedExists then
-      Html.div
-        [ prop.className "tp-banner tp-banner-save"
-          prop.children
-            [ Html.span [ prop.text "You have a saved session on this device." ]
-              Html.button
-                [ prop.className "tp-mini-btn"
-                  prop.text "Resume"
-                  prop.onClick (fun _ -> resumeSaved ()) ]
-              Html.button
-                [ prop.className "tp-mini-btn tp-mini-ghost"
-                  prop.text "Discard"
-                  prop.onClick (fun _ -> discardSaved ()) ] ] ]
+  let savedBannerNodes =
+    if m.SavedExists then
+      [ Fuaran.callout
+          "tp-saved-note"
+          { Defaults.callout with
+              Heading = Some(TextSource.Literal "Saved session on this device")
+              Body = TextSource.Literal "You have a saved session on this device." }
+        |> Node.withTone ToneVariant.Info
+        Fuaran.box
+          "tp-saved-actions"
+          { Defaults.box<Msg> with
+              Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+              Role = BoxRole.Group
+              Children =
+                [ Fuaran.primaryButton
+                    "tp-resume-saved"
+                    { Defaults.button<Msg> with
+                        Label = TextSource.Literal "Resume"
+                        OnClick = Action.dispatch Msg.ResumeSaved }
+                  Fuaran.secondaryButton
+                    "tp-discard-saved"
+                    { Defaults.button<Msg> with
+                        Label = TextSource.Literal "Discard"
+                        OnClick = Action.dispatch Msg.DiscardSaved } ] } ]
     else
-      Html.none
+      []
 
-  // ── Honesty footer ─────────────────────────────────────────────────────
-
-  let honestyHeading = "What actually travels"
-
-  let honestyNotes =
-    [ (if bare then
-         Html.li
-           [ prop.text
-               "What this page shipped with: a player – the same Fuaran renderer every host runs – plus this demo's wizard controls. What it did NOT ship with is an application: the app you see, its tree and its state, arrived as the bytes in this page's URL fragment, digest-verified on the way in." ]
-       else
-         Html.none)
-      Html.li
-        [ prop.text
-            "The QR, the link, and the string are the same few hundred bytes: the whole app – its typed tree and live state – deflate-compressed and digest-signed. Not a pointer to a session; there is no session, anywhere." ]
-      Html.li
-        [ prop.text
-            "The bundle rides the URL fragment, which never leaves your browser – open the network tab and watch: the server only ever serves the player, and has no database to lose. If every server behind this site were wiped tonight, this QR would still resume tomorrow. (Refresh this page – you won't lose your place; the URL is carrying the app right now.)" ]
-      Html.li
-        [ prop.text
-            "Integrity is checked, not promised – flip one byte (try it on the pass) and the bundle refuses to resume rather than resuming something subtly wrong." ]
-      Html.li
-        [ prop.children
-            [ Html.text
-                "Closures can't ride the wire – by design. Only declarative, wire-survivable actions live again after a hop, and every one still passes the host's "
-              Html.a
-                [ prop.href (if bare then "/#/pillar/machine" else "#/pillar/machine")
-                  prop.text "default-deny gate" ]
-              Html.text
-                " on the way in. \"Continue on your phone\" isn't a feature here; it falls out of treating the app as data." ] ]
-      // Two receivers, two different claims — and only the pair
-      // adds up to "this is a wire format". Naming which is which
-      // is the point: a vacant host shows the app was not already
-      // there, and a foreign host shows the bytes are not private
-      // to the runtime that made them.
-      Html.li
-        [ prop.children
-            [ Html.text "Two receivers demonstrate two different halves of the claim. The "
-              Html.a [ prop.href (receiverOrigin () + "/receiver.html"); prop.text "bare receiver" ]
-              Html.text
-                " is VACANT – it ships a player and no application, so what materializes on it came out of the fragment and nowhere else. The "
-              Html.a
-                [ prop.href (receiverOrigin () + "/ts-receiver.html")
-                  prop.text "TypeScript receiver" ]
-              Html.text
-                " is FOREIGN – there is no F# on that page at all, and the app it renders was minted by the F# tier. A bundle that only resumes inside its own producer's runtime is a save file; one that resumes in another language's runtime is a wire format." ] ] ]
+  let wireDrawerNodes =
+    match m.Pass with
+    | Some(Ok p) ->
+      [ Exhibit.wireDrawerTree "tp-wire-drawer" "What's inside – the app tree, human-readable" p.TreeJson ]
+    | _ -> []
 
   let body =
-    [ arrivalBanner
-      savedBanner
-      livePane
-      passView
-      stringDrawer
-      (match pass with
-       | Some(Ok p) ->
-         Html.details
-           [ prop.className "tp-wire-drawer"
-             prop.children
-               [ Html.summary [ prop.text "What's inside – the app tree, human-readable" ]
-                 Html.pre [ prop.className "tp-wire"; prop.text p.TreeJson ] ] ]
-       | _ -> Html.none) ]
+    arrivalBannerNodes
+    @ savedBannerNodes
+    @ [ livePane; passPanel; stringDrawer ]
+    @ wireDrawerNodes
 
-  // The bare receiver (receiver.html) deliberately keeps its own chrome – it
-  // shares the tp-page / rcv-page classes with the TypeScript receiver – so
-  // only the showcase page sits on the shared exhibit frame.
-  let mainAssembly =
-    if bare then
-      Html.div
-        [ prop.className "tp-page rcv-page"
-          prop.children (
-            [ Html.div [ prop.className "rcv-badge"; prop.text "HOST 2 – an app materialized here" ] ]
-            @ body
-            @ [ Html.div
-                  [ prop.className "tp-honesty"
-                    prop.children [ Html.h3 [ prop.text honestyHeading ]; Html.ul [ prop.children honestyNotes ] ] ] ]
-          ) ]
+  let honestyNotes =
+    [ if m.Bare then
+        yield
+          "What this page shipped with: a player – the same Fuaran renderer every host runs – plus this demo's wizard controls. What it did NOT ship with is an application: the app you see, its tree and its state, arrived as the bytes in this page's URL fragment, digest-verified on the way in."
+      yield
+        "The QR, the link, and the string are the same few hundred bytes: the whole app – its typed tree and live state – deflate-compressed and digest-signed. Not a pointer to a session; there is no session, anywhere."
+      yield
+        "The bundle rides the URL fragment, which never leaves your browser – open the network tab and watch: the server only ever serves the player, and has no database to lose. If every server behind this site were wiped tonight, this QR would still resume tomorrow."
+      yield
+        "Integrity is checked, not promised – flip one byte (try it on the pass) and the bundle refuses to resume rather than resuming something subtly wrong."
+      yield
+        "Closures can't ride the wire – by design. Only declarative, wire-survivable actions live again after a hop, and every one still passes the host's default-deny gate on the way in. \"Continue on your phone\" isn't a feature here; it falls out of treating the app as data."
+      yield
+        "Two receivers demonstrate two different halves of the claim: the bare receiver is vacant until bytes arrive from the fragment; the TypeScript receiver is foreign, rendering an app the F# tier minted with no F# on the page." ]
+
+  let honestyBox =
+    Fuaran.box
+      "px-honesty-tp"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+          Role = BoxRole.Section
+          Heading = Some(TextSource.Literal "What actually travels")
+          Children =
+            [ Exhibit.pointsTree "tp-honesty-points" honestyNotes
+              Fuaran.box
+                "tp-honesty-links"
+                { Defaults.box<Msg> with
+                    Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 12)
+                    Role = BoxRole.Group
+                    Children =
+                      [ Fuaran.link
+                          "tp-gate-link"
+                          (if m.Bare then "/#/pillar/machine" else "#/pillar/machine")
+                          "Default-deny gate"
+                        Fuaran.link "tp-bare-rcv-link" (receiverOrigin () + "/receiver.html") "Bare receiver"
+                        Fuaran.link "tp-ts-rcv-link" (receiverOrigin () + "/ts-receiver.html") "TypeScript receiver" ] } ] }
+    |> Node.withSurface SurfaceRole.Sunken
+    |> Node.withAppearance Appearance.Subtle
+
+  let rootTree =
+    if m.Bare && not m.ArrivedLive then
+      Fuaran.box
+        "tp-receiver-vacant"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 16)
+            Role = BoxRole.Main
+            Children =
+              ([ Fuaran.badge "rcv-badge" { Label = TextSource.Literal "HOST 2 – VACANT" }
+                 |> Node.withTone ToneVariant.Subdued
+                 Fuaran.heading
+                   "rcv-title"
+                   { Defaults.heading with
+                       Level = 1
+                       Text = TextSource.Literal "Nothing is installed here." }
+                 |> Node.withVoice FontVoice.Display
+                 Fuaran.text
+                   "rcv-line-1"
+                   "This page ships a player – the Fuaran renderer – and no application. View source: there is no app on this host. When one arrives, it arrives as bytes."
+                 Fuaran.text "rcv-waiting" "waiting for bytes…" |> Node.withRole StyleRole.Data ]
+               @ arrivalBannerNodes
+               @ [ Fuaran.box
+                     "rcv-sibling"
+                     { Defaults.box<Msg> with
+                         Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                         Role = BoxRole.Group
+                         Children =
+                           [ Fuaran.text
+                               "rcv-line-2"
+                               "This host proves the app was not already here. Its sibling proves no F# is needed to render it:"
+                             Fuaran.link "rcv-ts-link" (receiverOrigin () + "/ts-receiver.html") "TypeScript receiver" ] }
+                   Fuaran.text "rcv-hint" "Scan a boarding pass to land an app on this host – or paste one:"
+                   pasteRow ]) }
+    elif m.Bare then
+      Fuaran.box
+        "tp-receiver-page"
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 16)
+            Role = BoxRole.Main
+            Children =
+              ([ Fuaran.badge "rcv-badge-ok" { Label = TextSource.Literal "HOST 2 – an app materialized here" }
+                 |> Node.withTone ToneVariant.Success ]
+               @ body
+               @ [ honestyBox ]) }
     else
-      Exhibit.frame
+      Exhibit.frameTree
         "tp"
         "Teleport"
-        (Exhibit.lede
+        (Exhibit.ledeTree
+          "px-lede-tp"
           "Fill in this app on your laptop. Scan the boarding pass on your phone – same step, mid-interaction. The QR isn't a link to the app; it is the app, re-encoded live as you type.")
         body
-        (Exhibit.honesty honestyHeading honestyNotes)
+        honestyBox
 
-  // ── The bare receiver's vacant screen ───────────────────────────────────
-  //  What ships before any bytes arrive: a player, a waiting prompt, and an
-  //  invitation to verify the vacancy. Nothing else – the emptiness IS the
-  //  argument the receiver exists to stage.
+  TreeView.ofTree rootTree
 
-  let vacant =
-    Html.div
-      [ prop.className "tp-page rcv-page"
-        prop.children
-          [ Html.div [ prop.className "rcv-badge"; prop.text "HOST 2 – VACANT" ]
-            Html.h1 [ prop.className "rcv-title"; prop.text "Nothing is installed here." ]
-            Html.p
-              [ prop.className "rcv-line"
-                prop.text
-                  "This page ships a player – the Fuaran renderer – and no application. View source: there is no app on this host. When one arrives, it arrives as bytes." ]
-            Html.p
-              [ prop.className "rcv-waiting"
-                prop.children [ Html.span [ prop.className "rcv-cursor" ]; Html.text " waiting for bytes…" ] ]
-            arrivalBanner // a failed decode reports here even pre-arrival
-            Html.p
-              [ prop.className "rcv-line"
-                prop.children
-                  [ Html.text "This host proves the app was not already here. Its sibling, the "
-                    Html.a
-                      [ prop.href (receiverOrigin () + "/ts-receiver.html")
-                        prop.text "TypeScript receiver" ]
-                    Html.text ", proves the other half: no F# on the page at all, rendering an app the F# tier minted." ] ]
-            Html.p
-              [ prop.className "rcv-hint"
-                prop.text "Scan a boarding pass to land an app on this host – or paste one:" ]
-            pasteRow ] ]
+let private componentOf
+  (bare: bool)
+  : Component<string, ModelWithResume, Msg, TeleportEffect, TeleportResource, TreeView<Msg>> =
+  { Init =
+      fun flags ->
+        let m, steps = initComponent bare flags
+        { Core = m; PendingResume = false }, steps
+    Update = updateWithResume
+    Resources =
+      fun _ ->
+        Map
+          [ ResourceKey [ "location" ], TeleportResource.Browser(StandardResource.Location "teleport-hash")
+            ResourceKey [ "message" ], TeleportResource.WindowMessage ]
+    View = viewState }
 
-  if bare && not arrivedLive then vacant else mainAssembly
+let private makeInterpreter (dom: Dom) : Interpreter<Msg, TeleportEffect, TeleportResource> =
+  let own =
+    Interpreter.create
+      TeleportProtocol.customKinds
+      (TeleportProtocol.handleEffect dom)
+      (TeleportProtocol.startResource dom)
 
-let page: ReactElement = TeleportView false
+  StandardInterpreter.embed
+    dom
+    Msg.BrowserAnswer
+    (function
+    | TeleportEffect.Browser e -> Some e
+    | _ -> None)
+    (function
+    | TeleportResource.Browser r -> Some r
+    | _ -> None)
+    own
 
-/// The bare receiver (/receiver.html) – same player, visibly vacant world.
-let receiverPage: ReactElement = TeleportView true
+/// Manifest declared eagerly by the registry before lazy chunk load.
+let manifest: ChildManifest =
+  { Id = "teleport"
+    Kinds = TeleportProtocol.customKinds
+    Uses = Standard.kinds |> List.map _.Id }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  let dom = Live.dom ()
+
+  ChildBody.erase (TeleportProtocol.handleEffect dom) (TeleportProtocol.startResource dom) (componentOf false)
+  |> ChildBody.mapView (TreeView.map box)
+
+/// Standalone receiver MVU mount for `/receiver.html` (uses `BoxRole.Main`).
+let mountReceiver (containerId: string) (runtime: Fuaran.UI.Renderer.Runtime.IFuaranRuntime) : unit =
+  let dom = Live.dom ()
+
+  let configure (ctx: Fuaran.UI.Renderer.Render.RenderContext<Msg>) : Fuaran.UI.Renderer.Render.RenderContext<Msg> =
+    { ctx with
+        Runtime = runtime
+        Policy =
+          { ctx.Policy with
+              Egress = Fuaran.UI.Renderer.Sanitize.denyNonLocalEgress } }
+
+  Live.treesWith
+    configure
+    containerId
+    Fuaran.MVU.React.Attach.Fresh
+    (Live.host ignore)
+    (componentOf true)
+    (makeInterpreter dom)
+    "receiver"
+  |> ignore

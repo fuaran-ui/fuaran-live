@@ -60,70 +60,68 @@ let private scrollCard (i: int) : Node<unit> =
 let private exhibit: Node<unit> =
   Fuaran.box
     "dl-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ Fuaran.heading
-            "dl-h"
-            { Level = 3
-              Text = TextSource.Literal "Sample card – a bit of everything"
-              Variant = HeadingVariant.Standard }
-          Fuaran.markdown
-            "dl-md"
-            "This card is **sample content** – a deliberate mix of the pieces that normally lean on JavaScript: a typeset equation, syntax-highlighted code in three languages, a modal dialog, and a clipped scroll region. It's here to be stress-tested, not read. Turn scripts off and watch each one survive."
-          // In-subset — renders as native MathML: real superscripts with zero
-          // JavaScript on the script-disabled rung (Phase 658).
-          Fuaran.math "dl-eq" "a^2 + b^2 = c^2"
-          // In-subset since Phase 1853 — a formal statement (quantifier, membership,
-          // implication, comparison) also typesets as native MathML with zero JavaScript.
-          Fuaran.math "dl-eq3" "\\forall x.\\ x \\in S \\Rightarrow f(x) \\le c"
-          // Out-of-subset (`\int`) — deterministically falls back to the
-          // raw LaTeX source span, so the source tier stays visible on the page.
-          Fuaran.math "dl-eq2" "\\int_0^1 x^2 \\, dx"
-          Fuaran.codeBlockSpec
-            "dl-fs"
-            { Defaults.codeBlock with
-                Language = "fsharp"
-                Code = fsCode
-                LineNumbers = true
-                HighlightLines = [ 2 ]
-                Copyable = true }
-          // Phase 1854 — the deterministic highlighting tier: F* (and the F# block
-          // above) render class-only `tok-*` spans with zero JavaScript.
-          Fuaran.codeBlockSpec
-            "dl-fst"
-            { Defaults.codeBlock with
-                Language = "fstar"
-                Code = fstCode
-                LineNumbers = true
-                Copyable = true }
-          // No grammar for Python — it keeps the plain escaped text on every rung
-          // below the rich layer, which is the probe's control.
-          Fuaran.codeBlockSpec
-            "dl-py"
-            { Defaults.codeBlock with
-                Language = "python"
-                Code = pyCode
-                LineNumbers = true
-                HighlightLines = [ 2 ]
-                Copyable = true }
-          Fuaran.modal
-            "dl-modal"
-            { Defaults.modal with
-                Open = Binding.Static(Some true)
-                Heading = Some(TextSource.Literal "Note")
-                Dismissable = true
-                Children =
-                  [ Fuaran.markdown "dl-modal-b" "A sample dialog – it renders open with scripts on **or** off." ] }
-          Fuaran.scrollArea
-            "dl-scroll"
-            { Defaults.scrollArea with
-                Orientation = ScrollOrientation.Vertical
-                MaxHeight = Some 132
-                Children = [ for i in 1..8 -> scrollCard i ] } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Children =
+          [ Fuaran.heading
+              "dl-h"
+              { Defaults.heading with
+                  Level = 3
+                  Text = TextSource.Literal "Sample card – a bit of everything" }
+            Fuaran.markdown
+              "dl-md"
+              "This card is **sample content** – a deliberate mix of the pieces that normally lean on JavaScript: a typeset equation, syntax-highlighted code in three languages, a modal dialog, and a clipped scroll region. It's here to be stress-tested, not read. Turn scripts off and watch each one survive."
+            // In-subset — renders as native MathML: real superscripts with zero
+            // JavaScript on the script-disabled rung (Phase 658).
+            Fuaran.math "dl-eq" "a^2 + b^2 = c^2"
+            // In-subset since Phase 1853 — a formal statement (quantifier, membership,
+            // implication, comparison) also typesets as native MathML with zero JavaScript.
+            Fuaran.math "dl-eq3" "\\forall x.\\ x \\in S \\Rightarrow f(x) \\le c"
+            // Out-of-subset (`\int`) — deterministically falls back to the
+            // raw LaTeX source span, so the source tier stays visible on the page.
+            Fuaran.math "dl-eq2" "\\int_0^1 x^2 \\, dx"
+            Fuaran.codeBlockSpec
+              "dl-fs"
+              { Defaults.codeBlock with
+                  Language = "fsharp"
+                  Code = fsCode
+                  LineNumbers = true
+                  HighlightLines = [ 2 ]
+                  Copyable = true }
+            // Phase 1854 — the deterministic highlighting tier: F* (and the F# block
+            // above) render class-only `tok-*` spans with zero JavaScript.
+            Fuaran.codeBlockSpec
+              "dl-fst"
+              { Defaults.codeBlock with
+                  Language = "fstar"
+                  Code = fstCode
+                  LineNumbers = true
+                  Copyable = true }
+            // No grammar for Python — it keeps the plain escaped text on every rung
+            // below the rich layer, which is the probe's control.
+            Fuaran.codeBlockSpec
+              "dl-py"
+              { Defaults.codeBlock with
+                  Language = "python"
+                  Code = pyCode
+                  LineNumbers = true
+                  HighlightLines = [ 2 ]
+                  Copyable = true }
+            Fuaran.modal
+              "dl-modal"
+              { Defaults.modal with
+                  Open = Binding.Static(Some true)
+                  Heading = Some(TextSource.Literal "Note")
+                  Dismissable = true
+                  Children =
+                    [ Fuaran.markdown "dl-modal-b" "A sample dialog – it renders open with scripts on **or** off." ] }
+            Fuaran.scrollArea
+              "dl-scroll"
+              { Defaults.scrollArea with
+                  Orientation = ScrollOrientation.Vertical
+                  MaxHeight = Some 132
+                  Children = [ for i in 1..8 -> scrollCard i ] } ] }
 
 let private exhibitJson = CJson.encodeNode exhibit
 

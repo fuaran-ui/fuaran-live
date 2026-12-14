@@ -103,37 +103,34 @@ let private card (id: string) (heading: string) (value: string) : Node<unit> =
 let private group (id: string) (heading: string) (children: Node<unit> list) : Node<unit> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal heading)
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Heading = Some(TextSource.Literal heading)
+        Children = children }
 
 let private planTree (prefix: string) (a: Assumptions) : Node<unit> =
   let d = compute a
 
   Fuaran.box
     (prefix + "root")
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ group
-            (prefix + "assume")
-            "Assumptions"
-            [ card (prefix + "price") "Price / unit" (sprintf "£%.0f" a.Price)
-              card (prefix + "units") "Units (k)" (sprintf "%.0f" a.Units)
-              card (prefix + "fx") "FX adj" (fmtPct a.Fx)
-              card (prefix + "opex") "Opex" (fmtM a.Opex) ]
-          group
-            (prefix + "derived")
-            "Derived"
-            [ card (prefix + "rev") "Revenue" (fmtM d.Revenue)
-              card (prefix + "gp") "Gross profit" (fmtM d.GrossProfit)
-              card (prefix + "margin") "Margin" (fmtPct d.Margin) ] ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Children =
+          [ group
+              (prefix + "assume")
+              "Assumptions"
+              [ card (prefix + "price") "Price / unit" (sprintf "£%.0f" a.Price)
+                card (prefix + "units") "Units (k)" (sprintf "%.0f" a.Units)
+                card (prefix + "fx") "FX adj" (fmtPct a.Fx)
+                card (prefix + "opex") "Opex" (fmtM a.Opex) ]
+            group
+              (prefix + "derived")
+              "Derived"
+              [ card (prefix + "rev") "Revenue" (fmtM d.Revenue)
+                card (prefix + "gp") "Gross profit" (fmtM d.GrossProfit)
+                card (prefix + "margin") "Margin" (fmtPct d.Margin) ] ] }
 
 // The op-set a scenario carries = the real tree-diff from baseline to scenario.
 let private scenarioOps (baseA: Assumptions) (scenA: Assumptions) : TreeOp<unit> list =

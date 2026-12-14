@@ -255,9 +255,9 @@ let private renderResolved (resolvedJson: string) (states: Map<string, obj>) : R
               Fuaran.callout
                 "gs-decode-err"
                 { Defaults.callout with
-                    Tone = ToneVariant.Critical
                     Heading = Some(TextSource.Literal "The wire did not decode")
                     Body = TextSource.Literal e.Message }
+              |> Node.withTone ToneVariant.Critical
             ) ] ]
   | Ok node ->
     let sources =
@@ -361,9 +361,9 @@ let private ReplayView () : ReactElement =
       Fuaran.callout
         "gs-missing"
         { Defaults.callout with
-            Tone = ToneVariant.Subdued
             Heading = Some(TextSource.Literal "Replay unavailable")
             Body = TextSource.Literal reason }
+      |> Node.withTone ToneVariant.Subdued
     )
   | ReplayLoad.Loaded art ->
     if count = 0 then
@@ -385,9 +385,9 @@ let private ReplayView () : ReactElement =
           Fuaran.callout
             "gs-narration"
             { Defaults.callout with
-                Tone = (if atReject then ToneVariant.Critical else ToneVariant.Info)
                 Heading = Some(TextSource.Literal(sprintf "Step %d – %s" i (frameActionKind art i)))
                 Body = TextSource.Literal(frameLabel art i) }
+          |> Node.withTone (if atReject then ToneVariant.Critical else ToneVariant.Info)
         )
 
       let rejectBanner =
@@ -396,7 +396,6 @@ let private ReplayView () : ReactElement =
             Fuaran.callout
               "gs-reject"
               { Defaults.callout with
-                  Tone = ToneVariant.Critical
                   Heading = Some(TextSource.Literal(sprintf "Validator reject – %s" (frameRejectCode art i)))
                   Body =
                     TextSource.Literal(
@@ -404,6 +403,7 @@ let private ReplayView () : ReactElement =
                         "%s – the op never applied; the last good tree below is unchanged."
                         (frameRejectMessage art i)
                     ) }
+            |> Node.withTone ToneVariant.Critical
           )
         else
           Html.none
@@ -520,11 +520,11 @@ let private ByosView () : ReactElement =
       Fuaran.callout
         "gs-perm"
         { Defaults.callout with
-            Tone = ToneVariant.Info
             Heading = Some(TextSource.Literal "Your browser may ask permission")
             Body =
               TextSource.Literal
                 "A page served over https connecting to a program on your own machine triggers the browser's local-network access prompt. Allow it to let the page reach the binary. If you decline – or nothing is running – the connection is refused and you can fall back to the recorded replay, which needs no server." }
+      |> Node.withTone ToneVariant.Info
     )
 
   let liveControls =
@@ -559,9 +559,9 @@ let private ByosView () : ReactElement =
         Fuaran.callout
           "gs-byos-reject"
           { Defaults.callout with
-              Tone = ToneVariant.Critical
               Heading = Some(TextSource.Literal(sprintf "Validator reject – %s" code))
               Body = TextSource.Literal(sprintf "%s – the last good tree below is unchanged." msg) }
+        |> Node.withTone ToneVariant.Critical
       )
     | None -> Html.none
 
@@ -587,7 +587,6 @@ _Not connected yet. Start the binary, then **Connect**._"
                 Fuaran.callout
                   "gs-refused-callout"
                   { Defaults.callout with
-                      Tone = ToneVariant.Warning
                       Heading = Some(TextSource.Literal "Couldn’t reach the server")
                       Body =
                         TextSource.Literal(
@@ -595,6 +594,7 @@ _Not connected yet. Start the binary, then **Connect**._"
                             "%s. Check the binary is running and the address is right, or switch to the recorded replay – it needs no server."
                             (if err = "" then "The connection was refused" else err)
                         ) }
+                |> Node.withTone ToneVariant.Warning
               ) ] ]
     | Conn.Live resolved ->
       Html.div

@@ -54,24 +54,78 @@ type Observation =
     Score: float }
 
 let observations: Observation list =
-  [ { Id = "S-01"; X = 1.4; Y = 2.1; Score = 42.0 }
-    { Id = "S-02"; X = 1.9; Y = 1.6; Score = 45.5 }
-    { Id = "S-03"; X = 2.3; Y = 2.5; Score = 48.0 }
-    { Id = "S-04"; X = 2.6; Y = 1.8; Score = 44.0 }
-    { Id = "S-05"; X = 1.7; Y = 2.9; Score = 49.5 }
-    { Id = "S-06"; X = 2.9; Y = 2.4; Score = 51.0 }
-    { Id = "S-07"; X = 4.5; Y = 7.2; Score = 74.0 }
-    { Id = "S-08"; X = 5.0; Y = 7.8; Score = 78.5 }
-    { Id = "S-09"; X = 5.4; Y = 6.9; Score = 72.0 }
-    { Id = "S-10"; X = 4.8; Y = 6.4; Score = 69.5 }
-    { Id = "S-11"; X = 5.7; Y = 7.5; Score = 76.0 }
-    { Id = "S-12"; X = 5.1; Y = 8.2; Score = 81.0 }
-    { Id = "S-13"; X = 7.4; Y = 3.1; Score = 61.0 }
-    { Id = "S-14"; X = 7.9; Y = 2.6; Score = 58.5 }
-    { Id = "S-15"; X = 8.3; Y = 3.6; Score = 64.0 }
-    { Id = "S-16"; X = 7.7; Y = 4.0; Score = 66.5 }
-    { Id = "S-17"; X = 8.6; Y = 2.9; Score = 60.0 }
-    { Id = "S-18"; X = 7.2; Y = 3.8; Score = 63.5 } ]
+  [ { Id = "S-01"
+      X = 1.4
+      Y = 2.1
+      Score = 42.0 }
+    { Id = "S-02"
+      X = 1.9
+      Y = 1.6
+      Score = 45.5 }
+    { Id = "S-03"
+      X = 2.3
+      Y = 2.5
+      Score = 48.0 }
+    { Id = "S-04"
+      X = 2.6
+      Y = 1.8
+      Score = 44.0 }
+    { Id = "S-05"
+      X = 1.7
+      Y = 2.9
+      Score = 49.5 }
+    { Id = "S-06"
+      X = 2.9
+      Y = 2.4
+      Score = 51.0 }
+    { Id = "S-07"
+      X = 4.5
+      Y = 7.2
+      Score = 74.0 }
+    { Id = "S-08"
+      X = 5.0
+      Y = 7.8
+      Score = 78.5 }
+    { Id = "S-09"
+      X = 5.4
+      Y = 6.9
+      Score = 72.0 }
+    { Id = "S-10"
+      X = 4.8
+      Y = 6.4
+      Score = 69.5 }
+    { Id = "S-11"
+      X = 5.7
+      Y = 7.5
+      Score = 76.0 }
+    { Id = "S-12"
+      X = 5.1
+      Y = 8.2
+      Score = 81.0 }
+    { Id = "S-13"
+      X = 7.4
+      Y = 3.1
+      Score = 61.0 }
+    { Id = "S-14"
+      X = 7.9
+      Y = 2.6
+      Score = 58.5 }
+    { Id = "S-15"
+      X = 8.3
+      Y = 3.6
+      Score = 64.0 }
+    { Id = "S-16"
+      X = 7.7
+      Y = 4.0
+      Score = 66.5 }
+    { Id = "S-17"
+      X = 8.6
+      Y = 2.9
+      Score = 60.0 }
+    { Id = "S-18"
+      X = 7.2
+      Y = 3.8
+      Score = 63.5 } ]
 
 let datasetRowCount: int = List.length observations
 
@@ -231,9 +285,15 @@ let bootstrapSpec (p: LabParams) : BootstrapSpec =
     Replicates = Slot.Lit p.Replicates
     Seed = Slot.Lit p.Seed
     Aggregates =
-      [ { Name = "mean_x"; Fn = AggFn.Mean; Of = "x" }
-        { Name = "mean_y"; Fn = AggFn.Mean; Of = "y" }
-        { Name = "mean_score"; Fn = AggFn.Mean; Of = "score" } ]
+      [ { Name = "mean_x"
+          Fn = AggFn.Mean
+          Of = "x" }
+        { Name = "mean_y"
+          Fn = AggFn.Mean
+          Of = "y" }
+        { Name = "mean_score"
+          Fn = AggFn.Mean
+          Of = "score" } ]
     Level = Some(1.0 - p.Alpha)
     Output = BootstrapOutput.Summary }
 
@@ -508,9 +568,29 @@ let figure (res: LabResult) : Node<obj> =
 
         yield Shape.Line(round2 gx, syMin, round2 gx, syMax, paint None (Some "#e2e8f0") (Some 0.2) None)
         yield Shape.Line(sxMin, round2 gy, sxMax, round2 gy, paint None (Some "#e2e8f0") (Some 0.2) None)
-        yield Shape.Label(round2 gx, syMax + 3.2, TextSource.Literal(sprintf "%.0f" tick), textStyle "#64748b" 2.0 TextAnchor.Middle)
-        yield Shape.Label(sxMin - 1.5, round2 gy + 0.7, TextSource.Literal(sprintf "%.0f" tick), textStyle "#64748b" 2.0 TextAnchor.End)
-      yield Shape.Label((sxMin + sxMax) * 0.5, 55.2, TextSource.Literal "feature x", textStyle "#475569" 2.1 TextAnchor.Middle) ]
+
+        yield
+          Shape.Label(
+            round2 gx,
+            syMax + 3.2,
+            TextSource.Literal(sprintf "%.0f" tick),
+            textStyle "#64748b" 2.0 TextAnchor.Middle
+          )
+
+        yield
+          Shape.Label(
+            sxMin - 1.5,
+            round2 gy + 0.7,
+            TextSource.Literal(sprintf "%.0f" tick),
+            textStyle "#64748b" 2.0 TextAnchor.End
+          )
+      yield
+        Shape.Label(
+          (sxMin + sxMax) * 0.5,
+          55.2,
+          TextSource.Literal "feature x",
+          textStyle "#475569" 2.1 TextAnchor.Middle
+        ) ]
 
   let scatterContent: Shape list =
     match res.KMeans with
@@ -629,26 +709,55 @@ let figure (res: LabResult) : Node<obj> =
       rows
       |> List.mapi (fun idx r ->
         let laneY = byMin + 7.5 + float idx * 11.5
-        let halfSpan = Math.Max(1e-6, Math.Max(r.Estimate - r.Lower, r.Upper - r.Estimate) * 1.45)
+
+        let halfSpan =
+          Math.Max(1e-6, Math.Max(r.Estimate - r.Lower, r.Upper - r.Estimate) * 1.45)
+
         let domLo = r.Estimate - halfSpan
         let domHi = r.Estimate + halfSpan
-        let toPx (v: float) = trackLeft + ((v - domLo) / (domHi - domLo)) * trackSpan
+
+        let toPx (v: float) =
+          trackLeft + ((v - domLo) / (domHi - domLo)) * trackSpan
+
         let xLo = toPx r.Lower
         let xEst = toPx r.Estimate
         let xHi = toPx r.Upper
         let col = clusterPalette.[idx % clusterPalette.Length]
 
-        [ Shape.Label(trackLeft, round2 (laneY - 3.2), TextSource.Literal r.Aggregate, textStyle "#0f172a" 2.15 TextAnchor.Start)
+        [ Shape.Label(
+            trackLeft,
+            round2 (laneY - 3.2),
+            TextSource.Literal r.Aggregate,
+            textStyle "#0f172a" 2.15 TextAnchor.Start
+          )
           Shape.Label(
             trackRight,
             round2 (laneY - 3.2),
             TextSource.Literal(sprintf "%.2f [%.2f, %.2f]" r.Estimate r.Lower r.Upper),
             textStyle "#475569" 1.9 TextAnchor.End
           )
-          Shape.Line(round2 trackLeft, round2 laneY, round2 trackRight, round2 laneY, paint None (Some "#cbd5e1") (Some 0.3) None)
+          Shape.Line(
+            round2 trackLeft,
+            round2 laneY,
+            round2 trackRight,
+            round2 laneY,
+            paint None (Some "#cbd5e1") (Some 0.3) None
+          )
           Shape.Line(round2 xLo, round2 laneY, round2 xHi, round2 laneY, paint None (Some col) (Some 1.2) (Some 0.9))
-          Shape.Line(round2 xLo, round2 (laneY - 1.6), round2 xLo, round2 (laneY + 1.6), paint None (Some col) (Some 0.55) None)
-          Shape.Line(round2 xHi, round2 (laneY - 1.6), round2 xHi, round2 (laneY + 1.6), paint None (Some col) (Some 0.55) None)
+          Shape.Line(
+            round2 xLo,
+            round2 (laneY - 1.6),
+            round2 xLo,
+            round2 (laneY + 1.6),
+            paint None (Some col) (Some 0.55) None
+          )
+          Shape.Line(
+            round2 xHi,
+            round2 (laneY - 1.6),
+            round2 xHi,
+            round2 (laneY + 1.6),
+            paint None (Some col) (Some 0.55) None
+          )
           Shape.Circle(round2 xEst, round2 laneY, 1.35, paint (Some col) (Some "#ffffff") (Some 0.35) None)
           Shape.Label(
             trackRight,
@@ -674,7 +783,8 @@ let figure (res: LabResult) : Node<obj> =
         ciPct
         res.Fingerprint
     | Error refusal ->
-      sprintf "Seed %d: clustering refused (%s); bootstrap and distributions remain deterministic with SHA-256 %s."
+      sprintf
+        "Seed %d: clustering refused (%s); bootstrap and distributions remain deterministic with SHA-256 %s."
         res.Params.Seed
         refusal
         res.Fingerprint
@@ -696,12 +806,17 @@ let figure (res: LabResult) : Node<obj> =
 let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
   Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
-let private uiButton (id: string) (label: string) (variant: ButtonVariant) (disabled: bool) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+let private uiButton
+  (id: string)
+  (label: string)
+  (ctor: string -> ButtonSpec<'msg> -> Node<'msg>)
+  (disabled: bool)
+  (msg: 'msg)
+  : Node<'msg> =
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = variant
         Disabled = if disabled then Some(Binding.Static(Some true)) else None
         OnClick = Action.dispatch msg }
 
@@ -725,29 +840,32 @@ let private uiCallout (id: string) (tone: ToneVariant) (heading: string option) 
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = heading |> Option.map TextSource.Literal
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
-let private uiBadge (id: string) (variant: BadgeVariant) (label: string) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = variant }
+let private uiBadge (id: string) (tone: ToneVariant) (label: string) : Node<'msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
 let private uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<'msg> =
   Fuaran.factSpec
     id
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Literal value
-        Emphasis = emphasis }
+        Value = TextSource.Literal value }
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 let private uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
   let esc (s: string) = s.Replace("|", "\\|")
   let hdrLine = "| " + String.concat " | " (headers |> List.map esc) + " |"
-  let sepLine = "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
-  let bodyLines = rows |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
+  let sepLine =
+    "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
+
+  let bodyLines =
+    rows
+    |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
   Fuaran.markdown id (String.concat "\n" (hdrLine :: sepLine :: bodyLines))
 
 // ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
@@ -772,7 +890,12 @@ let private SeededReproducibilityView () : ReactElement =
 
   let res = evaluate labParams
   let replay = evaluate labParams
-  let shifted = evaluate { labParams with Seed = labParams.Seed + 1L }
+
+  let shifted =
+    evaluate
+      { labParams with
+          Seed = labParams.Seed + 1L }
+
   let replayMatches = replay.Fingerprint = res.Fingerprint
   let seedDistinct = shifted.Fingerprint <> res.Fingerprint
   let drawingNode = figure res
@@ -780,17 +903,29 @@ let private SeededReproducibilityView () : ReactElement =
   let dispatch (msg: Msg) =
     match msg with
     | Msg.SetSeed s -> setLabParams { labParams with Seed = s }
-    | Msg.StepSeed d -> setLabParams { labParams with Seed = labParams.Seed + d }
+    | Msg.StepSeed d ->
+      setLabParams
+        { labParams with
+            Seed = labParams.Seed + d }
     | Msg.SetK k -> setLabParams { labParams with K = k }
     | Msg.SetReplicates b -> setLabParams { labParams with Replicates = b }
     | Msg.SetAlpha a -> setLabParams { labParams with Alpha = a }
     | Msg.SetDist d -> setLabParams { labParams with Dist = d }
-    | Msg.StepDf1 d -> setLabParams { labParams with Df1 = clamp 1 30 (labParams.Df1 + d) }
-    | Msg.StepDf2 d -> setLabParams { labParams with Df2 = clamp 2 60 (labParams.Df2 + d) }
+    | Msg.StepDf1 d ->
+      setLabParams
+        { labParams with
+            Df1 = clamp 1 30 (labParams.Df1 + d) }
+    | Msg.StepDf2 d ->
+      setLabParams
+        { labParams with
+            Df2 = clamp 2 60 (labParams.Df2 + d) }
     | Msg.Reset -> setLabParams defaultParams
 
   let activeVariant (isOn: bool) =
-    if isOn then ButtonVariant.Primary else ButtonVariant.Secondary
+    if isOn then
+      Fuaran.primaryButton
+    else
+      Fuaran.secondaryButton
 
   let ciPercent = int (Math.Round((1.0 - labParams.Alpha) * 100.0))
 
@@ -801,31 +936,51 @@ let private SeededReproducibilityView () : ReactElement =
       [ uiRow
           "sr-seed-row"
           6
-          [ yield uiBadge "sr-seed-badge" BadgeVariant.Brand (sprintf "Seed = %d" labParams.Seed)
+          [ yield uiBadge "sr-seed-badge" ToneVariant.Brand (sprintf "Seed = %d" labParams.Seed)
             for s in seedPresets do
-              yield uiButton (sprintf "sr-seed-%d" s) (sprintf "Seed %d" s) (activeVariant (labParams.Seed = s)) false (Msg.SetSeed s)
-            yield uiButton "sr-seed-dec" "Seed −1" ButtonVariant.Tertiary false (Msg.StepSeed -1L)
-            yield uiButton "sr-seed-inc" "Seed +1" ButtonVariant.Tertiary false (Msg.StepSeed 1L)
-            yield uiButton "sr-reset" "Reset defaults" ButtonVariant.Tertiary false Msg.Reset ]
+              yield
+                uiButton
+                  (sprintf "sr-seed-%d" s)
+                  (sprintf "Seed %d" s)
+                  (activeVariant (labParams.Seed = s))
+                  false
+                  (Msg.SetSeed s)
+            yield uiButton "sr-seed-dec" "Seed −1" Fuaran.tertiaryButton false (Msg.StepSeed -1L)
+            yield uiButton "sr-seed-inc" "Seed +1" Fuaran.tertiaryButton false (Msg.StepSeed 1L)
+            yield uiButton "sr-reset" "Reset defaults" Fuaran.tertiaryButton false Msg.Reset ]
         uiRow
           "sr-kmeans-row"
           6
-          [ yield uiBadge "sr-k-badge" BadgeVariant.Info (sprintf "Clusters k = %d" labParams.K)
+          [ yield uiBadge "sr-k-badge" ToneVariant.Info (sprintf "Clusters k = %d" labParams.K)
             for k in kOptions do
-              yield uiButton (sprintf "sr-k-%d" k) (sprintf "k = %d" k) (activeVariant (labParams.K = k)) false (Msg.SetK k)
+              yield
+                uiButton (sprintf "sr-k-%d" k) (sprintf "k = %d" k) (activeVariant (labParams.K = k)) false (Msg.SetK k)
             yield
               uiButton
                 "sr-k-refusal"
                 (sprintf "k = %d (> %d rows — refusal)" refusalK datasetRowCount)
-                (if labParams.K = refusalK then ButtonVariant.Primary else ButtonVariant.Destructive)
+                (if labParams.K = refusalK then
+                   Fuaran.primaryButton
+                 else
+                   Fuaran.destructiveButton)
                 false
                 (Msg.SetK refusalK) ]
         uiRow
           "sr-boot-row"
           6
-          [ yield uiBadge "sr-rep-badge" BadgeVariant.Info (sprintf "Bootstrap B = %d · α = %.2f (%d%% CI)" labParams.Replicates labParams.Alpha ciPercent)
+          [ yield
+              uiBadge
+                "sr-rep-badge"
+                ToneVariant.Info
+                (sprintf "Bootstrap B = %d · α = %.2f (%d%% CI)" labParams.Replicates labParams.Alpha ciPercent)
             for b in replicateOptions do
-              yield uiButton (sprintf "sr-rep-%d" b) (sprintf "B = %d" b) (activeVariant (labParams.Replicates = b)) false (Msg.SetReplicates b)
+              yield
+                uiButton
+                  (sprintf "sr-rep-%d" b)
+                  (sprintf "B = %d" b)
+                  (activeVariant (labParams.Replicates = b))
+                  false
+                  (Msg.SetReplicates b)
             for a in alphaOptions do
               let pct = int (Math.Round((1.0 - a) * 100.0))
 
@@ -839,32 +994,47 @@ let private SeededReproducibilityView () : ReactElement =
         uiRow
           "sr-dist-row"
           6
-          [ uiBadge "sr-dist-badge" BadgeVariant.Neutral (sprintf "Distribution: %s" (distFamilyName labParams.Dist))
-            uiButton "sr-dist-normal" "Normal" (activeVariant (labParams.Dist = DistFamily.Normal)) false (Msg.SetDist DistFamily.Normal)
-            uiButton "sr-dist-chi" "ChiSquare" (activeVariant (labParams.Dist = DistFamily.ChiSquare)) false (Msg.SetDist DistFamily.ChiSquare)
-            uiButton "sr-dist-f" "FisherF" (activeVariant (labParams.Dist = DistFamily.FisherF)) false (Msg.SetDist DistFamily.FisherF)
+          [ uiBadge "sr-dist-badge" ToneVariant.Default (sprintf "Distribution: %s" (distFamilyName labParams.Dist))
+            uiButton
+              "sr-dist-normal"
+              "Normal"
+              (activeVariant (labParams.Dist = DistFamily.Normal))
+              false
+              (Msg.SetDist DistFamily.Normal)
+            uiButton
+              "sr-dist-chi"
+              "ChiSquare"
+              (activeVariant (labParams.Dist = DistFamily.ChiSquare))
+              false
+              (Msg.SetDist DistFamily.ChiSquare)
+            uiButton
+              "sr-dist-f"
+              "FisherF"
+              (activeVariant (labParams.Dist = DistFamily.FisherF))
+              false
+              (Msg.SetDist DistFamily.FisherF)
             uiButton
               "sr-df1-dec"
               (sprintf "df₁ − (%d)" labParams.Df1)
-              ButtonVariant.Tertiary
+              Fuaran.tertiaryButton
               (labParams.Dist = DistFamily.Normal || labParams.Df1 <= 1)
               (Msg.StepDf1 -1)
             uiButton
               "sr-df1-inc"
               "df₁ +"
-              ButtonVariant.Tertiary
+              Fuaran.tertiaryButton
               (labParams.Dist = DistFamily.Normal || labParams.Df1 >= 30)
               (Msg.StepDf1 1)
             uiButton
               "sr-df2-dec"
               (sprintf "df₂ − (%d)" labParams.Df2)
-              ButtonVariant.Tertiary
+              Fuaran.tertiaryButton
               (labParams.Dist <> DistFamily.FisherF || labParams.Df2 <= 2)
               (Msg.StepDf2 -2)
             uiButton
               "sr-df2-inc"
               "df₂ +"
-              ButtonVariant.Tertiary
+              Fuaran.tertiaryButton
               (labParams.Dist <> DistFamily.FisherF || labParams.Df2 >= 60)
               (Msg.StepDf2 2) ] ]
 
@@ -873,9 +1043,15 @@ let private SeededReproducibilityView () : ReactElement =
     | Ok km ->
       sprintf
         "Replay verified (%s) · SHA-256 %s"
-        (if replayMatches && seedDistinct then "identical seed = identical bytes" else "mismatch")
+        (if replayMatches && seedDistinct then
+           "identical seed = identical bytes"
+         else
+           "mismatch")
         res.Fingerprint,
-      (if replayMatches && seedDistinct then ToneVariant.Success else ToneVariant.Warning),
+      (if replayMatches && seedDistinct then
+         ToneVariant.Success
+       else
+         ToneVariant.Warning),
       sprintf
         "Two independent runs from seed %d both hash to %s…; seed %d hashes to %s…. K-Means++ converged in %d iterations (withinSS = %.3f, silhouette = %.4f)."
         labParams.Seed
@@ -922,8 +1098,7 @@ let private SeededReproducibilityView () : ReactElement =
     Exhibit.panel
       "Declared seed, controls & SHA-256 replay proof"
       "Every clustering seeding, bootstrap resample, and SplitMix64 stream is derived from the single integer seed below. Re-running the same seed reproduces the exact 64-character SHA-256 digest; incrementing the seed by 1 changes it."
-      [ renderTree dispatch controlsTree
-        renderTree ignore summaryFacts ]
+      [ renderTree dispatch controlsTree; renderTree ignore summaryFacts ]
 
   let kmeansTableNode: Node<obj> =
     match res.KMeans with
@@ -959,7 +1134,11 @@ let private SeededReproducibilityView () : ReactElement =
 
       uiTable
         "sr-bootstrap-table"
-        [ "Aggregate"; "Estimate"; "Std. error"; sprintf "Lower (%d%% CI)" ciPercent; sprintf "Upper (%d%% CI)" ciPercent ]
+        [ "Aggregate"
+          "Estimate"
+          "Std. error"
+          sprintf "Lower (%d%% CI)" ciPercent
+          sprintf "Upper (%d%% CI)" ciPercent ]
         tableRows
     | Error refusal -> uiCallout "sr-boot-refusal" ToneVariant.Critical (Some "Bootstrap step refused") refusal
 
@@ -981,8 +1160,10 @@ let private SeededReproducibilityView () : ReactElement =
   let distTitle =
     match labParams.Dist with
     | DistFamily.Normal -> "Standard Normal — Φ(x) and Φ⁻¹(p)"
-    | DistFamily.ChiSquare -> sprintf "Chi-Square (df = %d) — regularized gamma CDF and bracketed Newton quantile" labParams.Df1
-    | DistFamily.FisherF -> sprintf "Fisher F (d₁ = %d, d₂ = %d) — regularized beta CDF and inverse beta quantile" labParams.Df1 labParams.Df2
+    | DistFamily.ChiSquare ->
+      sprintf "Chi-Square (df = %d) — regularized gamma CDF and bracketed Newton quantile" labParams.Df1
+    | DistFamily.FisherF ->
+      sprintf "Fisher F (d₁ = %d, d₂ = %d) — regularized beta CDF and inverse beta quantile" labParams.Df1 labParams.Df2
 
   let distTableRows =
     res.DistRows
@@ -996,7 +1177,10 @@ let private SeededReproducibilityView () : ReactElement =
   let rngAndDistPanel =
     Exhibit.panel
       "SplitMix64 streams & bit-exact statistical distributions"
-      (sprintf "Top: first 6 draws from Fuaran.Compute.Elementary.Rng streams 0, 1, 2 for seed %d. Bottom: %s." labParams.Seed distTitle)
+      (sprintf
+        "Top: first 6 draws from Fuaran.Compute.Elementary.Rng streams 0, 1, 2 for seed %d. Bottom: %s."
+        labParams.Seed
+        distTitle)
       [ renderTree
           ignore
           (uiStack
@@ -1004,11 +1188,18 @@ let private SeededReproducibilityView () : ReactElement =
             10
             [ uiTable
                 "sr-rng-table"
-                [ "Draw"; "Stream 0: Rng.next (64-bit hex)"; "Stream 1: Rng.uniform53"; "Stream 2: Rng.below 18" ]
+                [ "Draw"
+                  "Stream 0: Rng.next (64-bit hex)"
+                  "Stream 1: Rng.uniform53"
+                  "Stream 2: Rng.below 18" ]
                 rngRows
               uiTable
                 "sr-dist-table"
-                [ "Probability p"; "Quantile Q(p)"; "Round-trip CDF(Q(p))"; "|CDF(Q(p)) − p|"; "IEEE-754 bits of Q(p)" ]
+                [ "Probability p"
+                  "Quantile Q(p)"
+                  "Round-trip CDF(Q(p))"
+                  "|CDF(Q(p)) − p|"
+                  "IEEE-754 bits of Q(p)" ]
                 distTableRows ]) ]
 
   Exhibit.shell

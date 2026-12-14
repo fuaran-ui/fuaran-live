@@ -44,19 +44,22 @@ expect(componentsStart).toBeGreaterThan(darkStart);
 const lightDecls = declsOf(css.slice(0, darkStart));
 const darkDecls = declsOf(css.slice(darkStart, componentsStart));
 
-/** The variable families the stylesheet owns and the Theme also emits. */
+/** The variable families both fuaran-brand.css and 0.118.0 Theme.toCssVariables emit (80 variables). */
 const shared = (name: string): boolean =>
   /^--fuaran-tone-[a-z]+-(bg|fg|border)$/.test(name) ||
-  /^--fuaran-tone-[a-z]+-(hover|focus|active|disabled)-(bg|fg|border)$/.test(name) ||
-  /^--fuaran-focus-ring-/.test(name);
+  /^--fuaran-tone-[a-z]+-(hover|active)-(bg|fg)$/.test(name) ||
+  /^--fuaran-tone-[a-z]+-focus-border$/.test(name) ||
+  /^--fuaran-tone-[a-z]+-disabled-(bg|fg|border)$/.test(name) ||
+  /^--fuaran-focus-ring-(color|width|offset)$/.test(name);
 
 describe('Brand.fs themes agree with fuaran-brand.css', () => {
   for (const [label, theme, decls] of [
     ['light', lightTheme, lightDecls],
     ['dark', darkTheme, darkDecls],
   ] as const) {
-    it(`${label} theme matches the ${label} CSS block`, () => {
-      const pairs: Iterable<[string, string]> = toCssVariables(theme);
+    it(`${label} theme emits 191 variables and matches the ${label} CSS block`, () => {
+      const pairs = Array.from(toCssVariables(theme) as Iterable<[string, string]>);
+      expect(pairs).toHaveLength(191);
       const mismatches: string[] = [];
       let compared = 0;
       for (const [name, value] of pairs) {
@@ -70,8 +73,8 @@ describe('Brand.fs themes agree with fuaran-brand.css', () => {
         compared++;
       }
       expect(mismatches).toEqual([]);
-      // 21 idle + 84 interaction + 4 focus-ring = 109 shared variables.
-      expect(compared).toBe(109);
+      // 21 idle + 14 hover + 14 active + 7 focus-border + 21 disabled + 3 focus-ring = 80 shared variables.
+      expect(compared).toBe(80);
     });
   }
 });

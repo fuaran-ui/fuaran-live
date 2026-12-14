@@ -25,15 +25,10 @@ import {
 
 // A first emission: a dashboard-role Box holding one Metric.
 //
-// This was authored as {"$type":"Dashboard", ...} — one of the four container
-// near-synonyms (Stack / GridLayout / Dashboard / Card) that Phase 673 unified
-// into Box, retiring the superseded-kind-name leniency along with them. Since
-// that commit the shorthand no longer decodes, so every test in this file was
-// failing at `ingestResult`. Restated in the canonical form (see
-// wire-format-fixtures/nodes/dash-empty.json): Dashboard survives as a ROLE,
-// not as a kind.
+// Restated in canonical Stage 3 form: Dashboard role became BoxRole.Section and
+// Metric tone moved into Node.Style.
 const treeWire =
-  '{"id":"root","kind":{"$type":"Box","children":[{"id":"m","kind":{"$type":"Metric","format":{"$type":"Number","decimals":0},"label":"Count","tone":"Brand","value":{"$type":"Static","value":1}}}],"layout":{"$type":"Auto"},"role":"Dashboard"}}';
+  '{"id":"root","kind":{"$type":"Box","children":[{"id":"m","kind":{"$type":"Metric","format":{"$type":"Number","decimals":0},"label":"Count","value":{"$type":"Static","value":1}},"style":{"tone":"Brand"}}],"layout":{"$type":"Auto"},"role":"Section"}}';
 // A follow-up op against that tree.
 const opWire =
   '{"$type":"UpdateStyle","style":{"emphasis":"Loud","tone":"Success","weight":"Spacious"},"target":"m"}';
@@ -51,7 +46,7 @@ describe('Phase 295 – serverless live-drive (Stage 1)', () => {
     expect(envs).toHaveLength(1);
     expect(envelopeKind(envs[0]!)).toBe('tree');
     // the payload is the canonical tree wire — role survives the round trip
-    expect(envelopePayload(envs[0]!)).toContain('"role":"Dashboard"');
+    expect(envelopePayload(envs[0]!)).toContain('"role":"Section"');
   });
 
   it('a subsequent edit is broadcast as a surgical TreeOp (not a whole tree)', () => {

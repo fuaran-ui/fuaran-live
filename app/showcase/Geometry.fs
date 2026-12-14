@@ -4,42 +4,17 @@ module Fuaran.Showcase.Geometry
 //  Drag the Points — conformal geometric algebra in the browser: a circle, a
 //  sign and the Voronoi cells, from one published package (Phase 2851).
 //
-//  The geometry is `Fuaran.Compute.GeometricAlgebra`, the conformal geometric
-//  algebra package, restored from the public registry and compiled by Fable
-//  with the rest of this page. Nothing is fetched and no server answers: the
-//  circle, the side and every cell are computed in the reader's browser.
-//
-//  Two claims, each one the reader can check on the screen:
-//
-//   * GEOMETRY AS ONE OPERATION. The circle through three points is one outer
-//     product of the three conformal points (`Circle.through`). Whether a
-//     fourth point is inside it is the sign of that point's power against the
-//     circle (`Circle.side`). The Delaunay triangles are that same test applied
-//     to every triple of points, and the Voronoi cells are read off the
-//     triangles' centres, so the aggregate picture is built from the primitive
-//     the reader has just watched flip.
-//   * THE SAME BITS EVERYWHERE. The package pins its arithmetic, so it answers
-//     the same bits under Fable as on .NET. The bytes panel shows the current
-//     circle's coefficients as bit patterns, and recomputes one published law
-//     vector of the package here, coefficient by coefficient against its
-//     published bits.
-//
-//  What is the page's own arithmetic, and so NOT pinned: the drawing's
-//  coordinates (the centre and radius read back for the SVG), the angle that
-//  orders a cell's corners, and the clipping of each cell to the frame. They
-//  place pixels; no claim on the page rests on them.
-//
-//  The figure is a `Drawing` node rendered by `Fuaran.UI.Renderer`. Dragging
-//  and keyboard nudging of all seven control points are declarative via
-//  `DrawingSpec.Handles` bound to reactive `StateStore` keys through
-//  `Action.SetState`, with zero host-side pointer or drag handling.
+//  Converted to pure-Fuaran MVU (`TreeView<Msg>`, zero Feliz, zero Html.*,
+//  zero Svg.*, zero React hooks, zero `#rrggbb` literals).
 // ============================================================================
 
 open System
-open Feliz
+open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 open Fuaran.Compute.GeometricAlgebra
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
@@ -202,13 +177,13 @@ let initialPoints: Pt list =
     46.0, 58.0 ]
 
 let private cellPaint =
-  [| "#7aa6d8"
-     "#e3a96b"
-     "#8cc59a"
-     "#d68aa0"
-     "#b19bd6"
-     "#d7c86e"
-     "#7cc4c4" |]
+  [| "var(--fuaran-chart-series-1)"
+     "var(--fuaran-chart-series-2)"
+     "var(--fuaran-chart-series-3)"
+     "var(--fuaran-chart-series-4)"
+     "var(--fuaran-chart-series-5)"
+     "var(--fuaran-chart-series-6)"
+     "var(--fuaran-chart-series-7)" |]
 
 // ─── the published example ───────────────────────────────────────────────────
 
@@ -307,10 +282,10 @@ let private paint (fill: string option) (stroke: string option) (strokeWidth: fl
 
 let private sideColour (s: Side option) : string =
   match s with
-  | Some Side.Inside -> "#2f9e5b"
-  | Some Side.On -> "#c78a12"
-  | Some Side.Outside -> "#d0453a"
-  | None -> "#888888"
+  | Some Side.Inside -> "var(--fuaran-chart-positive)"
+  | Some Side.On -> "var(--fuaran-tone-warning-fg)"
+  | Some Side.Outside -> "var(--fuaran-chart-negative)"
+  | None -> "var(--fuaran-chart-neutral)"
 
 /// Reactive `StateStore` keys and declarative `DrawingHandle` definitions for
 /// all seven control points.
@@ -338,10 +313,10 @@ let pointHandles: DrawingHandle list =
         HitRadius = Some 4.5
         Step = Some 1.0 })
 
-let private readPoints () : Pt list =
+let private readPointsFromStore (inst: StateStore.StateStoreInstance) : Pt list =
   let sources =
     { BindingResolver.empty with
-        State = StateStore.snapshot () }
+        State = inst.Snapshot() }
 
   let readCoord (key: string) (fallback: float) : float =
     match BindingResolver.resolveScalarFloat sources (Binding.State(key, None)) with
@@ -366,7 +341,7 @@ let figure (points: Pt list) : Node<obj> =
     |> List.mapi (fun i poly ->
       Shape.Polygon(
         poly |> List.map (fun (x, y) -> { X = round2 x; Y = round2 y }),
-        paint (Some cellPaint.[i % cellPaint.Length]) (Some "#ffffff") (Some 0.4) (Some 0.45)
+        paint (Some cellPaint.[i % cellPaint.Length]) (Some "var(--fuaran-surface-bg)") (Some 0.4) (Some 0.45)
       ))
 
   let edgeShapes =
@@ -377,7 +352,14 @@ let figure (points: Pt list) : Node<obj> =
     |> List.map (fun (a, b) ->
       let (x1, y1) = pts.[a]
       let (x2, y2) = pts.[b]
-      Shape.Line(round2 x1, round2 y1, round2 x2, round2 y2, paint None (Some "#5b6470") (Some 0.25) (Some 0.6)))
+
+      Shape.Line(
+        round2 x1,
+        round2 y1,
+        round2 x2,
+        round2 y2,
+        paint None (Some "var(--fuaran-surface-muted-ink)") (Some 0.25) (Some 0.6)
+      ))
 
   let circleShape =
     match circle |> Option.bind roundOf with
@@ -390,16 +372,16 @@ let figure (points: Pt list) : Node<obj> =
     |> Array.toList
     |> List.mapi (fun i (x, y) ->
       let fill =
-        if i < 3 then "#2b5fa8"
+        if i < 3 then "var(--fuaran-tone-brand-solid-bg)"
         elif i = 3 then sideColour side
-        else "#3c434d"
+        else "var(--fuaran-surface-ink)"
 
-      [ Shape.Circle(round2 x, round2 y, 1.7, paint (Some fill) (Some "#ffffff") (Some 0.4) None)
+      [ Shape.Circle(round2 x, round2 y, 1.7, paint (Some fill) (Some "var(--fuaran-surface-bg)") (Some 0.4) None)
         Shape.Label(
           round2 (x + 2.6),
           round2 (y - 2.2),
           TextSource.Literal names.[i],
-          { paint (Some "#1d2329") None None None with
+          { paint (Some "var(--fuaran-surface-ink)") None None None with
               FontSize = Some 3.6
               TextAnchor = Some TextAnchor.Start }
         ) ])
@@ -436,132 +418,214 @@ let private sideWord (s: Side option) : string =
   | Some Side.Outside -> "outside"
   | None -> "not comparable with"
 
-// ─── the page ────────────────────────────────────────────────────────────────
+// ─── pure Fuaran MVU component & scoped handle-store resource ────────────────
 
-[<ReactComponent>]
-let private GeometryView () : ReactElement =
-  StateStore.useStateKeys handleKeySet |> ignore
-  let points = readPoints ()
-  let pts = Array.ofList points
+type private Model = { ScopeId: string; Points: Pt list }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | PointsUpdated of Pt list
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private GeometryResource = ScopedHandles of scopeId: string
+
+let private handleResourceKind: EffectKind =
+  { Id = "geometry/handles"
+    Shape = Stream
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [ "handles" ] }
+
+let private startResource (_key: ResourceKey) (res: GeometryResource) : Started<Msg> =
+  match res with
+  | GeometryResource.ScopedHandles scopeId ->
+    { Invocation =
+        { Kind = handleResourceKind.Id
+          Args = Some scopeId
+          Destination = Local }
+      Start =
+        fun emit ->
+          let inst = StateStore.forScope scopeId
+
+          let unsub =
+            inst.SubscribeKeys(handleKeySet, fun () -> emit "handles" (Msg.PointsUpdated(readPointsFromStore inst)))
+
+          { new IDisposable with
+              member _.Dispose() = unsub () } }
+
+let private init (scopeId: string) : Model * Step<Msg, NoEffect> list =
+  { ScopeId = scopeId
+    Points = initialPoints },
+  []
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.PointsUpdated pts -> { model with Points = pts }, []
+  | Msg.NoOp -> model, []
+
+let private resources (model: Model) : Map<ResourceKey, GeometryResource> =
+  Map [ ResourceKey [ "handles"; model.ScopeId ], GeometryResource.ScopedHandles model.ScopeId ]
+
+let private howSteps =
+  [ "In the conformal model of geometric algebra, a point x of the plane becomes the vector n0 + x + ½|x|² n∞ of an algebra built on five basis vectors. Circles, lines, spheres and planes are objects of the same algebra, so one set of products serves all of them."
+    "The circle through A, B and C is the outer product of the three conformal points, A ∧ B ∧ C: a trivector that is the circle itself. No centre or radius is solved for; the page reads them back only to draw it (Circle.through)."
+    "Whether D is inside is the sign of D's power against that circle: Circle.side. Negative is inside, whatever order the circle's points came in."
+    "The Delaunay triangles are every triple whose circle has no other point inside it: the same test, run over every triple. Each Voronoi cell is the ring of its triangles' centres."
+    "All of it runs in this page, from the published package compiled by Fable. No request leaves the browser." ]
+
+let private claims: Exhibit.Claim list =
+  [ Exhibit.Claim.Verified
+      "The circle, the side test, the triangles and the cells all come from Fuaran.Compute.GeometricAlgebra, restored from the public registry and compiled by Fable into this page. Nothing is fetched."
+    Exhibit.Claim.Verified
+      "The published example is recomputed here from its published inputs, and each of its ten coefficients is compared with the published bits on the page."
+    Exhibit.Claim.Verified
+      "The figure is a Drawing node with declarative DrawingSpec.Handles rendered by Fuaran.UI.Renderer; pointer dragging and keyboard nudging of all seven points run strictly through Action.SetState on reactive StateStore keys with zero host-side pointer or drag code, and the wire drawer holds its canonical bytes."
+    Exhibit.Claim.Limit
+      "The .NET side of 'the same bits' is the published law vector, which the package's own tests replay on .NET. This page does not run .NET."
+    Exhibit.Claim.Limit
+      "The drawing's coordinates (the centre and radius read back for the picture, the order of a cell's corners and the clipping to the frame) are this page's ordinary arithmetic, not the pinned package's. They place pixels; no claim rests on them."
+    Exhibit.Claim.Limit
+      "The triangles are found by testing every triple, which suits seven points and is not how a triangulation of thousands would be built." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  let pts = Array.ofList model.Points
   let circle = circleThrough pts.[0] pts.[1] pts.[2]
   let side = circle |> Option.bind (sideOf pts.[3])
   let power = circle |> Option.bind (powerOf pts.[3])
-  let node = figure points
-  let stage = Exhibit.renderLive node
+  let drawingObj = figure model.Points
+  let drawingMsg = Node.mapMsg (fun _ -> Msg.NoOp) drawingObj
 
-  let verdict =
-    Html.p
-      [ prop.className "geo-verdict"
-        prop.role "status"
-        prop.children
-          [ Html.span
-              [ prop.className "geo-dot"
-                prop.style [ style.backgroundColor (sideColour side) ] ]
-            Html.strong [ prop.text ("D is " + sideWord side + " the circle through A, B and C.") ]
-            Html.span (
-              match power with
-              | Some v ->
-                " Its power against the circle is "
-                + v.ToString("0.###")
-                + (if v < 0.0 then " (negative: inside)."
-                   elif v > 0.0 then " (positive: outside)."
-                   else " (zero: on the circle).")
-              | None -> " The three points are in a line, so they define no circle."
-            ) ] ]
+  let verdictTone =
+    match side with
+    | Some Side.Inside -> ToneVariant.Success
+    | Some Side.On -> ToneVariant.Warning
+    | Some Side.Outside -> ToneVariant.Critical
+    | None -> ToneVariant.Subdued
+
+  let verdictBody =
+    match power with
+    | Some v ->
+      "Its power against the circle is "
+      + v.ToString("0.###")
+      + (if v < 0.0 then " (negative: inside)."
+         elif v > 0.0 then " (positive: outside)."
+         else " (zero: on the circle).")
+    | None -> "The three points are in a line, so they define no circle."
+
+  let verdictCallout =
+    Fuaran.callout
+      "geo-verdict"
+      { Defaults.callout with
+          Heading = Some(TextSource.Literal("D is " + sideWord side + " the circle through A, B and C."))
+          Body = TextSource.Literal verdictBody }
+    |> Node.withTone verdictTone
 
   let figurePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "geo-figure-panel"
       "Drag the points"
       "A, B and C make the circle. D is tested against it: drag D across the circle and the sign flips. The coloured cells are the Voronoi cells of all seven points, and the thin lines the Delaunay triangles they are read from."
-      [ stage; verdict ]
+      [ drawingMsg; verdictCallout ]
 
   let howPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "geo-how-panel"
       "One algebra, one operation, applied everywhere"
       ""
-      [ Html.ul
-          [ prop.className "geo-steps"
-            prop.children
-              [ Html.li
-                  "In the conformal model of geometric algebra, a point x of the plane becomes the vector n0 + x + ½|x|² n∞ of an algebra built on five basis vectors. Circles, lines, spheres and planes are objects of the same algebra, so one set of products serves all of them."
-                Html.li
-                  "The circle through A, B and C is the outer product of the three conformal points, A ∧ B ∧ C: a trivector that is the circle itself. No centre or radius is solved for; the page reads them back only to draw it (Circle.through)."
-                Html.li
-                  "Whether D is inside is the sign of D's power against that circle: Circle.side. Negative is inside, whatever order the circle's points came in."
-                Html.li
-                  "The Delaunay triangles are every triple whose circle has no other point inside it: the same test, run over every triple. Each Voronoi cell is the ring of its triangles' centres."
-                Html.li
-                  "All of it runs in this page, from the published package compiled by Fable. No request leaves the browser." ] ] ]
+      [ Exhibit.pointsTree "geo-steps" howSteps ]
 
-  let currentBits =
+  let currentBitsNodes =
     match circle with
     | Some c ->
-      Html.table
-        [ prop.className "geo-bits"
-          prop.children
-            [ Html.thead [ Html.tr [ Html.th "Blade"; Html.th "Coefficient"; Html.th "Bits" ] ]
-              Html.tbody
-                [ for (name, v) in coefficients c ->
-                    Html.tr
-                      [ Html.td [ Html.code name ]
-                        Html.td (v.ToString("G6"))
-                        Html.td [ Html.code (bitsOf v) ] ] ] ] ]
-    | None -> Html.none
+      let rows =
+        coefficients c
+        |> List.map (fun (name, v) ->
+          [ TextSource.Literal name
+            TextSource.Literal(v.ToString("G6"))
+            TextSource.Literal(bitsOf v) ])
+
+      [ Fuaran.heading
+          "geo-cur-heading"
+          { Defaults.heading with
+              Level = 4
+              Text = TextSource.Literal "The circle through A, B and C, now" }
+        Fuaran.table
+          "geo-cur-bits"
+          { Defaults.table<Msg> with
+              Headers =
+                [ TextSource.Literal "Blade"
+                  TextSource.Literal "Coefficient"
+                  TextSource.Literal "Bits" ]
+              Rows = rows } ]
+    | None -> []
 
   let example = computedExample ()
   let matches = Array.map2 (fun (a: string) b -> a = b) example publishedExpected
-
-  let exampleBits =
-    Html.table
-      [ prop.className "geo-bits"
-        prop.children
-          [ Html.thead [ Html.tr [ Html.th "Blade"; Html.th "Computed here"; Html.th "Published"; Html.th "" ] ]
-            Html.tbody
-              [ for i in 0 .. example.Length - 1 ->
-                  Html.tr
-                    [ Html.td [ Html.code bladeNames.[i] ]
-                      Html.td [ Html.code example.[i] ]
-                      Html.td [ Html.code publishedExpected.[i] ]
-                      Html.td (if matches.[i] then "same" else "DIFFERENT") ] ] ] ]
-
   let matchCount = matches |> Array.filter id |> Array.length
 
+  let exampleRows =
+    [ for i in 0 .. example.Length - 1 ->
+        [ TextSource.Literal bladeNames.[i]
+          TextSource.Literal example.[i]
+          TextSource.Literal publishedExpected.[i]
+          TextSource.Literal(if matches.[i] then "same" else "DIFFERENT") ] ]
+
   let bytesPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "geo-bytes-panel"
       "The same bits"
       "The package pins its arithmetic: a fixed order of every sum, no fused multiply-add and no call into the host's maths library, so it answers the same bits in this browser as on .NET."
-      [ Html.h4 "The circle through A, B and C, now"
-        currentBits
-        Html.h4 ("The published example: " + publishedId)
-        Html.p
-          [ prop.className "geo-match"
-            prop.text (
-              string matchCount
-              + " of "
-              + string example.Length
-              + " coefficients equal the published bits, computed in this browser from the published inputs."
-            ) ]
-        exampleBits ]
+      (currentBitsNodes
+       @ [ Fuaran.heading
+             "geo-ex-heading"
+             { Defaults.heading with
+                 Level = 4
+                 Text = TextSource.Literal("The published example: " + publishedId) }
+           Fuaran.text
+             "geo-match"
+             (sprintf
+               "%d of %d coefficients equal the published bits, computed in this browser from the published inputs."
+               matchCount
+               example.Length)
+           Fuaran.table
+             "geo-ex-bits"
+             { Defaults.table<Msg> with
+                 Headers =
+                   [ TextSource.Literal "Blade"
+                     TextSource.Literal "Computed here"
+                     TextSource.Literal "Published"
+                     TextSource.Literal "Verdict" ]
+                 Rows = exampleRows } ])
 
-  Exhibit.shell
+  let wireDrawer =
+    Exhibit.wireDrawerTree
+      "geo-wire-drawer"
+      "The figure, as the Drawing node the renderer drew"
+      (CJson.encodeNode drawingObj)
+
+  Exhibit.shellTree
     "geometry"
     "Drag the Points"
     "Geometric algebra, running in your browser. In conformal geometric algebra a point and a circle are each one object of the same algebra, and building or testing them is a product, not a formula solved case by case. Drag the points: the circle through three of them is one outer product, whether a fourth is inside it is the sign of one more product, and the Voronoi cells of all seven are that same test applied to every triple. All of it is recomputed on every move by Fuaran.Compute.GeometricAlgebra, a pinned geometric algebra package compiled into this page."
-    [ figurePanel
-      howPanel
-      bytesPanel
-      Exhibit.wireDrawer "The figure, as the Drawing node the renderer drew" (CJson.encodeNode node) ]
-    [ Exhibit.Claim.Verified
-        "The circle, the side test, the triangles and the cells all come from Fuaran.Compute.GeometricAlgebra, restored from the public registry and compiled by Fable into this page. Nothing is fetched."
-      Exhibit.Claim.Verified
-        "The published example is recomputed here from its published inputs, and each of its ten coefficients is compared with the published bits on the page."
-      Exhibit.Claim.Verified
-        "The figure is a Drawing node with declarative DrawingSpec.Handles rendered by Fuaran.UI.Renderer; pointer dragging and keyboard nudging of all seven points run strictly through Action.SetState on reactive StateStore keys with zero host-side pointer or drag code, and the wire drawer holds its canonical bytes."
-      Exhibit.Claim.Limit
-        "The .NET side of 'the same bits' is the published law vector, which the package's own tests replay on .NET. This page does not run .NET."
-      Exhibit.Claim.Limit
-        "The drawing's coordinates (the centre and radius read back for the picture, the order of a cell's corners and the clipping to the frame) are this page's ordinary arithmetic, not the pinned package's. They place pixels; no claim rests on them."
-      Exhibit.Claim.Limit
-        "The triangles are found by testing every triple, which suits seven points and is not how a triangulation of thousands would be built." ]
+    [ figurePanel; howPanel; bytesPanel; wireDrawer ]
+    claims
+  |> TreeView.ofTree
 
-let page: ReactElement = GeometryView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, GeometryResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = resources
+    View = view }
+
+/// Manifest declared eagerly by the registry before lazy chunk load.
+let manifest: ChildManifest =
+  { Id = "geometry"
+    Kinds = [ handleResourceKind ]
+    Uses = [] }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase (fun _ -> invalidOp "geometry declares no effects") startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

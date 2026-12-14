@@ -210,8 +210,7 @@ let evaluateDestination (policy: Sanitize.EgressPolicy) (probe: ProbeCase) : Ver
     Marker = marker
     Reason = Sanitize.describeEgressVerdict verdict }
 
-let renderMarkdownHtml (policy: Sanitize.EgressPolicy) (markdown: string) : string =
-  Md.toHtmlWithEgress policy markdown
+let renderMarkdownHtml (policy: Sanitize.EgressPolicy) (markdown: string) : string = Md.toHtmlWithEgress policy markdown
 
 // ─── Pure Fuaran.UI builders ─────────────────────────────────────────────────
 
@@ -236,31 +235,34 @@ let private uiCard (id: string) (heading: string) (children: Node<'msg> list) : 
     id
     { Defaults.box with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
-        Role = BoxRole.Card
+        Role = BoxRole.Section
         Heading = Some(TextSource.Literal heading)
         Children = children }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
-let private uiButton (id: string) (label: string) (variant: ButtonVariant) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+let private uiButton
+  (id: string)
+  (label: string)
+  (ctor: string -> ButtonSpec<'msg> -> Node<'msg>)
+  (msg: 'msg)
+  : Node<'msg> =
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = variant
         OnClick = Action.dispatch msg }
 
-let private uiBadge (id: string) (label: string) (variant: BadgeVariant) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = variant }
+let private uiBadge (id: string) (label: string) (tone: ToneVariant) : Node<'msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
 let private uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<'msg> =
   Fuaran.factSpec
     id
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Literal value
-        Emphasis = emphasis }
+        Value = TextSource.Literal value }
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
   Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
@@ -304,7 +306,9 @@ let private classOptions: SelectOption list =
     Sanitize.EgressClass.Call ]
   |> List.map (fun cls ->
     let name = Sanitize.EgressClass.name cls
-    { Value = name; Label = TextSource.Literal name })
+
+    { Value = name
+      Label = TextSource.Literal name })
 
 let private verdictToneMap: Map<string, ToneVariant> =
   Map.ofList
@@ -340,11 +344,18 @@ let private EgressFirewallView () : ReactElement =
       Url = customUrl
       Note = "Editable destination tested live against the active EgressPolicy." }
 
-  let rows = (curatedDestinations @ [ customProbe ]) |> List.map (evaluateDestination activePolicy)
+  let rows =
+    (curatedDestinations @ [ customProbe ])
+    |> List.map (evaluateDestination activePolicy)
+
   let customRow = rows |> List.last
   let allowedCount = rows |> List.filter _.Allowed |> List.length
-  let policyRefusedCount = rows |> List.filter (fun r -> r.Category = "Refused (Policy)") |> List.length
-  let floorRefusedCount = rows |> List.filter (fun r -> r.Category = "Refused (Floor)") |> List.length
+
+  let policyRefusedCount =
+    rows |> List.filter (fun r -> r.Category = "Refused (Policy)") |> List.length
+
+  let floorRefusedCount =
+    rows |> List.filter (fun r -> r.Category = "Refused (Floor)") |> List.length
 
   let emittedHtml = renderMarkdownHtml activePolicy markdownSrc
   let encodedPolicy = Sanitize.encodeEgressPolicy activePolicy
@@ -362,9 +373,9 @@ let private EgressFirewallView () : ReactElement =
                 ("ef-policy-" + s.Id)
                 s.Label
                 (if s.Preset = preset then
-                   ButtonVariant.Primary
+                   Fuaran.primaryButton
                  else
-                   ButtonVariant.Secondary)
+                   Fuaran.secondaryButton)
                 (Msg.SelectPreset s.Preset) ]
         uiRow
           "ef-policy-telemetry"
@@ -376,18 +387,18 @@ let private EgressFirewallView () : ReactElement =
                else
                  "Local-only posture")
               (if Sanitize.hasNonLocalEgress activePolicy then
-                 BadgeVariant.Warning
+                 ToneVariant.Warning
                else
-                 BadgeVariant.Success)
+                 ToneVariant.Success)
             uiFact "ef-count-allowed" "Allowed" (string allowedCount) false
             uiFact "ef-count-policy" "Refused (Policy)" (string policyRefusedCount) true
             uiFact "ef-count-floor" "Refused (Floor)" (string floorRefusedCount) true ]
         Fuaran.callout
           "ef-policy-summary"
           { Defaults.callout with
-              Tone = spec.Tone
               Heading = Some(TextSource.Literal spec.Label)
               Body = TextSource.Literal spec.Summary }
+        |> Node.withTone spec.Tone
         uiCard
           "ef-policy-manifest-card"
           "Encode-only EgressPolicy manifest projection (Sanitize.encodeEgressPolicy)"
@@ -420,12 +431,19 @@ let private EgressFirewallView () : ReactElement =
         Fuaran.callout
           "ef-custom-verdict-callout"
           { Defaults.callout with
-              Tone =
-                if customRow.Allowed then ToneVariant.Success
-                elif customRow.Category = "Refused (Floor)" then ToneVariant.Critical
-                else ToneVariant.Warning
               Heading = Some(TextSource.Literal("Log-safe verdict for custom sandbox URL"))
-              Body = TextSource.Literal(sprintf "%s · emitted: %s · marker: %s" customRow.Reason customRow.EmittedUrl customRow.Marker) } ]
+              Body =
+                TextSource.Literal(
+                  sprintf "%s · emitted: %s · marker: %s" customRow.Reason customRow.EmittedUrl customRow.Marker
+                ) }
+        |> Node.withTone (
+          if customRow.Allowed then
+            ToneVariant.Success
+          elif customRow.Category = "Refused (Floor)" then
+            ToneVariant.Critical
+          else
+            ToneVariant.Warning
+        ) ]
 
   let htmlInspectorTree: Node<unit> =
     uiCard
@@ -459,7 +477,8 @@ let private EgressFirewallView () : ReactElement =
               { Defaults.formField<Msg> with
                   Id = "ef-custom-class"
                   Label = TextSource.Literal "EgressClass for custom URL"
-                  Help = Some(TextSource.Literal "Compare Hyperlink vs Media on the same host under Allow docs.example.org.")
+                  Help =
+                    Some(TextSource.Literal "Compare Hyperlink vs Media on the same host under Allow docs.example.org.")
                   Kind =
                     FormFieldKind.segmentedChoiceControl (
                       Binding.Static(Some classOptions),
@@ -474,7 +493,11 @@ let private EgressFirewallView () : ReactElement =
               { Defaults.formField<Msg> with
                   Id = "ef-markdown-input"
                   Label = TextSource.Literal "Untrusted Markdown snippet"
-                  Help = Some(TextSource.Literal "Passed verbatim to Markdown.toHtmlWithEgress and Render.renderWithSourcesAndEgress.")
+                  Help =
+                    Some(
+                      TextSource.Literal
+                        "Passed verbatim to Markdown.toHtmlWithEgress and Render.renderWithSourcesAndEgress."
+                    )
                   Kind =
                     FormFieldKind.textAreaControl (
                       Binding.Static(Some markdownSrc),

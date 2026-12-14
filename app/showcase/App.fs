@@ -1,220 +1,534 @@
 module Fuaran.Showcase.App
 
 // ============================================================================
-//  The showcase (F#) – browser entry. The shared shell of the zero-egress half
-//  of the site.
+//  The showcase (F#) – browser entry built cleanly on Fuaran.MVU +
+//  Fuaran.UI.MVU + Fuaran.MVU.Browser.
 //
-//  The whole site is F#/Fable, no TypeScript shell: the Elmish loop owns the
-//  pillar navigation + per-page hash routing, and the chrome + pages render
-//  through the F# `Fuaran.UI.Renderer` – the same renderer every showcase page
-//  uses to draw the tree it stages. The site is exhibit zero for "UI as typed
-//  data".
-//
-//  The shell: a thesis landing + pillar map, pillar navigation, per-page
-//  routing over the page registry (each page its own chunk, loaded on first
-//  visit), the CI conformance panel (honest staleness), and a shared footer
-//  (docs + contact + playground exit).
+//  Every landmark (topbar Header, pillar Navigation, single route Main,
+//  conformance Section, shared Footer) renders as a pure Fuaran.UI Node tree
+//  mounted via `Fuaran.UI.MVU.Live.treesWith`. Converted pilot exhibits load
+//  lazily via `Fuaran.MVU.Linking` and place scoped subtrees via
+//  `Children.placeLinked`; unconverted exhibits bridge via custom renderer
+//  slots on the host's base `IFuaranRuntime` until Phases 3184-3186 convert
+//  the remaining pages.
 // ============================================================================
 
+open System
+open System.Collections.Generic
 open Fable.Core
 open Fable.Core.JsInterop
-open Browser
-open Elmish
-open Elmish.React
-open Feliz
+open Fable.React
+open Browser.Dom
+open Fuaran.Core
+open Fuaran.MVU
+open Fuaran.MVU.Browser
+open Fuaran.MVU.React
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.Showcase
 
 module Brand = Fuaran.Live.Brand
+module ThemeMount = Fuaran.Live.ThemeMount
 
-// The canonical reference stylesheet, from the public renderer package (the
-// same import the playground entry uses). The shell's own chrome styles ride
-// app.css beside this file.
 importSideEffects "@fuaran-ui/renderer/css"
-// KaTeX stylesheet – the `Math` primitive's client-only enhancement
-// (`MathEnhance.enhanceDocument`) typesets the deterministic `.fuaran-math`
-// container (native MathML or source fallback; Phase 658) in place after render;
-// bundled npm package, same-origin, no key/network egress. The Degradation
-// Ladder's script-less iframe rungs are untouched by design – that contrast IS
-// the demo (the no-JS rung now shows real MathML superscripts).
 importSideEffects "katex/dist/katex.min.css"
-// The shared brand design-system layer — MUST load after the reference CSS
-// (it re-binds the --fuaran-* contract) and before the shell CSS.
 importSideEffects "../brand/fuaran-brand.css"
 importSideEffects "./app.css"
-// The icon-contract glyph map, shared with the playground (one file, no copies).
 importSideEffects "../icon-glyphs.css"
 
-// ─── theme (light / dark) ─────────────────────────────────────────────────────
-//  The showcase injects a Fuaran theme via `themeStyleElement`; swapping it is
-//  the whole of dark mode for the RENDERED exhibits – one move re-colours every
-//  page's tree. The palette + the persisted preference live in the shared
-//  Brand module (one definition for both entries of the site). The chrome
-//  (`--fuaran-color-*`) flips via a `.ds-dark` class in app.css.
+// ─── legacy bridge & child host seams ───────────────────────────────────────
 
-type Model =
-  {
-    Route: Pages.Route
-    /// Every page fetched so far this visit, by page key. A page's chunk is
-    /// requested once; a return visit renders the page already in hand.
-    Loads: Map<string, Pages.PageLoad>
+[<Literal>]
+let private LegacyShowcaseModule = "showcase"
+
+[<Literal>]
+let private LegacyShowcaseComponent = "legacy-page"
+
+let private showcaseHost = ChildHost "showcase"
+let private childTable = ChildTable<string, TreeView<obj>>()
+let private legacyElements = Dictionary<string, ReactElement>()
+
+let private tryExtractHost (url: string) : string option =
+  let idx = url.IndexOf "://"
+
+  if idx < 0 then
+    None
+  else
+    let afterScheme = url.Substring(idx + 3)
+    let slashIdx = afterScheme.IndexOf '/'
+
+    let hostPort =
+      if slashIdx >= 0 then
+        afterScheme.Substring(0, slashIdx)
+      else
+        afterScheme
+
+    let colonIdx = hostPort.IndexOf ':'
+
+    let host =
+      if colonIdx >= 0 then
+        hostPort.Substring(0, colonIdx)
+      else
+        hostPort
+
+    if String.IsNullOrWhiteSpace host then None else Some host
+
+let private showcaseRenderPolicy: RenderPolicy =
+  let basePolicy =
+    Sanitize.denyNonLocalEgress
+    |> Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost "fuaran-ui.io") [ Sanitize.EgressClass.Hyperlink ]
+
+  let egress =
+    match tryExtractHost Pages.playgroundOrigin with
+    | Some h -> Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost h) [ Sanitize.EgressClass.Hyperlink ] basePolicy
+    | None -> basePolicy
+
+  { RenderPolicy.defaults with
+      Egress = egress }
+
+let private baseRuntime: Runtime.IFuaranRuntime =
+#if FABLE_COMPILER
+  let br = BrowserRuntime.BrowserRuntime(None, true)
+  Exhibit.registerLegacyBridgeOn br
+
+  br.RegisterCustomRenderer(
+    LegacyShowcaseModule,
+    LegacyShowcaseComponent,
+    fun props ->
+      match Map.tryFind "key" props with
+      | Some(JStr k) ->
+        match legacyElements.TryGetValue k with
+        | true, el -> unbox<RenderedElement> el
+        | _ -> unbox<RenderedElement> null
+      | _ -> unbox<RenderedElement> null
+  )
+
+  br :> Runtime.IFuaranRuntime
+#else
+  BrowserRuntime.createPermissive ()
+#endif
+
+let private childRuntime: Runtime.IFuaranRuntime =
+  Children.install ()
+  Children.runtime baseRuntime
+
+// ─── host MVU state, messages, effects & resources ──────────────────────────
+
+type HostModel =
+  { Route: Pages.Route
+    Children: ChildrenState
+    Links: ChildLinks
+    LegacyLoads: Map<string, Pages.LegacyLoad>
     Conformance: Conformance.PanelState
-    Dark: bool
-  }
+    Dark: bool }
 
-type Msg =
-  | HashChanged of string
-  | PageLoaded of string * Pages.PageLoad
+[<RequireQualifiedAccess>]
+type HostMsg =
+  | BrowserAnswer of StandardAnswer
+  | ChildMsg of ChildValue
+  | ChildLoadMsg of ChildLoad
+  | LegacyLoaded of key: string * result: Result<unit, string>
   | ConformanceResult of Conformance.PanelState
   | ToggleDark
 
-/// Enter a route: a page route whose page is not yet in hand starts its chunk
-/// load (marked Loading, so a second visit mid-flight does not request it
-/// twice). A failed load is retried on the next visit to the route.
-let private enterRoute (route: Pages.Route) (model: Model) : Model * Cmd<Msg> =
-  let model = { model with Route = route }
+[<RequireQualifiedAccess>]
+type HostEffect =
+  | Browser of StandardEffect
+  | Child of ChildValue
+  | LoadChild of string
+  | LoadLegacy of key: string
+  | LoadConformance
+  | ApplyTheme of dark: bool
+  | PersistDark of dark: bool
 
+[<RequireQualifiedAccess>]
+type HostResource =
+  | Browser of StandardResource
+  | Child of ChildValue
+  | MathObserver
+
+let private childCases: ChildCases<HostMsg, HostEffect, HostResource> =
+  { Msg = HostMsg.ChildMsg
+    TryMsg =
+      function
+      | HostMsg.ChildMsg v -> Some v
+      | _ -> None
+    Effect = HostEffect.Child
+    TryEffect =
+      function
+      | HostEffect.Child v -> Some v
+      | _ -> None
+    Resource = HostResource.Child
+    TryResource =
+      function
+      | HostResource.Child v -> Some v
+      | _ -> None }
+
+let private loadCases: LoadCases<HostMsg, HostEffect> =
+  { Msg = HostMsg.ChildLoadMsg
+    TryMsg =
+      function
+      | HostMsg.ChildLoadMsg l -> Some l
+      | _ -> None
+    Effect = HostEffect.LoadChild
+    TryEffect =
+      function
+      | HostEffect.LoadChild id -> Some id
+      | _ -> None }
+
+let private composition: Composition<string, HostModel, HostMsg, HostEffect, HostResource, TreeView<obj>> =
+  Composition.create
+    { Cases = childCases
+      Registrations = Registry.childManifests |> List.map ChildRegistration.manifestOnly
+      Get = _.Children
+      Set = fun c m -> { m with Children = c }
+      Flags = fun m id -> showcaseHost.ScopeOf(id, ChildrenState.incarnation id m.Children + 1)
+      Admit = fun m id -> m.Route = Pages.DemoPage id
+      OnUninitialised = UninitialisedPolicy.Refuse
+      OnInitFailed = fun _ _ -> [] }
+
+let private showcaseLinking: Linking<string, HostModel, HostMsg, HostEffect, HostResource, TreeView<obj>> =
+  Linking.create loadCases _.Links (fun l m -> { m with Links = l }) childTable composition
+
+// ─── navigation & initialisation ────────────────────────────────────────────
+
+let private startRoute (route: Pages.Route) (model: HostModel) : HostModel * Step<HostMsg, HostEffect> list =
   match Pages.pageKey route with
   | Some key ->
-    match Map.tryFind key model.Loads, Pages.pageLoader key with
-    | (Some Pages.PageLoad.Loading | Some(Pages.PageLoad.Ready _)), _ -> model, Cmd.none
-    | _, Some load ->
-      { model with
-          Loads = Map.add key Pages.PageLoad.Loading model.Loads },
-      Cmd.OfPromise.either load () (fun page -> PageLoaded(key, Pages.PageLoad.Ready page)) (fun err ->
-        PageLoaded(key, Pages.PageLoad.Failed err.Message))
-    | _, None -> model, Cmd.none
-  | None -> model, Cmd.none
+    match Pages.targetOfKey key with
+    | Some(Registry.PageTarget.Child _) ->
+      match ChildrenState.status key model.Children with
+      | ChildStatus.Uninitialised -> Linking.initChild showcaseLinking key model
+      | ChildStatus.Failed _ ->
+        let resetModel =
+          { model with
+              Children = ChildrenState.drop key model.Children }
 
-/// Install a debounced MutationObserver that re-runs the client-only KaTeX
-/// pass (`MathEnhance.enhanceDocument` – idempotent, never part of the parity
-/// output) whenever the DOM changes. An Elmish-timed pass is not enough here:
-/// showcase pages hold LOCAL React state, and a page-local re-render restores
-/// the deterministic raw-source spans without any Elmish message firing. The
-/// observer settles because enhanced nodes are `data-fuaran-math-done`-marked –
-/// the follow-up pass is a no-op and produces no further mutations.
-[<Emit("(function(run){ var pending=false; var kick=function(){ if(pending) return; pending=true; window.setTimeout(function(){ pending=false; run(); }, 50); }; new MutationObserver(function(){ kick(); }).observe(document.body, {childList:true, subtree:true}); kick(); })($0)")>]
-let private installMathObserver (run: unit -> unit) : unit = jsNative
+        Linking.initChild showcaseLinking key resetModel
+      | ChildStatus.Ready _ -> model, []
+    | Some(Registry.PageTarget.Legacy _) ->
+      match Map.tryFind key model.LegacyLoads with
+      | Some Pages.LegacyLoad.Loading
+      | Some Pages.LegacyLoad.Ready -> model, []
+      | Some(Pages.LegacyLoad.Failed _)
+      | None ->
+        { model with
+            LegacyLoads = Map.add key Pages.LegacyLoad.Loading model.LegacyLoads },
+        [ Do(HostEffect.LoadLegacy key) ]
+    | None -> model, []
+  | None -> model, []
 
-let private mathEnhanceCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ -> installMathObserver (fun () -> MathEnhance.enhanceDocument ()))
+let private enterRoute (nextRoute: Pages.Route) (model: HostModel) : HostModel * Step<HostMsg, HostEffect> list =
+  if nextRoute = model.Route then
+    model, []
+  else
+    let afterLeave =
+      match model.Route with
+      | Pages.DemoPage prevId ->
+        match Pages.targetOfKey prevId with
+        | Some(Registry.PageTarget.Child _) ->
+          { model with
+              Children = ChildrenState.drop prevId model.Children }
+        | _ -> model
+      | _ -> model
 
-/// Register the browser `hashchange` listener as a one-shot effect (lives for the
-/// app's lifetime – mirrors fuaran-live's window-listener command). Every hash
-/// change re-derives the route.
-let private hashListenerCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    window.addEventListener ("hashchange", (fun _ -> dispatch (HashChanged window.location.hash))))
+    startRoute nextRoute { afterLeave with Route = nextRoute }
 
-let private init () : Model * Cmd<Msg> =
+let private init (initialHref: string) : HostModel * Step<HostMsg, HostEffect> list =
   let dark = Brand.initialDark ()
+  let initialRoute = Pages.parseHref initialHref
 
-  let model, pageCmd =
-    enterRoute
-      (Pages.parseHash window.location.hash)
-      { Route = Pages.Home
-        Loads = Map.empty
-        Conformance = Conformance.PanelState.Pending
-        Dark = dark }
+  let seed =
+    { Route = initialRoute
+      Children = ChildrenState.empty
+      Links = ChildLinks.empty
+      LegacyLoads = Map.empty
+      Conformance = Conformance.PanelState.Pending
+      Dark = dark }
 
-  model,
-  Cmd.batch
-    [ hashListenerCmd
-      mathEnhanceCmd
-      Conformance.loadCmd ConformanceResult
-      pageCmd
-      Cmd.ofEffect (fun _ -> Fuaran.Live.Interop.applyDarkClass dark) ]
+  let routeModel, routeSteps = startRoute initialRoute seed
 
-let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
-  match msg with
-  | HashChanged hash -> enterRoute (Pages.parseHash hash) model
-  | PageLoaded(key, load) ->
-    { model with
-        Loads = Map.add key load model.Loads },
-    Cmd.none
-  | ConformanceResult c -> { model with Conformance = c }, Cmd.none
-  | ToggleDark ->
-    let dark = not model.Dark
+  routeModel, [ Do(HostEffect.ApplyTheme dark); Do HostEffect.LoadConformance ] @ routeSteps
 
-    { model with Dark = dark },
-    Cmd.ofEffect (fun _ ->
-      Brand.persistDark dark
-      Fuaran.Live.Interop.applyDarkClass dark)
+let private update (stamp: Stamp) (msg: HostMsg) (model: HostModel) : HostModel * Step<HostMsg, HostEffect> list =
+  match Linking.step showcaseLinking stamp msg model with
+  | Some(model', steps) -> model', steps
+  | None ->
+    match msg with
+    | HostMsg.BrowserAnswer(StandardAnswer.LocationChanged href) -> enterRoute (Pages.parseHref href) model
+    | HostMsg.BrowserAnswer _ -> model, []
+    | HostMsg.ChildMsg _
+    | HostMsg.ChildLoadMsg _ -> model, []
+    | HostMsg.LegacyLoaded(key, Ok()) ->
+      { model with
+          LegacyLoads = Map.add key Pages.LegacyLoad.Ready model.LegacyLoads },
+      []
+    | HostMsg.LegacyLoaded(key, Error reason) ->
+      { model with
+          LegacyLoads = Map.add key (Pages.LegacyLoad.Failed reason) model.LegacyLoads },
+      []
+    | HostMsg.ConformanceResult state -> { model with Conformance = state }, []
+    | HostMsg.ToggleDark ->
+      let dark = not model.Dark
 
+      { model with Dark = dark }, [ Do(HostEffect.ApplyTheme dark); Do(HostEffect.PersistDark dark) ]
 
-let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.className "ds-shell"
-      prop.children
-        [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
-          Html.div
-            [ prop.className "ds-topbar"
-              prop.children
-                [ Html.a
-                    [ prop.className "ds-brand"
-                      prop.href "#/"
-                      prop.children
-                        [ Html.img
-                            [ prop.className "ds-brand-mark ds-brand-mark-light"
-                              prop.src "brand/fuaran-mark.svg"
-                              prop.alt "Fuaran" ]
-                          // The real Mist dark-mode mark; CSS display-toggles
-                          // the pair off the shared dark selectors.
-                          Html.img
-                            [ prop.className "ds-brand-mark ds-brand-mark-dark"
-                              prop.src "brand/fuaran-mark-mist.svg"
-                              prop.alt ""
-                              prop.ariaHidden true ]
-                          Html.span [ prop.className "ds-brand-word"; prop.text "fuaran" ] ] ]
-                  // The persistent zero-egress badge (D5). Present on every
-                  // showcase route – the standing promise this whole origin
-                  // keeps, distinct from the playground's BYOK egress.
-                  Html.span
-                    [ prop.className "ds-egress-badge"
-                      prop.title
-                        "Nothing leaves your browser – no server, no upload, no account, no key. Every page runs entirely client-side, and this origin's Content-Security-Policy permits no network calls beyond the site itself."
-                      prop.children
-                        [ Html.span [ prop.className "ds-egress-lock"; prop.text "🔒" ]
-                          Html.span [ prop.className "ds-egress-text"; prop.text "Zero-egress" ] ] ]
-                  Html.button
-                    [ prop.className "ds-theme-toggle"
-                      prop.title (
-                        if model.Dark then
-                          "Switch to light theme"
-                        else
-                          "Switch to dark theme"
-                      )
-                      prop.ariaLabel (
-                        if model.Dark then
-                          "Switch to light theme"
-                        else
-                          "Switch to dark theme"
-                      )
-                      prop.onClick (fun _ -> dispatch ToggleDark)
-                      prop.text (if model.Dark then "☀" else "☾") ]
-                  // The tagline sits on its own line beneath the logo (wraps via
-                  // .ds-topbar flex-wrap) – mirrored from the docs-site masthead
-                  // lockup; a change to either side re-applies to the other.
-                  Html.p [ prop.className "ds-brand-tagline"; prop.text "The source for generative UI" ] ] ]
-          Pages.pillarNav model.Route
-          Html.main
-            [ prop.className "ds-main"
-              prop.children [ Pages.renderRoute model.Route model.Loads ] ]
-          // Conformance only. The evaluation card left this strip deliberately:
-          // conformance certifies the trees and code on the page you are looking
-          // at, so it belongs beside every demo; evaluation measures how reliably
-          // a MODEL emits conformant Fuaran, which is a language-adoption metric
-          // whose home is the Evaluation page (and fuaran-ui.io, where the
-          // methodology and provenance live). Repeating its headline under every
-          // capability demo diluted it and taxed pages it said nothing about.
-          Html.div
-            [ prop.className "ds-status-strip"
-              prop.children [ Exhibit.renderStatic (Conformance.panel model.Conformance) ] ]
-          Pages.footer ] ]
+// ─── resources & effect performers ──────────────────────────────────────────
 
-Program.mkProgram init update view
-|> Program.withReactSynchronous "fuaran-showcase-root"
-|> Program.run
+let private childIsLive (model: HostModel) (id: string) : bool = model.Route = Pages.DemoPage id
+
+let private resources (model: HostModel) : Map<ResourceKey, HostResource> =
+  let hostResources =
+    Map
+      [ ResourceKey [ "location" ], HostResource.Browser(StandardResource.Location "showcase-hash")
+        ResourceKey [ "math-observer" ], HostResource.MathObserver ]
+
+  Linking.resources showcaseLinking childIsLive model
+  |> Map.fold (fun acc k r -> Map.add k r acc) hostResources
+
+let private loadLegacyKind: EffectKind =
+  { Id = "showcase/load-legacy"
+    Shape = Call
+    Classes = Set.singleton Standard.Reads
+    Determinism = Set.singleton Network
+    Answers = FirstParty
+    Replies = [ "loaded"; "failed" ] }
+
+let private loadConformanceKind: EffectKind =
+  { Id = "showcase/load-conformance"
+    Shape = Call
+    Classes = Set.singleton Standard.Reads
+    Determinism = Set.singleton Network
+    Answers = FirstParty
+    Replies = [ "ready" ] }
+
+let private applyThemeKind: EffectKind =
+  { Id = "showcase/apply-theme"
+    Shape = Shape.Signal
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
+let private persistDarkKind: EffectKind =
+  { Id = "showcase/persist-dark"
+    Shape = Shape.Signal
+    Classes = Set.singleton Standard.Writes
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
+let private mathObserverKind: EffectKind =
+  { Id = "showcase/math-observer"
+    Shape = Stream
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
+let private ownKinds: EffectKind list =
+  [ loadLegacyKind
+    loadConformanceKind
+    applyThemeKind
+    persistDarkKind
+    mathObserverKind ]
+
+let private extractErrorMessage (err: obj) : string =
+  if isNull err then
+    "Load failed"
+  else
+    let m: obj = err?message
+    if isNull m then string err else string m
+
+let private childLoader: ChildLoader<string, TreeView<obj>> =
+  fun id finish ->
+    match Registry.tryChildLoader id with
+    | Some load ->
+      load().``then`` ((fun body -> finish (Ok body)), (fun err -> finish (Error(extractErrorMessage err))))
+      |> ignore
+    | None -> finish (Error("Unknown child exhibit: " + id))
+
+let private startMathObserver () : IDisposable =
+  let mutable disposed = false
+  let mutable pending = false
+  let mutable timerId = 0.0
+
+  let kick () =
+    if not disposed && not pending then
+      pending <- true
+
+      timerId <-
+        window.setTimeout (
+          (fun () ->
+            pending <- false
+
+            if not disposed then
+              MathEnhance.enhanceDocument ()),
+          50
+        )
+
+  kick ()
+  let mutable observerOpt: obj option = None
+
+  let ctor: obj = window?MutationObserver
+
+  if not (isNull ctor) && not (isNull (box document.body)) then
+    let obs = createNew ctor (box (fun _ _ -> kick ()))
+
+    obs?observe (document.body, createObj [ "childList" ==> true; "subtree" ==> true ])
+    |> ignore
+
+    observerOpt <- Some obs
+
+  { new IDisposable with
+      member _.Dispose() =
+        disposed <- true
+
+        if pending then
+          window.clearTimeout timerId
+          pending <- false
+
+        match observerOpt with
+        | Some obs -> obs?disconnect () |> ignore
+        | None -> () }
+
+let private handleOwnEffect (eff: HostEffect) : Handled<HostMsg> =
+  let inv k args =
+    { Kind = k
+      Args = args
+      Destination = Local }
+
+  match eff with
+  | HostEffect.LoadLegacy key ->
+    { Invocation = inv loadLegacyKind.Id (Some key)
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            match Pages.legacyLoader key with
+            | Some load ->
+              load()
+                .``then`` (
+                  (fun el ->
+                    legacyElements[key] <- el
+                    deliver "loaded" (HostMsg.LegacyLoaded(key, Ok()))),
+                  (fun err -> deliver "failed" (HostMsg.LegacyLoaded(key, Error(extractErrorMessage err))))
+                )
+              |> ignore
+            | None -> deliver "failed" (HostMsg.LegacyLoaded(key, Error("No loader for page: " + key)))) }
+  | HostEffect.LoadConformance ->
+    { Invocation = inv loadConformanceKind.Id None
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            for sub in Conformance.loadCmd HostMsg.ConformanceResult do
+              sub (deliver "ready")) }
+  | HostEffect.ApplyTheme dark ->
+    { Invocation = inv applyThemeKind.Id (Some(if dark then "dark" else "light"))
+      Perform = fun _ -> Signal(fun () -> ThemeMount.applyTheme dark (Brand.theme dark)) }
+  | HostEffect.PersistDark dark ->
+    { Invocation = inv persistDarkKind.Id (Some(if dark then "dark" else "light"))
+      Perform = fun _ -> Signal(fun () -> Brand.persistDark dark) }
+  | HostEffect.Browser _
+  | HostEffect.Child _
+  | HostEffect.LoadChild _ -> invalidOp "Routed through outer Standard/Linking interpreter"
+
+let private startOwnResource (_key: ResourceKey) (res: HostResource) : Started<HostMsg> =
+  match res with
+  | HostResource.MathObserver ->
+    { Invocation =
+        { Kind = mathObserverKind.Id
+          Args = None
+          Destination = Local }
+      Start = fun _ -> startMathObserver () }
+  | HostResource.Browser _
+  | HostResource.Child _ -> invalidOp "Routed through outer Standard/Linking interpreter"
+
+let private makeInterpreter (dom: Dom) : Interpreter<HostMsg, HostEffect, HostResource> =
+  Interpreter.create ownKinds handleOwnEffect startOwnResource
+  |> StandardInterpreter.embed
+    dom
+    HostMsg.BrowserAnswer
+    (function
+    | HostEffect.Browser e -> Some e
+    | _ -> None)
+    (function
+     | HostResource.Browser r -> Some r
+     | _ -> None)
+  |> Linking.interpreter showcaseLinking childLoader
+
+// ─── pure Fuaran shell view ──────────────────────────────────────────────────
+
+let private mainContent (model: HostModel) : Node<HostMsg> =
+  match model.Route with
+  | Pages.Home -> Pages.landingTree ()
+  | Pages.PillarPage p -> Pages.pillarPageTree p
+  | Pages.NotFound raw -> Pages.notFoundTree raw
+  | Pages.DemoPage _
+  | Pages.EvaluationPage
+  | Pages.ContactPage ->
+    match Pages.pageKey model.Route with
+    | None -> Pages.notFoundTree ""
+    | Some key ->
+      match Pages.targetOfKey key with
+      | Some(Registry.PageTarget.Child _) ->
+        match Linking.status showcaseLinking key model, ChildrenState.status key model.Children with
+        | Some(LinkFailed reason), _ -> Pages.failedTree reason
+        | _, ChildStatus.Failed reason -> Pages.failedTree reason
+        | Some Linked, ChildStatus.Ready _ -> Children.placeLinked showcaseHost showcaseLinking key model
+        | _ -> Pages.loadingTree ("ds-loading-" + key)
+      | Some(Registry.PageTarget.Legacy _) ->
+        match Map.tryFind key model.LegacyLoads with
+        | Some Pages.LegacyLoad.Ready -> Pages.legacyHostNode key
+        | Some(Pages.LegacyLoad.Failed reason) -> Pages.failedTree reason
+        | Some Pages.LegacyLoad.Loading
+        | None -> Pages.loadingTree ("ds-loading-" + key)
+      | None -> Pages.notFoundTree key
+
+let private view (model: HostModel) : TreeView<HostMsg> =
+  Fuaran.box
+    "ds-shell"
+    { Defaults.box<HostMsg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 20)
+        Role = BoxRole.Group
+        Children =
+          [ Pages.topbarTree model.Dark HostMsg.ToggleDark
+            Pages.pillarNavTree model.Route
+            Fuaran.box
+              "ds-main"
+              { Defaults.box<HostMsg> with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 16)
+                  Role = BoxRole.Main
+                  Children = [ mainContent model ] }
+            Fuaran.box
+              "ds-status-strip"
+              { Defaults.box<HostMsg> with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+                  Role = BoxRole.Section
+                  Children = [ Conformance.panel model.Conformance ] }
+            Pages.footerTree () ] }
+  |> TreeView.ofTree
+
+let private configureRenderContext (ctx: Render.RenderContext<HostMsg>) : Render.RenderContext<HostMsg> =
+  { ctx with
+      Runtime = childRuntime
+      Policy = showcaseRenderPolicy }
+
+let private showcaseComponent: Component<string, HostModel, HostMsg, HostEffect, HostResource, TreeView<HostMsg>> =
+  { Init = init
+    Update = update
+    Resources = resources
+    View = view }
+
+let private dom = Live.dom ()
+
+Live.treesWith
+  configureRenderContext
+  "fuaran-showcase-root"
+  Attach.Fresh
+  (Live.host ignore)
+  showcaseComponent
+  (makeInterpreter dom)
+  (Live.href ())
+|> ignore

@@ -59,29 +59,28 @@ let private metricNode (id: string) (label: string) (value: float) (tone: ToneVa
     id
     { Defaults.metric with
         Label = TextSource.Literal label
-        Value = Binding.Static(Some value)
-        Tone = tone }
+        Value = Binding.Static(Some value) }
+  |> Node.withTone tone
 
 let private tree: Node<unit> =
   Fuaran.box
     "rw-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 16)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Team dashboard")
-      Children =
-        [ Fuaran.gridLayout
-            "rw-grid"
-            { Defaults.gridLayout<unit> with
-                Cols = 3
-                Children =
-                  [ metricNode "rw-m0" "Revenue" 128000.0 ToneVariant.Brand
-                    metricNode "rw-m1" "Orders" 1318.0 ToneVariant.Default
-                    metricNode "rw-m2" "Margin %" 58.0 ToneVariant.Success
-                    metricNode "rw-m3" "Refunds" 42.0 ToneVariant.Warning
-                    metricNode "rw-m4" "New users" 904.0 ToneVariant.Default
-                    metricNode "rw-m5" "Churn %" 3.1 ToneVariant.Critical ] } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 16)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Team dashboard")
+        Children =
+          [ Fuaran.gridLayout
+              "rw-grid"
+              { Defaults.gridLayout<unit> with
+                  Cols = 3
+                  Children =
+                    [ metricNode "rw-m0" "Revenue" 128000.0 ToneVariant.Brand
+                      metricNode "rw-m1" "Orders" 1318.0 ToneVariant.Default
+                      metricNode "rw-m2" "Margin %" 58.0 ToneVariant.Success
+                      metricNode "rw-m3" "Refunds" 42.0 ToneVariant.Warning
+                      metricNode "rw-m4" "New users" 904.0 ToneVariant.Default
+                      metricNode "rw-m5" "Churn %" 3.1 ToneVariant.Critical ] } ] }
 
 let private treeWire: string = CJson.encodeNode tree
 

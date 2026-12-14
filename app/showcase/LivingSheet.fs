@@ -176,36 +176,34 @@ let private dashboardNode (out: Table) : Node<unit> =
 
   Fuaran.box
     "ls-dash"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 12)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Regional performance – computed live")
-      Children =
-        [ for i in 0 .. n - 1 do
-            let region = cellText (cellAt out "region" i)
-            let revenue = "£" + locale (cellFloat (cellAt out "revenue" i))
-            let units = cellText (cellAt out "units" i)
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 12)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Regional performance – computed live")
+        Children =
+          [ for i in 0 .. n - 1 do
+              let region = cellText (cellAt out "region" i)
+              let revenue = "£" + locale (cellFloat (cellAt out "revenue" i))
+              let units = cellText (cellAt out "units" i)
 
-            let cards =
-              [ kpiCard (sprintf "ls-r%d-rev" i) "Revenue" revenue
-                kpiCard (sprintf "ls-r%d-units" i) "Units" units ]
-              @ (if hasMargin then
-                   [ kpiCard
-                       (sprintf "ls-r%d-margin" i)
-                       "Avg margin"
-                       (sprintf "%.1f%%" (cellFloat (cellAt out "margin" i) * 100.0)) ]
-                 else
-                   [])
+              let cards =
+                [ kpiCard (sprintf "ls-r%d-rev" i) "Revenue" revenue
+                  kpiCard (sprintf "ls-r%d-units" i) "Units" units ]
+                @ (if hasMargin then
+                     [ kpiCard
+                         (sprintf "ls-r%d-margin" i)
+                         "Avg margin"
+                         (sprintf "%.1f%%" (cellFloat (cellAt out "margin" i) * 100.0)) ]
+                   else
+                     [])
 
-            Fuaran.box
-              (sprintf "ls-region-%d" i)
-              { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
-                Role = BoxRole.Group
-                KeepTogether = false
-                BreakBefore = false
-                Heading = Some(TextSource.Literal region)
-                Children = cards } ] }
+              Fuaran.box
+                (sprintf "ls-region-%d" i)
+                { Defaults.box with
+                    Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
+                    Role = BoxRole.Group
+                    Heading = Some(TextSource.Literal region)
+                    Children = cards } ] }
 
 /// A generic HTML sheet of any computed table (used when the pipeline is not
 /// grouped – the raw derived/filtered rows).

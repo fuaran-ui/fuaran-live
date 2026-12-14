@@ -44,30 +44,27 @@ let private tile (nid: string) (label: string) (value: string) : Node<unit> =
 let private appTree (patched: bool) : Node<unit> =
   Fuaran.box
     "bs-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Regional revenue")
-      Children =
-        [ Fuaran.callout
-            "bs-note"
-            { Defaults.callout with
-                Tone = ToneVariant.Info
-                Heading = None
-                Body = TextSource.Literal "Four regional tiles. Drag the rig – the ledger reads the geometry." }
-          Fuaran.box
-            "bs-grid"
-            { Layout = LayoutMode.Grid(4, Some(if patched then fixedTemplate else brokenTemplate), Some 12)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ tile "bs-emea" "EMEA" "£5,900"
-                  tile "bs-apac" "APAC" "£4,200"
-                  tile "bs-amer" "Americas" "£6,750"
-                  tile "bs-afr" "Africa" "£1,480" ] } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Regional revenue")
+        Children =
+          [ Fuaran.callout
+              "bs-note"
+              { Defaults.callout with
+                  Heading = None
+                  Body = TextSource.Literal "Four regional tiles. Drag the rig – the ledger reads the geometry." }
+            |> Node.withTone ToneVariant.Info
+            Fuaran.box
+              "bs-grid"
+              { Defaults.box with
+                  Layout = LayoutMode.Grid(4, Some(if patched then fixedTemplate else brokenTemplate), Some 12)
+                  Role = BoxRole.Group
+                  Children =
+                    [ tile "bs-emea" "EMEA" "£5,900"
+                      tile "bs-apac" "APAC" "£4,200"
+                      tile "bs-amer" "Americas" "£6,750"
+                      tile "bs-afr" "Africa" "£1,480" ] } ] }
 
 // ─── The layout ledger – declared (from the tree) vs observed (measured) ─────
 

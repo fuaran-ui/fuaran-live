@@ -3,45 +3,21 @@ module Fuaran.Showcase.Rosetta
 // ============================================================================
 //  Rosetta – nine-host parity theatre. Pillar: "one wire, many worlds".
 //
-//  Ten authoring/consumption columns across nine host languages – F#, C#, Visual
-//  Basic (in two dialects), TypeScript, Python, Go, Rust, Swift, Kotlin – over
-//  ONE signature-bearing exemplar (a dashboard + a three-metric strip),
-//  parameterised by six typed holes. Below: the single rendered app, and a
-//  byte-parity strip in three honest tiers.
-//
-//  The honesty of the claim (stated in the footer): the source columns are
-//  *projections* of the exemplar's canonical wire through the site's one source
-//  projector, not live compilers. The parity strip is honestly tiered:
-//    Tier 1 – independent live encoders, five implementations converging on one
-//             hash, live:
-//      • F#     – the REAL `Fuaran.UI` canonical encoder (CanonicalJson.encodeNode)
-//                 compiled to JavaScript via Fable, hashed by the managed SHA-256.
-//      • TS     – an independent canonical encoder (app/rosetta-hosts.ts), hashed
-//                 by Web Crypto.
-//      • Python – an independent canonical encoder run in CPython-on-WASM
-//                 (Pyodide, lazy-loaded), hashed by hashlib.
-//      • Rust   – the certified reference core compiled to wasm32, its additive
-//                 `fuaran_rosetta_encode` export building its own tree from the
-//                 six holes (eager, like TS).
-//      • Go     – fuaran-go's stdlib-only codec compiled GOOS=js GOARCH=wasm,
-//                 lazy-loaded behind a click (the Pyodide precedent).
-//    Tier 2 – .NET authoring veneers: C# and Visual Basic build the identical
-//             .NET tree, so their bytes are identical by construction.
-//    Tier 3 – native render surfaces: Swift and Kotlin decode the same wire and
-//             render it natively (SwiftUI / Compose). Decode-only by charter, so
-//             they carry NO hash cell – emitting one would be a lie.
-//  The "break it" vignette swaps the float rule in a naïve serialiser to show why
-//  canonical bytes matter.
+//  Converted to pure-Fuaran MVU (`TreeView<Msg>`, zero Feliz, zero Html.*,
+//  zero React hooks, zero `[<Emit>]`). Stage 3 adapted (`BoxRole.Section`,
+//  `Defaults.box`).
 // ============================================================================
 
+open System
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
+open Fuaran.UI.MVU
+
+module Lang = Fuaran.Live.Projection
 
 // ─── The six typed holes (the edit-points) ──────────────────────────────────
 
@@ -61,9 +37,6 @@ let private defaultHoles: Holes =
     LabelC = "Churn %"
     ValueC = 12.4 }
 
-/// The plain JS object the TypeScript + Python hosts receive – camelCased to
-/// match their `Holes` shape. Only these six scalars cross the language
-/// boundary; each host builds its own tree from them.
 let private holesObj (h: Holes) : obj =
   createObj
     [ "labelA" ==> h.LabelA
@@ -74,9 +47,6 @@ let private holesObj (h: Holes) : obj =
       "valueC" ==> h.ValueC ]
 
 // ─── The exemplar tree (F# host – the single source of the render) ──────────
-//  Built with the real smart-constructors so the metric nodes carry no
-//  accessibility default (Accessibility = None) – the wire the three hosts
-//  reproduce stays a small, faithful envelope.
 
 let private metricNode (nid: string) (label: string) (value: float) : Node<unit> =
   { Id = nid
@@ -99,25 +69,22 @@ let private metricNode (nid: string) (label: string) (value: float) : Node<unit>
 let private exemplarTree (h: Holes) : Node<unit> =
   Fuaran.box
     "rosetta-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Revenue snapshot")
-      Children =
-        [ Fuaran.box
-            "rosetta-strip"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, None)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ metricNode "rosetta-m-a" h.LabelA h.ValueA
-                  metricNode "rosetta-m-b" h.LabelB h.ValueB
-                  metricNode "rosetta-m-c" h.LabelC h.ValueC ] } ] }
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Revenue snapshot")
+        Children =
+          [ Fuaran.box
+              "rosetta-strip"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+                  Role = BoxRole.Group
+                  Children =
+                    [ metricNode "rosetta-m-a" h.LabelA h.ValueA
+                      metricNode "rosetta-m-b" h.LabelB h.ValueB
+                      metricNode "rosetta-m-c" h.LabelC h.ValueC ] } ] }
 
-// ─── Interop into the TS + Python hosts (app/rosetta-hosts.ts) ──────────────
+// ─── Interop into the TS + Python + Rust + Go hosts (rosetta-hosts.ts) ──────
 
 let private encodeWireTs: obj -> string = import "encodeWireTs" "./rosetta-hosts.ts"
 
@@ -145,27 +112,6 @@ let private ensureGoCb (onReady: unit -> unit) (onError: string -> unit) : unit 
 let private goComputeCb (holes: obj) (onOk: System.Func<string, string, unit>) (onError: string -> unit) : unit =
   import "goComputeCb" "./rosetta-hosts.ts"
 
-[<Emit("String($0)")>]
-let private numText (n: float) : string = jsNative
-
-[<Emit("Number($0)")>]
-let private jsNumber (s: string) : float = jsNative
-
-[<Emit("Number.isFinite($0)")>]
-let private jsFinite (n: float) : bool = jsNative
-
-// ─── Projected source columns ───────────────────────────────────────────────
-//  Display-only: what a human would write in each language to build this tree.
-//  Every column is the site's ONE source projector (`Projection.projectTo`, the
-//  same engine the playground's Source card runs) applied to the exemplar's
-//  canonical wire – never a per-page template. So a label typed into a hole is
-//  escaped as each language escapes it, and the TypeScript, Python and F#
-//  columns are the projector's conformance-gated forms (executing them
-//  re-encodes the wire byte-identically). The wire hash, not this text, is what
-//  the parity strip computes.
-
-module Lang = Fuaran.Live.Projection
-
 // ─── Wire diff (first divergent byte + a context window) ────────────────────
 
 let private firstDiff (a: string) (b: string) : int option =
@@ -190,11 +136,8 @@ let private windowAround (s: string) (idx: int) : string =
   let suffix = if hi < s.Length then "…" else ""
   prefix + s.Substring(lo, hi - lo) + suffix
 
-// ─── The public wire-format profile the page demonstrates ───────────────────
-
+[<Literal>]
 let private wireProfile = "fuaran-wire/1 · canonical-json"
-
-// ─── Python host lifecycle ──────────────────────────────────────────────────
 
 [<RequireQualifiedAccess>]
 type private HostPhase =
@@ -203,502 +146,675 @@ type private HostPhase =
   | Ready
   | Failed of string
 
-// ─── View helpers ────────────────────────────────────────────────────────────
+type private Model =
+  { Holes: Holes
+    Generation: int
+    ActiveLang: int
+    BreakIt: bool
+    TsHash: (int * string) option
+    NaiveHash: (int * string) option
+    PyPhase: HostPhase
+    PyResult: (int * string * string) option
+    GoPhase: HostPhase
+    GoResult: (int * string * string) option
+    RustPhase: HostPhase
+    RustResult: (int * string * string) option }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetLabelA of string
+  | SetValueA of float
+  | SetLabelB of string
+  | SetValueB of float
+  | SetLabelC of string
+  | SetValueC of float
+  | SelectLang of int
+  | ToggleBreakIt
+  | StartPython
+  | StartGo
+  | TsHashed of gen: int * hash: string
+  | NaiveHashed of gen: int * hash: string
+  | RustReady
+  | RustComputed of gen: int * wire: string * hash: string
+  | RustFailed of string
+  | PythonReady
+  | PythonComputed of gen: int * wire: string * hash: string
+  | PythonFailed of string
+  | GoReady
+  | GoComputed of gen: int * wire: string * hash: string
+  | GoFailed of string
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private RosettaEffect =
+  | HashTs of gen: int * wire: string
+  | HashNaive of gen: int * wire: string
+  | EnsureRust
+  | ComputeRust of gen: int * holes: Holes
+  | EnsurePython
+  | ComputePython of gen: int * holes: Holes
+  | EnsureGo
+  | ComputeGo of gen: int * holes: Holes
+
+module private RosettaEffect =
+  let private callKind id =
+    { Id = id
+      Shape = Call
+      Classes = Set.empty
+      Determinism = Set.singleton Clock
+      Answers = FirstParty
+      Replies = [ "ok"; "err" ] }
+
+  let kinds: EffectKind list =
+    [ callKind "rosetta/hash-ts"
+      callKind "rosetta/hash-naive"
+      callKind "rosetta/ensure-rust"
+      callKind "rosetta/compute-rust"
+      callKind "rosetta/ensure-python"
+      callKind "rosetta/compute-python"
+      callKind "rosetta/ensure-go"
+      callKind "rosetta/compute-go" ]
+
+  let handle (eff: RosettaEffect) : Handled<Msg> =
+    let inv id args =
+      { Kind = id
+        Args = args
+        Destination = Local }
+
+    match eff with
+    | RosettaEffect.HashTs(gen, wire) ->
+      { Invocation = inv "rosetta/hash-ts" (Some(string gen))
+        Perform = fun _ -> Reply(fun deliver -> sha256HexCb wire (fun h -> deliver "ok" (Msg.TsHashed(gen, h)))) }
+    | RosettaEffect.HashNaive(gen, wire) ->
+      { Invocation = inv "rosetta/hash-naive" (Some(string gen))
+        Perform = fun _ -> Reply(fun deliver -> sha256HexCb wire (fun h -> deliver "ok" (Msg.NaiveHashed(gen, h)))) }
+    | RosettaEffect.EnsureRust ->
+      { Invocation = inv "rosetta/ensure-rust" None
+        Perform =
+          fun _ ->
+            Reply(fun deliver ->
+              ensureRustCb (fun () -> deliver "ok" Msg.RustReady) (fun e -> deliver "err" (Msg.RustFailed e))) }
+    | RosettaEffect.ComputeRust(gen, holes) ->
+      { Invocation = inv "rosetta/compute-rust" (Some(string gen))
+        Perform =
+          fun _ ->
+            Reply(fun deliver ->
+              rustComputeCb
+                (holesObj holes)
+                (Func<_, _, _>(fun w h -> deliver "ok" (Msg.RustComputed(gen, w, h))))
+                (fun e -> deliver "err" (Msg.RustFailed e))) }
+    | RosettaEffect.EnsurePython ->
+      { Invocation = inv "rosetta/ensure-python" None
+        Perform =
+          fun _ ->
+            Reply(fun deliver ->
+              ensurePythonCb (fun () -> deliver "ok" Msg.PythonReady) (fun e -> deliver "err" (Msg.PythonFailed e))) }
+    | RosettaEffect.ComputePython(gen, holes) ->
+      { Invocation = inv "rosetta/compute-python" (Some(string gen))
+        Perform =
+          fun _ ->
+            Reply(fun deliver ->
+              pythonComputeCb
+                (holesObj holes)
+                (Func<_, _, _>(fun w h -> deliver "ok" (Msg.PythonComputed(gen, w, h))))
+                (fun e -> deliver "err" (Msg.PythonFailed e))) }
+    | RosettaEffect.EnsureGo ->
+      { Invocation = inv "rosetta/ensure-go" None
+        Perform =
+          fun _ ->
+            Reply(fun deliver ->
+              ensureGoCb (fun () -> deliver "ok" Msg.GoReady) (fun e -> deliver "err" (Msg.GoFailed e))) }
+    | RosettaEffect.ComputeGo(gen, holes) ->
+      { Invocation = inv "rosetta/compute-go" (Some(string gen))
+        Perform =
+          fun _ ->
+            Reply(fun deliver ->
+              goComputeCb
+                (holesObj holes)
+                (Func<_, _, _>(fun w h -> deliver "ok" (Msg.GoComputed(gen, w, h))))
+                (fun e -> deliver "err" (Msg.GoFailed e))) }
+
+let private recomputeSteps (model: Model) : Step<Msg, RosettaEffect> list =
+  let ho = holesObj model.Holes
+  let tsWire = encodeWireTs ho
+  let naiveWire = encodeWireNaive ho
+
+  [ yield Do(RosettaEffect.HashTs(model.Generation, tsWire))
+    yield Do(RosettaEffect.HashNaive(model.Generation, naiveWire))
+    if model.RustPhase = HostPhase.Ready then
+      yield Do(RosettaEffect.ComputeRust(model.Generation, model.Holes))
+    if model.PyPhase = HostPhase.Ready then
+      yield Do(RosettaEffect.ComputePython(model.Generation, model.Holes))
+    if model.GoPhase = HostPhase.Ready then
+      yield Do(RosettaEffect.ComputeGo(model.Generation, model.Holes)) ]
+
+let private init (_flags: string) : Model * Step<Msg, RosettaEffect> list =
+  let m =
+    { Holes = defaultHoles
+      Generation = 1
+      ActiveLang = 0
+      BreakIt = false
+      TsHash = None
+      NaiveHash = None
+      PyPhase = HostPhase.NotLoaded
+      PyResult = None
+      GoPhase = HostPhase.NotLoaded
+      GoResult = None
+      RustPhase = HostPhase.Loading
+      RustResult = None }
+
+  let ho = holesObj m.Holes
+
+  m,
+  [ Do(RosettaEffect.HashTs(1, encodeWireTs ho))
+    Do(RosettaEffect.HashNaive(1, encodeWireNaive ho))
+    Do RosettaEffect.EnsureRust ]
+
+let private withHoles (holes: Holes) (model: Model) : Model * Step<Msg, RosettaEffect> list =
+  let next =
+    { model with
+        Holes = holes
+        Generation = model.Generation + 1
+        TsHash = None
+        NaiveHash = None
+        RustResult = None
+        PyResult = None
+        GoResult = None }
+
+  next, recomputeSteps next
+
+let private isFinite (v: float) : bool =
+  not (Double.IsNaN v || Double.IsInfinity v)
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, RosettaEffect> list =
+  match msg with
+  | Msg.SetLabelA v -> withHoles { model.Holes with LabelA = v } model
+  | Msg.SetValueA v when isFinite v -> withHoles { model.Holes with ValueA = v } model
+  | Msg.SetValueA _ -> model, []
+  | Msg.SetLabelB v -> withHoles { model.Holes with LabelB = v } model
+  | Msg.SetValueB v when isFinite v -> withHoles { model.Holes with ValueB = v } model
+  | Msg.SetValueB _ -> model, []
+  | Msg.SetLabelC v -> withHoles { model.Holes with LabelC = v } model
+  | Msg.SetValueC v when isFinite v -> withHoles { model.Holes with ValueC = v } model
+  | Msg.SetValueC _ -> model, []
+  | Msg.SelectLang i -> { model with ActiveLang = i }, []
+  | Msg.ToggleBreakIt ->
+    { model with
+        BreakIt = not model.BreakIt },
+    []
+  | Msg.StartPython ->
+    { model with
+        PyPhase = HostPhase.Loading
+        PyResult = None },
+    [ Do RosettaEffect.EnsurePython ]
+  | Msg.StartGo ->
+    { model with
+        GoPhase = HostPhase.Loading
+        GoResult = None },
+    [ Do RosettaEffect.EnsureGo ]
+  | Msg.TsHashed(gen, h) when gen = model.Generation -> { model with TsHash = Some(gen, h) }, []
+  | Msg.NaiveHashed(gen, h) when gen = model.Generation -> { model with NaiveHash = Some(gen, h) }, []
+  | Msg.RustReady ->
+    { model with
+        RustPhase = HostPhase.Ready },
+    [ Do(RosettaEffect.ComputeRust(model.Generation, model.Holes)) ]
+  | Msg.RustComputed(gen, w, h) when gen = model.Generation ->
+    { model with
+        RustResult = Some(gen, w, h) },
+    []
+  | Msg.RustFailed e ->
+    { model with
+        RustPhase = HostPhase.Failed e },
+    []
+  | Msg.PythonReady ->
+    { model with PyPhase = HostPhase.Ready }, [ Do(RosettaEffect.ComputePython(model.Generation, model.Holes)) ]
+  | Msg.PythonComputed(gen, w, h) when gen = model.Generation ->
+    { model with
+        PyResult = Some(gen, w, h) },
+    []
+  | Msg.PythonFailed e ->
+    { model with
+        PyPhase = HostPhase.Failed e },
+    []
+  | Msg.GoReady ->
+    { model with GoPhase = HostPhase.Ready }, [ Do(RosettaEffect.ComputeGo(model.Generation, model.Holes)) ]
+  | Msg.GoComputed(gen, w, h) when gen = model.Generation ->
+    { model with
+        GoResult = Some(gen, w, h) },
+    []
+  | Msg.GoFailed e ->
+    { model with
+        GoPhase = HostPhase.Failed e },
+    []
+  | Msg.TsHashed _
+  | Msg.NaiveHashed _
+  | Msg.RustComputed _
+  | Msg.PythonComputed _
+  | Msg.GoComputed _
+  | Msg.NoOp -> model, []
+
+// ─── pure Fuaran.UI view helpers ────────────────────────────────────────────
 
 let private shortHash (h: string) : string =
   if h.Length > 16 then h.Substring(0, 16) + "…" else h
 
-/// One parity-strip row: the language, a status dot, the short hash, and an
-/// expandable drawer with the full hash, the host's wire, and a byte-diff vs
-/// the F# reference.
-let private hostRow
+let private idSlug (s: string) : string =
+  s.ToLowerInvariant().Replace("#", "sharp").Replace(" ", "-").Replace(".", "")
+
+let private hostRowNode
   (lang: string)
   (mechanism: string)
   (reference: string)
   (hostWire: string option)
   (hostHash: string option)
   (pending: string option)
-  : ReactElement =
-  let statusClass, statusText, hashText =
+  : Node<Msg> =
+  let slug = idSlug lang
+
+  let tone, statusText, hashText =
     match pending, hostHash with
-    | Some note, _ -> "rosetta-dot rosetta-dot-idle", note, "–"
-    | None, None -> "rosetta-dot rosetta-dot-idle", "computing…", "–"
+    | Some note, _ -> ToneVariant.Subdued, note, "–"
+    | None, None -> ToneVariant.Subdued, "computing…", "–"
     | None, Some h ->
       let ok = (hostWire = Some reference)
+      (if ok then ToneVariant.Success else ToneVariant.Critical), (if ok then "matches" else "diverges"), shortHash h
 
-      (if ok then
-         "rosetta-dot rosetta-dot-ok"
-       else
-         "rosetta-dot rosetta-dot-bad"),
-      (if ok then "matches" else "diverges"),
-      shortHash h
-
-  let drawer =
+  let drawerNode =
     match hostWire, hostHash with
     | Some w, Some h ->
-      let diffChild =
+      let diffNode =
         match firstDiff reference w with
         | None ->
-          Html.p
-            [ prop.className "rosetta-diff-ok"
-              prop.text "0 bytes differ – identical to the F# reference wire." ]
+          Fuaran.callout
+            (sprintf "rosetta-diff-%s" slug)
+            { Defaults.callout with
+                Body = TextSource.Literal "0 bytes differ – identical to the F# reference wire." }
+          |> Node.withTone ToneVariant.Success
         | Some idx ->
-          Html.div
-            [ prop.className "rosetta-diff-bad"
-              prop.children
-                [ Html.p [ prop.text (sprintf "First divergence at byte %d:" idx) ]
-                  Html.div
-                    [ prop.className "rosetta-diff-line"
-                      prop.children
-                        [ Html.span [ prop.className "rosetta-diff-label"; prop.text "reference " ]
-                          Html.code [ prop.text (windowAround reference idx) ] ] ]
-                  Html.div
-                    [ prop.className "rosetta-diff-line"
-                      prop.children
-                        [ Html.span [ prop.className "rosetta-diff-label"; prop.text (lang + " ") ]
-                          Html.code [ prop.text (windowAround w idx) ] ] ] ] ]
+          Fuaran.callout
+            (sprintf "rosetta-diff-%s" slug)
+            { Defaults.callout with
+                Heading = Some(TextSource.Literal(sprintf "First divergence at byte %d" idx))
+                Body =
+                  TextSource.Literal(
+                    sprintf "reference: %s\n%s: %s" (windowAround reference idx) lang (windowAround w idx)
+                  ) }
+          |> Node.withTone ToneVariant.Critical
 
-      Html.details
-        [ prop.className "rosetta-host-drawer"
-          prop.children
-            [ Html.summary [ prop.text "wire + byte-diff" ]
-              Html.div [ prop.className "rosetta-fullhash"; prop.text ("sha-256  " + h) ]
-              diffChild
-              Html.pre [ prop.className "rosetta-wire"; prop.text w ] ] ]
-    | _ -> Html.none
+      [ Fuaran.disclosure
+          (sprintf "rosetta-drawer-%s" slug)
+          { Defaults.disclosure<Msg> with
+              Heading = TextSource.Literal "wire + byte-diff"
+              Children =
+                [ Fuaran.text (sprintf "rosetta-fullhash-%s" slug) ("sha-256  " + h)
+                  diffNode
+                  Fuaran.codeBlock (sprintf "rosetta-wire-%s" slug) "json" w ] } ]
+    | _ -> []
 
-  Html.div
-    [ prop.className "rosetta-host-row"
-      prop.children
-        [ Html.div
-            [ prop.className "rosetta-host-main"
-              prop.children
-                [ Html.span [ prop.className statusClass ]
-                  Html.span [ prop.className "rosetta-host-lang"; prop.text lang ]
-                  Html.span [ prop.className "rosetta-host-mech"; prop.text mechanism ]
-                  Html.span [ prop.className "rosetta-host-status"; prop.text statusText ]
-                  Html.code [ prop.className "rosetta-host-hash"; prop.text hashText ] ] ]
-          drawer ] ]
+  Fuaran.box
+    (sprintf "rosetta-row-%s" slug)
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Role = BoxRole.Group
+        Children =
+          (Fuaran.box
+            (sprintf "rosetta-main-%s" slug)
+            { Defaults.box<Msg> with
+                Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+                Role = BoxRole.Group
+                Children =
+                  [ Fuaran.badge (sprintf "rosetta-badge-%s" slug) { Label = TextSource.Literal statusText }
+                    |> Node.withTone tone
+                    Fuaran.text (sprintf "rosetta-lang-%s" slug) lang
+                    |> Node.withEmphasis Emphasis.Loud
+                    Fuaran.text (sprintf "rosetta-mech-%s" slug) mechanism
+                    |> Node.withRole StyleRole.Caption
+                    Fuaran.text (sprintf "rosetta-hash-%s" slug) hashText
+                    |> Node.withRole StyleRole.Data ] }
+           :: drawerNode) }
 
-/// A tier subheading in the parity strip – the honest grouping the footer
-/// explains (independent encoders / .NET veneers / native render surfaces).
-let private tierLabel (text: string) : ReactElement =
-  Html.p [ prop.className "rosetta-tier"; prop.text text ]
+let private nativeRowNode (lang: string) (mechanism: string) : Node<Msg> =
+  let slug = idSlug lang
 
-/// A Tier-3 native-surface row: the language, its render arm, and the badge that
-/// states what it is – a decode-only projection over the Rust reference core.
-/// **No hash cell** – these surfaces never emit canonical bytes, so a hash would
-/// be a lie; the wire they render is the Rust hash above.
-let private nativeRow (lang: string) (mechanism: string) : ReactElement =
-  Html.div
-    [ prop.className "rosetta-host-row"
-      prop.children
-        [ Html.div
-            [ prop.className "rosetta-host-main"
-              prop.children
-                [ Html.span [ prop.className "rosetta-dot rosetta-dot-idle" ]
-                  Html.span [ prop.className "rosetta-host-lang"; prop.text lang ]
-                  Html.span [ prop.className "rosetta-host-mech"; prop.text mechanism ]
-                  Html.span
-                    [ prop.className "rosetta-badge"
-                      prop.text "native surface over the Rust reference core – renders the Rust hash above" ] ] ] ] ]
+  Fuaran.box
+    (sprintf "rosetta-native-%s" slug)
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.badge
+              (sprintf "rosetta-badge-%s" slug)
+              { Label = TextSource.Literal "native surface over the Rust reference core – renders the Rust hash above" }
+            |> Node.withTone ToneVariant.Subdued
+            Fuaran.text (sprintf "rosetta-lang-%s" slug) lang
+            |> Node.withEmphasis Emphasis.Loud
+            Fuaran.text (sprintf "rosetta-mech-%s" slug) mechanism
+            |> Node.withRole StyleRole.Caption ] }
 
-// ─── The page (a Feliz function component with its own hooks) ───────────────
+let private tierHeading (id: string) (text: string) : Node<Msg> =
+  Fuaran.heading
+    id
+    { Defaults.heading with
+        Level = 4
+        Text = TextSource.Literal text }
+  |> Node.withRole StyleRole.Eyebrow
 
-[<ReactComponent>]
-let private RosettaView () : ReactElement =
-  let holes, setHoles = React.useState defaultHoles
-  let tsHash, setTsHash = React.useState (None: string option)
-  let naiveHash, setNaiveHash = React.useState (None: string option)
-  let pyPhase, setPyPhase = React.useState HostPhase.NotLoaded
-  let pyResult, setPyResult = React.useState (None: (string * string) option)
-  let goPhase, setGoPhase = React.useState HostPhase.NotLoaded
-  let goResult, setGoResult = React.useState (None: (string * string) option)
-  let rustPhase, setRustPhase = React.useState HostPhase.NotLoaded
-  let rustResult, setRustResult = React.useState (None: (string * string) option)
-  let breakIt, setBreakIt = React.useState false
-  // Which language tab is showing. The rendered emission + parity strip below are
-  // language-independent, so switching tabs only changes which idiom you read.
-  let activeLang, setActiveLang = React.useState 0
+let private langs =
+  [ "F#", "Fuaran.UI", "fsharp", Lang.Target.FSharp
+    "C#", "Fuaran.UI.CSharp", "csharp", Lang.Target.CSharp
+    "Visual Basic", "Fuaran.UI.CSharp", "vb", Lang.Target.VisualBasicFluent
+    "Visual Basic (XML)", "Fuaran.UI.VisualBasic", "vb", Lang.Target.VisualBasic
+    "TypeScript", "@fuaran-ui/ui", "typescript", Lang.Target.TypeScript
+    "Python", "fuaran_ui.ui", "python", Lang.Target.Python
+    "Go", "fuaran-go", "go", Lang.Target.Go
+    "Rust", "fuaran-rs", "rust", Lang.Target.Rust
+    "Swift", "fuaran-swift (SwiftUI)", "swift", Lang.Target.Swift
+    "Kotlin", "fuaran-kt (Compose)", "kotlin", Lang.Target.Kotlin ]
 
+let private view (model: Model) : TreeView<Msg> =
+  let holes = model.Holes
   let ho = holesObj holes
   let fsWire = CanonicalJson.encodeNode (exemplarTree holes)
   let fsHash = Fuaran.Core.Hash.sha256Hex fsWire
   let tsWire = encodeWireTs ho
   let naiveWire = encodeWireNaive ho
 
-  // TypeScript + naïve hashes (Web Crypto) recompute on every edit.
-  React.useEffect (
-    (fun () ->
-      setTsHash None
-      setNaiveHash None
-      sha256HexCb tsWire (fun h -> setTsHash (Some h))
-      sha256HexCb naiveWire (fun h -> setNaiveHash (Some h))),
-    [| box holes |]
-  )
+  let tsHash =
+    model.TsHash
+    |> Option.bind (fun (g, h) -> if g = model.Generation then Some h else None)
 
-  // Python host: recompute whenever it is Ready and the holes change.
-  React.useEffect (
-    (fun () ->
-      match pyPhase with
-      | HostPhase.Ready ->
-        setPyResult None
+  let naiveHash =
+    model.NaiveHash
+    |> Option.bind (fun (g, h) -> if g = model.Generation then Some h else None)
 
-        pythonComputeCb ho (System.Func<_, _, _>(fun w h -> setPyResult (Some(w, h)))) (fun e ->
-          setPyPhase (HostPhase.Failed e))
-      | _ -> ()),
-    [| box holes; box pyPhase |]
-  )
-
-  // Rust host: load eagerly on mount (like TS), then recompute on every edit.
-  React.useEffect (
-    (fun () ->
-      setRustPhase HostPhase.Loading
-      ensureRustCb (fun () -> setRustPhase HostPhase.Ready) (fun e -> setRustPhase (HostPhase.Failed e))),
-    [||]
-  )
-
-  React.useEffect (
-    (fun () ->
-      match rustPhase with
-      | HostPhase.Ready ->
-        setRustResult None
-
-        rustComputeCb ho (System.Func<_, _, _>(fun w h -> setRustResult (Some(w, h)))) (fun e ->
-          setRustPhase (HostPhase.Failed e))
-      | _ -> ()),
-    [| box holes; box rustPhase |]
-  )
-
-  // Go host: lazy behind a click (the ~4 MB module), then recompute like Python.
-  React.useEffect (
-    (fun () ->
-      match goPhase with
-      | HostPhase.Ready ->
-        setGoResult None
-
-        goComputeCb ho (System.Func<_, _, _>(fun w h -> setGoResult (Some(w, h)))) (fun e ->
-          setGoPhase (HostPhase.Failed e))
-      | _ -> ()),
-    [| box holes; box goPhase |]
-  )
-
-  let labelInput (value: string) (onSet: string -> unit) : ReactElement =
-    Html.input
-      [ prop.className "rosetta-hole rosetta-hole-text"
-        prop.type' "text"
-        prop.value value
-        prop.onChange (fun (v: string) -> onSet v) ]
-
-  let valueInput (value: float) (onSet: float -> unit) : ReactElement =
-    Html.input
-      [ prop.className "rosetta-hole rosetta-hole-num"
-        prop.type' "number"
-        prop.value (numText value)
-        prop.onChange (fun (v: string) ->
-          let n = jsNumber v
-
-          if jsFinite n then
-            onSet n) ]
-
-  let holeRow
-    (tag: string)
-    (label: string)
-    (onLabel: string -> unit)
-    (value: float)
-    (onValue: float -> unit)
-    : ReactElement =
-    Html.div
-      [ prop.className "rosetta-hole-row"
-        prop.children
-          [ Html.span [ prop.className "rosetta-hole-tag"; prop.text tag ]
-            labelInput label onLabel
-            valueInput value onValue ] ]
-
-  let editPanel =
-    Html.div
-      [ prop.className "rosetta-edit-panel"
-        prop.children
-          [ Html.p
-              [ prop.className "rosetta-edit-legend"
-                prop.text "Edit points – change a metric and watch every host re-agree." ]
-            holeRow "metric A" holes.LabelA (fun v -> setHoles { holes with LabelA = v }) holes.ValueA (fun v ->
-              setHoles { holes with ValueA = v })
-            holeRow "metric B" holes.LabelB (fun v -> setHoles { holes with LabelB = v }) holes.ValueB (fun v ->
-              setHoles { holes with ValueB = v })
-            holeRow "metric C" holes.LabelC (fun v -> setHoles { holes with LabelC = v }) holes.ValueC (fun v ->
-              setHoles { holes with ValueC = v }) ] ]
-
-  let renderedApp =
-    Html.div
-      [ prop.className "rosetta-render"
-        prop.children
-          [ Render.renderWithSources BindingResolver.empty ignore (exemplarTree holes)
-            |> Rendered.toReact ] ]
-
-  // The idiomatic authorings as a tab group – pick your language and edit a
-  // hole; the code re-projects here while the render + parity strip below (both
-  // language-independent) follow. Beats a ten-high scroll of stacked columns.
-  // Visual Basic is shown in two dialects (fluent factory + XML literals); the
-  // last two columns are native render surfaces (consumption, not encoding).
-  let langTabs =
-    let langs =
-      [ "F#", "Fuaran.UI", Lang.Target.FSharp
-        "C#", "Fuaran.UI.CSharp", Lang.Target.CSharp
-        "Visual Basic", "Fuaran.UI.CSharp", Lang.Target.VisualBasicFluent
-        "Visual Basic (XML)", "Fuaran.UI.VisualBasic", Lang.Target.VisualBasic
-        "TypeScript", "@fuaran-ui/ui", Lang.Target.TypeScript
-        "Python", "fuaran_ui.ui", Lang.Target.Python
-        "Go", "fuaran-go", Lang.Target.Go
-        "Rust", "fuaran-rs", Lang.Target.Rust
-        "Swift", "fuaran-swift (SwiftUI)", Lang.Target.Swift
-        "Kotlin", "fuaran-kt (Compose)", Lang.Target.Kotlin ]
-
-    let _, activeTag, activeTarget = List.item activeLang langs
-    // Only the visible column is projected – a hole edit re-projects one tab.
-    let activeSrc = Lang.projectTo activeTarget fsWire
-
-    Html.div
-      [ prop.className "rosetta-tabs"
-        prop.children
-          [ Html.div
-              [ prop.className "rosetta-tablist"
-                prop.role "tablist"
-                prop.children
-                  [ for i, (name, _, _) in List.indexed langs do
-                      let isActive = i = activeLang
-
-                      Html.button
-                        [ prop.className (
-                            if isActive then
-                              "rosetta-tab rosetta-tab-active"
-                            else
-                              "rosetta-tab"
-                          )
-                          prop.role "tab"
-                          prop.ariaSelected isActive
-                          prop.text name
-                          prop.onClick (fun _ -> setActiveLang i) ] ] ]
-            Html.div
-              [ prop.className "rosetta-tabpanel"
-                prop.children
-                  [ Html.span [ prop.className "rosetta-tabpanel-tag"; prop.text activeTag ]
-                    Html.pre
-                      [ prop.className "rosetta-src"
-                        prop.children [ Html.code [ prop.text activeSrc ] ] ] ] ] ] ]
-
-  let pythonPending, pythonWire, pythonHash =
-    match pyPhase, pyResult with
-    | HostPhase.NotLoaded, _ -> Some "click “Run the Python host” →", None, None
-    | HostPhase.Loading, _ -> Some "loading CPython (Pyodide, ~10 MB)…", None, None
+  let phaseReadout phase result waitLabel loadingLabel =
+    match phase, result with
+    | HostPhase.NotLoaded, _ -> Some waitLabel, None, None
+    | HostPhase.Loading, _ -> Some loadingLabel, None, None
     | HostPhase.Failed e, _ -> Some("failed: " + e), None, None
     | HostPhase.Ready, None -> Some "encoding…", None, None
-    | HostPhase.Ready, Some(w, h) -> None, Some w, Some h
+    | HostPhase.Ready, Some(g, w, h) when g = model.Generation -> None, Some w, Some h
+    | HostPhase.Ready, Some _ -> Some "encoding…", None, None
+
+  let pyPending, pyWire, pyHash =
+    phaseReadout model.PyPhase model.PyResult "click “Run the Python host” →" "loading CPython (Pyodide, ~10 MB)…"
 
   let rustPending, rustWire, rustHash =
-    match rustPhase, rustResult with
-    | HostPhase.NotLoaded, _
-    | HostPhase.Loading, _ -> Some "loading fuaran-rs (certified core, ~1 MB wasm)…", None, None
-    | HostPhase.Failed e, _ -> Some("failed: " + e), None, None
-    | HostPhase.Ready, None -> Some "encoding…", None, None
-    | HostPhase.Ready, Some(w, h) -> None, Some w, Some h
+    phaseReadout model.RustPhase model.RustResult "waiting…" "loading fuaran-rs (certified core, ~1 MB wasm)…"
 
   let goPending, goWire, goHash =
-    match goPhase, goResult with
-    | HostPhase.NotLoaded, _ -> Some "click “Run the Go host” →", None, None
-    | HostPhase.Loading, _ -> Some "loading fuaran-go codec (~4 MB wasm)…", None, None
-    | HostPhase.Failed e, _ -> Some("failed: " + e), None, None
-    | HostPhase.Ready, None -> Some "encoding…", None, None
-    | HostPhase.Ready, Some(w, h) -> None, Some w, Some h
+    phaseReadout model.GoPhase model.GoResult "click “Run the Go host” →" "loading fuaran-go codec (~4 MB wasm)…"
 
-  let pythonButton =
-    match pyPhase with
+  let editPanel =
+    Exhibit.panelTree
+      "rosetta-edit-panel"
+      "Edit points – change a metric and watch every host re-agree."
+      ""
+      [ Fuaran.filters
+          "rosetta-holes-a"
+          [ { Name = "labelA"
+              Label = TextSource.Literal "Metric A label"
+              Kind = FormFieldKind.textControl (Binding.Static(Some holes.LabelA), Msg.SetLabelA >> Action.dispatch) }
+            { Name = "valueA"
+              Label = TextSource.Literal "Metric A value"
+              Kind = FormFieldKind.numberControl (Binding.Static(Some holes.ValueA), Msg.SetValueA >> Action.dispatch) } ]
+        Fuaran.filters
+          "rosetta-holes-b"
+          [ { Name = "labelB"
+              Label = TextSource.Literal "Metric B label"
+              Kind = FormFieldKind.textControl (Binding.Static(Some holes.LabelB), Msg.SetLabelB >> Action.dispatch) }
+            { Name = "valueB"
+              Label = TextSource.Literal "Metric B value"
+              Kind = FormFieldKind.numberControl (Binding.Static(Some holes.ValueB), Msg.SetValueB >> Action.dispatch) } ]
+        Fuaran.filters
+          "rosetta-holes-c"
+          [ { Name = "labelC"
+              Label = TextSource.Literal "Metric C label"
+              Kind = FormFieldKind.textControl (Binding.Static(Some holes.LabelC), Msg.SetLabelC >> Action.dispatch) }
+            { Name = "valueC"
+              Label = TextSource.Literal "Metric C value"
+              Kind = FormFieldKind.numberControl (Binding.Static(Some holes.ValueC), Msg.SetValueC >> Action.dispatch) } ] ]
+
+  let activeIdx = max 0 (min (langs.Length - 1) model.ActiveLang)
+
+  let tabHeaders: TabHeader list =
+    langs
+    |> List.map (fun (name, _, _, _) ->
+      { Defaults.tabHeader with
+          Label = TextSource.Literal name })
+
+  let tabChildren: Node<Msg> list =
+    langs
+    |> List.mapi (fun i (_, tag, codeLang, target) ->
+      let src = if i = activeIdx then Lang.projectTo target fsWire else ""
+
+      Fuaran.box
+        (sprintf "rosetta-tabpane-%d" i)
+        { Defaults.box<Msg> with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+            Role = BoxRole.Group
+            Children =
+              [ Fuaran.badge (sprintf "rosetta-tabtag-%d" i) { Label = TextSource.Literal tag }
+                |> Node.withTone ToneVariant.Brand
+                Fuaran.codeBlock (sprintf "rosetta-tabsrc-%d" i) codeLang src ] })
+
+  let langTabs =
+    Fuaran.tabs
+      "rosetta-tabs"
+      { Defaults.tabs<Msg> with
+          ActiveIndex = Binding.Static(Some activeIdx)
+          OnSelect = Some(Msg.SelectLang >> Action.dispatch)
+          TabHeaders = Some tabHeaders
+          Children = tabChildren }
+
+  let renderedAppPanel =
+    Exhibit.panelTree
+      "rosetta-stage"
+      "The one rendered app"
+      ""
+      [ exemplarTree holes |> Node.mapMsg (fun _ -> Msg.NoOp) ]
+
+  let pythonControl =
+    match model.PyPhase with
     | HostPhase.NotLoaded ->
-      Html.button
-        [ prop.className "rosetta-py-btn"
-          prop.text "Run the Python host"
-          prop.onClick (fun _ ->
-            setPyPhase HostPhase.Loading
-            ensurePythonCb (fun () -> setPyPhase HostPhase.Ready) (fun e -> setPyPhase (HostPhase.Failed e))) ]
-    | HostPhase.Loading ->
-      Html.span
-        [ prop.className "rosetta-py-note"
-          prop.text "Downloading CPython-on-WebAssembly…" ]
+      Fuaran.secondaryButton
+        "rosetta-py-run"
+        { Defaults.button<Msg> with
+            Label = TextSource.Literal "Run the Python host"
+            OnClick = Action.dispatch Msg.StartPython }
+    | HostPhase.Loading -> Fuaran.text "rosetta-py-loading" "Downloading CPython-on-WebAssembly…"
     | HostPhase.Failed _ ->
-      Html.button
-        [ prop.className "rosetta-py-btn"
-          prop.text "Retry the Python host"
-          prop.onClick (fun _ ->
-            setPyPhase HostPhase.Loading
-            ensurePythonCb (fun () -> setPyPhase HostPhase.Ready) (fun e -> setPyPhase (HostPhase.Failed e))) ]
+      Fuaran.secondaryButton
+        "rosetta-py-retry"
+        { Defaults.button<Msg> with
+            Label = TextSource.Literal "Retry the Python host"
+            OnClick = Action.dispatch Msg.StartPython }
     | HostPhase.Ready ->
-      Html.span
-        [ prop.className "rosetta-py-note"
-          prop.text "CPython running in your browser ✓" ]
+      Fuaran.badge "rosetta-py-ready" { Label = TextSource.Literal "CPython running in your browser ✓" }
+      |> Node.withTone ToneVariant.Success
 
-  let goButton =
-    match goPhase with
+  let goControl =
+    match model.GoPhase with
     | HostPhase.NotLoaded ->
-      Html.button
-        [ prop.className "rosetta-py-btn"
-          prop.text "Run the Go host"
-          prop.onClick (fun _ ->
-            setGoPhase HostPhase.Loading
-            ensureGoCb (fun () -> setGoPhase HostPhase.Ready) (fun e -> setGoPhase (HostPhase.Failed e))) ]
-    | HostPhase.Loading ->
-      Html.span
-        [ prop.className "rosetta-py-note"
-          prop.text "Downloading the fuaran-go WebAssembly module…" ]
+      Fuaran.secondaryButton
+        "rosetta-go-run"
+        { Defaults.button<Msg> with
+            Label = TextSource.Literal "Run the Go host"
+            OnClick = Action.dispatch Msg.StartGo }
+    | HostPhase.Loading -> Fuaran.text "rosetta-go-loading" "Downloading the fuaran-go WebAssembly module…"
     | HostPhase.Failed _ ->
-      Html.button
-        [ prop.className "rosetta-py-btn"
-          prop.text "Retry the Go host"
-          prop.onClick (fun _ ->
-            setGoPhase HostPhase.Loading
-            ensureGoCb (fun () -> setGoPhase HostPhase.Ready) (fun e -> setGoPhase (HostPhase.Failed e))) ]
+      Fuaran.secondaryButton
+        "rosetta-go-retry"
+        { Defaults.button<Msg> with
+            Label = TextSource.Literal "Retry the Go host"
+            OnClick = Action.dispatch Msg.StartGo }
     | HostPhase.Ready ->
-      Html.span
-        [ prop.className "rosetta-py-note"
-          prop.text "fuaran-go running in your browser ✓" ]
+      Fuaran.badge "rosetta-go-ready" { Label = TextSource.Literal "fuaran-go running in your browser ✓" }
+      |> Node.withTone ToneVariant.Success
 
-  let parityStrip =
-    Html.div
-      [ prop.className "rosetta-parity"
-        prop.children
-          [ Html.h3 [ prop.className "rosetta-parity-title"; prop.text "Byte-parity strip" ]
-            Html.p
-              [ prop.className "rosetta-parity-sub"
-                prop.text
-                  "One canonical wire, three honest tiers. Tier 1: five independent encoders (F#, TypeScript, Python, Rust, Go) each recompute the bytes and converge on one hash. Tier 2: the C# and Visual Basic veneers build the identical .NET tree, so their bytes match by construction. Tier 3: the Swift and Kotlin native surfaces decode and render the same wire – they never encode, so they carry no hash." ]
-            tierLabel "Tier 1 · independent live encoders"
-            hostRow "F#" "real Fuaran.UI encoder · Fable → JS · managed SHA-256" fsWire (Some fsWire) (Some fsHash) None
-            hostRow "TypeScript" "independent encoder · Web Crypto SHA-256" fsWire (Some tsWire) tsHash None
-            hostRow
-              "Python"
-              "independent encoder · Pyodide (CPython/WASM) · hashlib"
-              fsWire
-              pythonWire
-              pythonHash
-              pythonPending
-            hostRow
-              "Rust"
-              "certified reference core · fuaran-rs, wasm32 · independent canonical encode"
-              fsWire
-              rustWire
-              rustHash
-              rustPending
-            hostRow
-              "Go"
-              "fuaran-go codec · GOOS=js GOARCH=wasm · independent canonical encode"
-              fsWire
-              goWire
-              goHash
-              goPending
-            tierLabel "Tier 2 · .NET authoring veneers"
-            hostRow
-              "C#"
-              "authoring veneer · builds the identical .NET tree → same bytes by construction"
-              fsWire
-              (Some fsWire)
-              (Some fsHash)
-              None
-            hostRow
-              "Visual Basic"
-              "authoring veneer · fluent factory and XML literals both lower to the identical .NET tree → same bytes"
-              fsWire
-              (Some fsWire)
-              (Some fsHash)
-              None
-            tierLabel "Tier 3 · native render surfaces"
-            nativeRow "Swift" "SwiftUI render arm · decodes the wire, renders natively"
-            nativeRow "Kotlin" "Jetpack Compose render arm · decodes the wire, renders natively"
-            (if breakIt then
-               hostRow "Naïve serialiser" "same tree, non-canonical float rule" fsWire (Some naiveWire) naiveHash None
-             else
-               Html.none)
-            Html.div [ prop.className "rosetta-py-launch"; prop.children [ goButton; pythonButton ] ] ] ]
+  let parityRows =
+    [ yield tierHeading "rosetta-t1" "Tier 1 · independent live encoders"
+      yield
+        hostRowNode "F#" "real Fuaran.UI encoder · Fable → JS · managed SHA-256" fsWire (Some fsWire) (Some fsHash) None
+      yield hostRowNode "TypeScript" "independent encoder · Web Crypto SHA-256" fsWire (Some tsWire) tsHash None
+      yield hostRowNode "Python" "independent encoder · Pyodide (CPython/WASM) · hashlib" fsWire pyWire pyHash pyPending
+      yield
+        hostRowNode
+          "Rust"
+          "certified reference core · fuaran-rs, wasm32 · independent canonical encode"
+          fsWire
+          rustWire
+          rustHash
+          rustPending
+      yield
+        hostRowNode
+          "Go"
+          "fuaran-go codec · GOOS=js GOARCH=wasm · independent canonical encode"
+          fsWire
+          goWire
+          goHash
+          goPending
+      yield tierHeading "rosetta-t2" "Tier 2 · .NET authoring veneers"
+      yield
+        hostRowNode
+          "C#"
+          "authoring veneer · builds the identical .NET tree → same bytes by construction"
+          fsWire
+          (Some fsWire)
+          (Some fsHash)
+          None
+      yield
+        hostRowNode
+          "Visual Basic"
+          "authoring veneer · fluent factory and XML literals both lower to the identical .NET tree → same bytes"
+          fsWire
+          (Some fsWire)
+          (Some fsHash)
+          None
+      yield tierHeading "rosetta-t3" "Tier 3 · native render surfaces"
+      yield nativeRowNode "Swift" "SwiftUI render arm · decodes the wire, renders natively"
+      yield nativeRowNode "Kotlin" "Jetpack Compose render arm · decodes the wire, renders natively"
+      if model.BreakIt then
+        yield
+          hostRowNode "Naïve serialiser" "same tree, non-canonical float rule" fsWire (Some naiveWire) naiveHash None
+      yield
+        Fuaran.box
+          "rosetta-launchers"
+          { Defaults.box<Msg> with
+              Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+              Role = BoxRole.Group
+              Children = [ goControl; pythonControl ] } ]
+
+  let parityPanel =
+    Exhibit.panelTree
+      "rosetta-parity"
+      "Byte-parity strip"
+      "One canonical wire, three honest tiers. Tier 1: five independent encoders (F#, TypeScript, Python, Rust, Go) each recompute the bytes and converge on one hash. Tier 2: the C# and Visual Basic veneers build the identical .NET tree, so their bytes match by construction. Tier 3: the Swift and Kotlin native surfaces decode and render the same wire – they never encode, so they carry no hash."
+      parityRows
+
+  let portabilityCallout =
+    Fuaran.callout
+      "rosetta-portability"
+      { Defaults.callout with
+          Heading = Some(TextSource.Literal "Design it once, run it anywhere.")
+          Body =
+            TextSource.Literal
+              "Because the app is a portable wire value – not framework-bound code – the same design renders on any conformant host, from a .NET or Python service to the browser, and outlives any single framework." }
+    |> Node.withTone ToneVariant.Brand
+
+  let breakItButton =
+    (if model.BreakIt then
+       Fuaran.primaryButton
+     else
+       Fuaran.secondaryButton)
+      "rosetta-breakit-btn"
+      { Defaults.button<Msg> with
+          Label =
+            TextSource.Literal(
+              if model.BreakIt then
+                "Hide the naïve serialiser"
+              else
+                "Break it – add a naïve serialiser"
+            )
+          OnClick = Action.dispatch Msg.ToggleBreakIt }
+
+  let breakItChildren =
+    if model.BreakIt then
+      [ breakItButton
+        Fuaran.callout
+          "rosetta-breakit-note"
+          { Defaults.callout with
+              Body =
+                TextSource.Literal
+                  "The naïve host builds the same tree but formats floats with a fixed one-decimal rule (1280 → \"1280.0\"). Canonical bytes demand the shortest round-tripping form (1280 → \"1280\"). One wrong byte, one broken hash – that is exactly what the conformance corpus enforces." }
+        |> Node.withTone ToneVariant.Warning ]
+    else
+      [ breakItButton ]
 
   let breakItPanel =
-    Html.div
-      [ prop.className "rosetta-breakit"
-        prop.children
-          [ Html.button
-              [ prop.className (
-                  if breakIt then
-                    "rosetta-breakit-btn rosetta-breakit-on"
-                  else
-                    "rosetta-breakit-btn"
-                )
-                prop.text (
-                  if breakIt then
-                    "Hide the naïve serialiser"
-                  else
-                    "Break it – add a naïve serialiser"
-                )
-                prop.onClick (fun _ -> setBreakIt (not breakIt)) ]
-            (if breakIt then
-               Html.p
-                 [ prop.className "rosetta-breakit-note"
-                   prop.text
-                     "The naïve host builds the same tree but formats floats with a fixed one-decimal rule (1280 → \"1280.0\"). Canonical bytes demand the shortest round-tripping form (1280 → \"1280\"). One wrong byte, one broken hash – that is exactly what the conformance corpus enforces." ]
-             else
-               Html.none) ] ]
+    Fuaran.box
+      "rosetta-breakit"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+          Role = BoxRole.Group
+          Children = breakItChildren }
 
-  let footer =
-    Exhibit.honesty
-      "How honest is this?"
-      [ Html.li
-          [ prop.text
-              "The language tabs are projections of the exemplar's canonical wire through the same source projector the playground runs – not live in-browser compilers, and not per-page templates. Editing a value re-encodes the wire and re-projects it; the TypeScript, Python and F# tabs are the projector's conformance-gated forms, whose source re-encodes byte-identically. Visual Basic is shown in two dialects (the fluent factory and XML literals) – one language, two ways to author the same tree." ]
-        Html.li
-          [ prop.text
-              "The F# hash is computed by the real Fuaran.UI canonical encoder compiled to JavaScript via Fable. The parity claim is about the wire bytes, not about shipping an F# compiler to the browser." ]
-        Html.li
-          [ prop.text
-              "Tier 1 – independent live encoders. TypeScript, Python, Rust, and Go are from-scratch encoders that re-derive the same bytes: TypeScript in Web Crypto, Python as CPython compiled to WebAssembly (Pyodide), Rust as the certified reference core compiled to wasm32 (its additive encode export builds its own tree from the six holes), and Go as its stdlib-only codec compiled GOOS=js GOARCH=wasm. Five implementations, one set of bytes, live." ]
-        Html.li
-          [ prop.text
-              "Tier 2 – .NET authoring veneers. C# (Fuaran.UI.CSharp) and Visual Basic (both the fluent factory and the XML literals) lower to the identical Fuaran.UI tree, so their wire is byte-identical to F# by construction – not an independent re-implementation. Author in the .NET language and idiom you already know; the bytes do not change." ]
-        Html.li
-          [ prop.text
-              "Tier 3 – native render surfaces. Swift and Kotlin are native surfaces over the Rust reference core: they decode the wire and render it (SwiftUI / Compose) but never emit canonical bytes, so they carry no hash cell – the wire they render is the Rust hash above. Giving a decode-only surface a hash would be a lie." ]
-        Html.li
-          [ prop.children
-              [ Html.text (
-                  "Wire format profile: "
-                  + wireProfile
-                  + ". The full specification and its cross-host conformance corpus live at "
-                )
-                Html.a
-                  [ prop.href "https://fuaran-ui.io"
-                    prop.target "_blank"
-                    prop.rel "noreferrer"
-                    prop.text "fuaran-ui.io" ]
-                Html.text "." ] ] ]
+  let honestyBox =
+    Fuaran.box
+      "px-honesty-rosetta"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+          Role = BoxRole.Section
+          Heading = Some(TextSource.Literal "How honest is this?")
+          Children =
+            [ Exhibit.pointsTree
+                "rosetta-honesty-list"
+                [ "The language tabs are projections of the exemplar's canonical wire through the same source projector the playground runs – not live in-browser compilers, and not per-page templates. Editing a value re-encodes the wire and re-projects it; the TypeScript, Python and F# tabs are the projector's conformance-gated forms, whose source re-encodes byte-identically. Visual Basic is shown in two dialects (the fluent factory and XML literals) – one language, two ways to author the same tree."
+                  "The F# hash is computed by the real Fuaran.UI canonical encoder compiled to JavaScript via Fable. The parity claim is about the wire bytes, not about shipping an F# compiler to the browser."
+                  "Tier 1 – independent live encoders. TypeScript, Python, Rust, and Go are from-scratch encoders that re-derive the same bytes: TypeScript in Web Crypto, Python as CPython compiled to WebAssembly (Pyodide), Rust as the certified reference core compiled to wasm32 (its additive encode export builds its own tree from the six holes), and Go as its stdlib-only codec compiled GOOS=js GOARCH=wasm. Five implementations, one set of bytes, live."
+                  "Tier 2 – .NET authoring veneers. C# (Fuaran.UI.CSharp) and Visual Basic (both the fluent factory and the XML literals) lower to the identical Fuaran.UI tree, so their wire is byte-identical to F# by construction – not an independent re-implementation. Author in the .NET language and idiom you already know; the bytes do not change."
+                  "Tier 3 – native render surfaces. Swift and Kotlin are native surfaces over the Rust reference core: they decode the wire and render it (SwiftUI / Compose) but never emit canonical bytes, so they carry no hash cell – the wire they render is the Rust hash above. Giving a decode-only surface a hash would be a lie."
+                  sprintf
+                    "Wire format profile: %s. The full specification and its cross-host conformance corpus live at fuaran-ui.io."
+                    wireProfile ]
+              Fuaran.linkSpec
+                "rosetta-spec-link"
+                { Defaults.link with
+                    Href = Binding.Static(Some "https://fuaran-ui.io")
+                    Label = TextSource.Literal "Read the wire specification at fuaran-ui.io"
+                    Target = Some "_blank"
+                    Rel = Some "noreferrer" } ] }
+    |> Node.withSurface SurfaceRole.Sunken
+    |> Node.withAppearance Appearance.Subtle
 
-  let portabilityNote =
-    Html.p
-      [ prop.className "rosetta-portability"
-        prop.children
-          [ Html.strong [ prop.text "Design it once, run it anywhere. " ]
-            Html.text
-              "Because the app is a portable wire value – not framework-bound code – the same design renders on any conformant host, from a .NET or Python service to the browser, and outlives any single framework." ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "rosetta"
     "Rosetta"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-rosetta"
       "One app, expressed across nine host languages – F#, C#, Visual Basic, TypeScript, Python, Go, Rust, Swift, and Kotlin – and the wire bytes are identical wherever they are computed. Pick a language, edit a value, and watch every host follow.")
     [ editPanel
       langTabs
-      Html.div
-        [ prop.className "rosetta-stage"
-          prop.children
-            [ Html.h3 [ prop.className "rosetta-stage-title"; prop.text "The one rendered app" ]
-              renderedApp ] ]
-      parityStrip
-      portabilityNote
+      renderedAppPanel
+      parityPanel
+      portabilityCallout
       breakItPanel ]
-    footer
+    honestyBox
+  |> TreeView.ofTree
 
-let page: ReactElement = RosettaView()
+let private componentSpec: Component<string, Model, Msg, RosettaEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Manifest declared eagerly by the registry before lazy chunk load.
+let manifest: ChildManifest =
+  { Id = "rosetta"
+    Kinds = RosettaEffect.kinds
+    Uses = [] }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects RosettaEffect.handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

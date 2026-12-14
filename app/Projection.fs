@@ -1266,12 +1266,17 @@ let rec private tsBinding (opq: Opq) (v: JsonValue) : string =
     // either way, so only `parse` need be spelled.
     let codec = JsonValue.tryField "codec" v
     let commitTo = optStr "commitTo" v
+    let hasOnCommit = (JsonValue.tryField "onCommit" v).IsSome
 
-    if codec.IsSome || commitTo.IsSome then
+    if codec.IsSome || commitTo.IsSome || not hasOnCommit then
       "{ kind: 'Local', local: { initialFrom: "
       + tsBinding Opq.Scalar (fieldReq "initialFrom" v)
       + ", flushOn: "
       + tsFlushTrigger (fieldReq "flushOn" v)
+      + (if hasOnCommit then
+           ", onCommit: () => action.chain([])"
+         else
+           "")
       + ", parse: () => ({ ok: false, error: '' })"
       + (match codec with
          | Some c -> ", codec: " + tsFormatIntent c
@@ -1643,6 +1648,7 @@ let private ctrlDefault (kind: string) : string =
   | "Number"
   // Phase 1122 — a rating reads the numeric control default.
   | "Rating"
+  | "Slider"
   | "RangedNumber" -> "0"
   // Phase 766 — Toggle shares Checkbox's boolean value slot.
   | "Checkbox"
@@ -1863,6 +1869,20 @@ let private tsFieldKindLit (ab: AutoBind) (v: JsonValue) : string =
       @ handler "onChange"
       @ [ "value", value; "x", scale xs; "y", scale ys ]
     )
+  | "Slider" ->
+    tsInline (
+      [ "kind", qs "Slider"
+        "min", numLit (numOf "min" v)
+        "max", numLit (numOf "max" v) ]
+      @ handler "onChange"
+      @ (match optNum "step" v with
+         | Some s -> [ "step", numLit s ]
+         | None -> [])
+      @ (match optStr "unit" v with
+         | Some u -> [ "unit", qs u ]
+         | None -> [])
+      @ [ "value", value ]
+    )
   | _ -> tsInline ([ "kind", qs "Text" ] @ handler "onChange" @ [ "value", value ])
 
 /// A `FormField`'s declared constraint (Phase 864) — the ACCEPTED SET, where
@@ -2072,14 +2092,14 @@ let private tsHoleDecl (v: JsonValue) : string =
 // ── Base traits (style / state / accessibility) ───────────────────────────────
 
 let private tsStyleLit (v: JsonValue) : string =
-  // tone / weight / emphasis are emitted omitted-when-default by the encoder, so
-  // an absent wire field must project as its DEFAULT (not `''`, which the encoder
-  // would emit as a non-default override); role / voice are optional (absent ⇒
-  // omit).
+  // appearance / surface / tone / weight / emphasis are omitted at their defaults
+  // by the encoder, so an absent wire field projects as its DEFAULT.
   tsInline (
-    [ "tone", qs (optStr "tone" v |> Option.defaultValue "Default")
+    [ "appearance", qs (optStr "appearance" v |> Option.defaultValue "Auto")
+      "tone", qs (optStr "tone" v |> Option.defaultValue "Default")
       "weight", qs (optStr "weight" v |> Option.defaultValue "Standard")
-      "emphasis", qs (optStr "emphasis" v |> Option.defaultValue "Normal") ]
+      "emphasis", qs (optStr "emphasis" v |> Option.defaultValue "Normal")
+      "surface", qs (optStr "surface" v |> Option.defaultValue "Auto") ]
     @ (match optStr "role" v with
        | Some r -> [ "role", qs r ]
        | None -> [])
@@ -2130,7 +2150,6 @@ let private ctorAccessibility (kindType: string) : (string * string) list =
   | "Callout" -> [ "liveRegion", "assertive"; "role", "alert" ]
   | "Progress" -> [ "liveRegion", "polite"; "role", "progressbar" ]
   | "Toast" -> [ "liveRegion", "polite"; "role", "status" ]
-  | "Divider" -> [ "role", "separator" ]
   | "Button" -> [ "role", "button" ]
   | "Select" -> [ "role", "combobox" ]
   | "Form" -> [ "role", "form" ]
@@ -2442,7 +2461,7 @@ and private tsMountNode (depth: int) (id: string) (k: JsonValue) (nodeV: JsonVal
       "style",
       (match JsonValue.tryField "style" nodeV with
        | Some st -> tsStyleLit st
-       | None -> "{ tone: 'Default', weight: 'Standard', emphasis: 'Normal' }") ]
+       | None -> "{ appearance: 'Auto', tone: 'Default', weight: 'Standard', emphasis: 'Normal', surface: 'Auto' }") ]
     @ (match JsonValue.tryField "accessibility" nodeV with
        | Some a -> [ "accessibility", tsAccessibilityLit a ]
        | None -> [])
@@ -2461,7 +2480,7 @@ and private tsBaseTraits (depth: int) (nodeV: JsonValue) : (string * string) lis
     "style",
     (match JsonValue.tryField "style" nodeV with
      | Some st -> tsStyleLit st
-     | None -> "{ tone: 'Default', weight: 'Standard', emphasis: 'Normal' }") ]
+     | None -> "{ appearance: 'Auto', tone: 'Default', weight: 'Standard', emphasis: 'Normal', surface: 'Auto' }") ]
   @ (match JsonValue.tryField "accessibility" nodeV with
      | Some a -> [ "accessibility", tsAccessibilityLit a ]
      | None -> [])
@@ -2514,7 +2533,7 @@ and private tsBoxNode (depth: int) (id: string) (k: JsonValue) (nodeV: JsonValue
   let spec =
     tsInline (
       [ "layout", layout
-        "role", qs (strOf "role" k)
+        "role", qs (optStr "role" k |> Option.defaultValue "Group")
         "children", tsChildren depth k ]
       @ (match JsonValue.tryField "heading" k with
          | Some h -> [ "heading", tsTextSourceLit h ]
@@ -2530,6 +2549,34 @@ and private tsBoxNode (depth: int) (id: string) (k: JsonValue) (nodeV: JsonValue
            [ "breakBefore", "true" ]
          else
            [])
+      @ (match JsonValue.tryField "themeScope" k with
+         | Some(JObject ms) when not (List.isEmpty ms) ->
+           [ "themeScope",
+             "{ "
+             + (ms
+                |> List.map (fun (tk, tv) ->
+                  jsKey tk
+                  + ": "
+                  + qs (
+                    match tv with
+                    | JString s -> s
+                    | _ -> ""
+                  ))
+                |> String.concat ", ")
+             + " }" ]
+         | _ -> [])
+      @ (let kbs = arrOf "keyBindings" k
+
+         if List.isEmpty kbs then
+           []
+         else
+           [ "keyBindings",
+             "["
+             + (kbs
+                |> List.map (fun kb ->
+                  tsInline [ "key", qs (strOf "key" kb); "action", tsAction (fieldReq "action" kb) ])
+                |> String.concat ", ")
+             + "]" ])
     )
 
   tsObjLit
@@ -2544,11 +2591,7 @@ and private tsFactNode (depth: int) (id: string) (k: JsonValue) (nodeV: JsonValu
   let spec =
     tsInline (
       [ "label", tsTextSourceLit (fieldReq "label" k)
-        "value", tsTextSourceLit (fieldReq "value" k)
-        // `tone` is required by the spec (encoder omits it when 'Default'); an
-        // absent wire field projects as the default, never undefined.
-        "tone", qs (optStr "tone" k |> Option.defaultValue "Default") ]
-      @ (if boolOf "emphasis" k then [ "emphasis", "true" ] else [])
+        "value", tsTextSourceLit (fieldReq "value" k) ]
       @ (match JsonValue.tryField "help" k with
          | Some h -> [ "help", tsTextSourceLit h ]
          | None -> [])
@@ -2730,7 +2773,7 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
     let layoutType = dollarType layoutV |> Option.defaultValue "Auto"
     let children = tsChildren depth k
 
-    match strOf "role" k, layoutType with
+    match optStr "role" k |> Option.defaultValue "Group", layoutType with
     | "Dashboard", _ -> call "dashboard" [ idF; "children", children ]
     | "Card", _ ->
       call
@@ -2901,15 +2944,15 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
        @ (match optNum "maxWidth" k with
           | Some m -> [ "maxWidth", numLit m ]
           | None -> [])
+       @ (if boolOf "followEnd" k then [ "followEnd", "true" ] else [])
        @ [ "children", tsChildren depth k ])
   // ── Display ───────────────────────────────────────────────────────────────
   | "Heading" ->
     call
       "heading"
-      ([ idF
-         "text", tsTextInput (fieldReq "text" k)
-         "level", numLit (numOf "level" k) ]
-       @ tsOptStrMember "variant" k)
+      [ idF
+        "text", tsTextInput (fieldReq "text" k)
+        "level", numLit (numOf "level" k) ]
   | "Markdown" ->
     let t = fieldReq "text" k
 
@@ -2943,15 +2986,6 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
          "label", tsTextInput (fieldReq "label" k)
          "value", tsBinding Opq.Scalar (valueOrSource k)
          "format", tsCellFormat (fieldOrIdentity "format" k) ]
-       @ (match optStr "tone" k with
-          | Some t -> [ "tone", qs t ]
-          | None -> [])
-       @ (match optStr "weight" k with
-          | Some w -> [ "weight", qs w ]
-          | None -> [])
-       @ (match optStr "emphasis" k with
-          | Some e -> [ "emphasis", qs e ]
-          | None -> [])
        @ (match JsonValue.tryField "trend" k with
           | Some t -> [ "trend", tsBinding Opq.Scalar t ]
           | None -> [])
@@ -2986,7 +3020,7 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
                    ))
                  |> String.concat ", ")
               + "]" ]))
-  | "Badge" -> call "badge" ([ idF; "label", tsTextInput (fieldReq "label" k) ] @ tsOptStrMember "variant" k)
+  | "Badge" -> call "badge" [ idF; "label", tsTextInput (fieldReq "label" k) ]
   | "Sparkline" -> call "sparkline" [ idF; "source", tsBinding Opq.Collection (fieldReq "source" k) ]
   | "Spacer" -> call "spacer" [ idF; "size", qs (strOf "size" k) ]
   | "Skeleton" -> Some("fuaran.skeleton(" + qs id + ", " + numLit (numOf "rows" k) + ")")
@@ -2995,7 +3029,6 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       "callout"
       ([ idF
          "body", tsTextInput (fieldReq "body" k)
-         "tone", qs (strOf "tone" k)
          "dismissable", boolLit (boolOf "dismissable" k) ]
        @ (match JsonValue.tryField "heading" k with
           | Some h -> [ "heading", tsTextInput h ]
@@ -3008,8 +3041,7 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       "progress"
       ([ idF
          "fraction", tsBinding Opq.Scalar (fieldReq "fraction" k)
-         "indeterminate", boolLit (boolOf "indeterminate" k)
-         "tone", qs (strOf "tone" k) ]
+         "indeterminate", boolLit (boolOf "indeterminate" k) ]
        @ (match JsonValue.tryField "label" k with
           | Some l -> [ "label", tsTextSourceLit l ]
           | None -> [])
@@ -3022,8 +3054,7 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       ([ idF
          "label", tsTextInput (fieldReq "label" k)
          "value", tsBinding Opq.Scalar (valueOrSource k)
-         "format", tsCellFormat (fieldOrIdentity "format" k)
-         "emphasis", boolLit (boolOf "emphasis" k) ]
+         "format", tsCellFormat (fieldOrIdentity "format" k) ]
        @ (match JsonValue.tryField "help" k with
           | Some h -> [ "help", tsTextInput h ]
           | None -> []))
@@ -3091,8 +3122,7 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       + ", "
       + tsInline (
         [ "icon", qs (strOf "icon" k)
-          "size", qs (optStr "size" k |> Option.defaultValue "Medium")
-          "tone", qs (optStr "tone" k |> Option.defaultValue "Default") ]
+          "size", qs (optStr "size" k |> Option.defaultValue "Medium") ]
         @ (match optStr "label" k with
            | Some l -> [ "label", qs l ]
            | None -> [])
@@ -3144,9 +3174,13 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
   | "Embed" ->
     call
       "embed"
-      ([ idF
-         "src", tsBinding Opq.Scalar (fieldReq "src" k)
-         "title", tsTextInput (fieldReq "title" k) ]
+      ([ idF; "title", tsTextInput (fieldReq "title" k) ]
+       @ (match JsonValue.tryField "src" k with
+          | Some s -> [ "src", tsBinding Opq.Scalar s ]
+          | None -> [])
+       @ (match optStr "srcDoc" k with
+          | Some sd -> [ "srcDoc", qs sd ]
+          | None -> [])
        @ (match optStr "aspectRatio" k with
           | Some a -> [ "aspectRatio", qs a ]
           | None -> [])
@@ -3178,7 +3212,8 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
   | "Divider" ->
     call
       "divider"
-      ([ idF; "orientation", qs (strOf "orientation" k) ]
+      ([ idF ]
+       @ tsOptStrMember "orientation" k
        @ (match JsonValue.tryField "label" k with
           | Some l -> [ "label", tsTextSourceLit l ]
           | None -> []))
@@ -3189,7 +3224,6 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       "toast"
       [ idF
         "message", tsTextInput (fieldReq "message" k)
-        "tone", qs (strOf "tone" k)
         "open", tsBinding Opq.Scalar (fieldReq "open" k)
         "dismissable", boolLit (boolOr true "dismissable" k) ]
   | "CodeBlock" ->
@@ -3211,7 +3245,6 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       ([ idF
          "label", tsTextInput (fieldReq "label" k)
          "onClick", tsAction (fieldReq "onClick" k) ]
-       @ tsOptStrMember "variant" k
        @ (match optStr "icon" k with
           | Some i -> [ "icon", qs i ]
           | None -> [])
@@ -6211,24 +6244,22 @@ let private fsRecordTable: (string * string * string list) list =
        "LiveRegion|liveRegion|?|E:LiveRegionKind"
        "Role|role|?|aria"
        "Speak|speak|?|U:TextSource" ])
-    ("BadgeSpec",
-     "Badge",
-     [ "Label|label|!|U:TextSource"
-       "Variant|variant|=BadgeVariant.Neutral|E:BadgeVariant" ])
+    ("BadgeSpec", "Badge", [ "Label|label|!|U:TextSource" ])
     ("BoxSpec",
      "Box",
      [ "Children|children|!|L<n>"
        "Heading|heading|?|U:TextSource"
        "Layout|layout|!|U:BoxLayout"
-       "Role|role|!|E:BoxRole"
+       "Role|role|=BoxRole.Group|E:BoxRole"
        "KeepTogether|keepTogether|=false|b"
-       "BreakBefore|breakBefore|=false|b" ])
+       "BreakBefore|breakBefore|=false|b"
+       "ThemeScope|themeScope|?|M<s>"
+       "KeyBindings|keyBindings|=[]|L<R:KeyBinding>" ])
     ("ButtonGroupItem", "", [ "Label|label|!|U:TextSource"; "OnClick|onClick|?|C" ])
     ("ButtonSpec",
      "Button",
      [ "Label|label|!|U:TextSource"
        "OnClick|onClick|!|a"
-       "Variant|variant|=ButtonVariant.Secondary|E:ButtonVariant"
        "Icon|icon|?|s"
        "Tooltip|-|-|X:Option.None"
        "Affordance|-|-|X:Option.None"
@@ -6237,7 +6268,6 @@ let private fsRecordTable: (string * string * string list) list =
      "Callout",
      [ "Body|body|!|U:TextSource"
        "Dismissable|dismissable|=false|b"
-       "Tone|tone|=ToneVariant.Default|E:ToneVariant"
        "Heading|heading|?|U:TextSource"
        "Icon|icon|?|s" ])
     ("ChartSpec",
@@ -6326,6 +6356,10 @@ let private fsRecordTable: (string * string * string list) list =
        "Heading|heading|!|U:TextSource"
        "OnToggle|onToggle|?|C"
        "Open|open|!|B<b>" ])
+    ("DividerSpec",
+     "Divider",
+     [ "Label|label|?|U:TextSource"
+       "Orientation|orientation|=Orientation.Horizontal|E:Orientation" ])
     ("DrawPoint", "", [ "X|x|!|f"; "Y|y|!|f" ])
     ("DrawStyle",
      "",
@@ -6385,16 +6419,15 @@ let private fsRecordTable: (string * string * string list) list =
      "Embed",
      [ "AspectRatio|aspectRatio|=ImageAspect.Natural|E:ImageAspect"
        "Permissions|permissions|=[]|L<E:EmbedPermission>"
-       "Src|src|!|B<s>"
+       "Src|src|?|B<s>"
+       "SrcDoc|srcDoc|?|s"
        "Title|title|!|U:TextSource" ])
     ("ErrorBoundarySpec", "ErrorBoundary", [ "Child|child|!|n"; "Fallback|fallback|!|n" ])
     ("FactSpec",
      "Fact",
-     [ "Emphasis|emphasis|=false|b"
-       "Help|help|?|U:TextSource"
+     [ "Help|help|?|U:TextSource"
        "Icon|icon|?|s"
        "Label|label|!|U:TextSource"
-       "Tone|tone|=ToneVariant.Default|E:ToneVariant"
        "Value|value|!|U:TextSource"
        "Reference|reference|?|s" ])
     ("FieldRule",
@@ -6450,17 +6483,8 @@ let private fsRecordTable: (string * string * string list) list =
        "Effect|effect|=EffectClass.pureDeterministic|R:EffectClass" ])
     ("FragmentRefSpec", "FragmentRef", [ "Name|name|!|s"; "Args|args|?|M<U:FragmentArg>" ])
     ("GuestChannel", "", [ "Direction|direction|!|E:ChannelDirection"; "MessageShape|messageShape|?|s" ])
-    ("HeadingSpec",
-     "Heading",
-     [ "Level|level|!|i"
-       "Text|text|!|U:TextSource"
-       "Variant|variant|=HeadingVariant.Standard|E:HeadingVariant" ])
-    ("IconSpec",
-     "Icon",
-     [ "Icon|icon|!|s"
-       "Size|size|=IconSize.Medium|E:IconSize"
-       "Tone|tone|=ToneVariant.Default|E:ToneVariant"
-       "Label|label|?|s" ])
+    ("HeadingSpec", "Heading", [ "Level|level|!|i"; "Text|text|!|U:TextSource" ])
+    ("IconSpec", "Icon", [ "Icon|icon|!|s"; "Size|size|=IconSize.Medium|E:IconSize"; "Label|label|?|s" ])
     ("ImageSpec",
      "Image",
      [ "Alt|alt|!|U:TextSource"
@@ -6473,10 +6497,10 @@ let private fsRecordTable: (string * string * string list) list =
        "Expandable|expandable|=false|b"
        "Caption|caption|?|U:TextSource" ])
     ("InvokeArg", "", [ "Addr|addr|!|s"; "Value|value|!|s" ])
+    ("KeyBinding", "", [ "Action|action|!|a"; "Key|key|!|E:BoxKey" ])
     ("LabelValueRowSpec",
      "LabelValueRow",
-     [ "Emphasis|emphasis|=false|b"
-       "Format|format|=CellFormat.None|U:CellFormat"
+     [ "Format|format|=CellFormat.None|U:CellFormat"
        "Label|label|!|U:TextSource"
        "Value|value|!|B<f>"
        "Help|help|?|U:TextSource" ])
@@ -6525,9 +6549,6 @@ let private fsRecordTable: (string * string * string list) list =
      [ "Label|label|!|U:TextSource"
        "Value|value|!|B<f>"
        "Format|format|=CellFormat.None|U:CellFormat"
-       "Tone|tone|=ToneVariant.Default|E:ToneVariant"
-       "Weight|weight|=StyleWeight.Standard|E:StyleWeight"
-       "Emphasis|emphasis|=Emphasis.Normal|E:Emphasis"
        "Trend|trend|?|B<f>"
        "TrendFormat|trendFormat|?|U:CellFormat"
        "TrendPolarity|trendPolarity|=TrendPolarity.HigherIsBetter|E:TrendPolarity"
@@ -6554,7 +6575,6 @@ let private fsRecordTable: (string * string * string list) list =
      "Progress",
      [ "Fraction|fraction|!|B<f>"
        "Indeterminate|indeterminate|=false|b"
-       "Tone|tone|=ToneVariant.Default|E:ToneVariant"
        "Label|label|?|U:TextSource"
        "Caveat|caveat|?|U:TextSource" ])
     // A Curve field's scales (Phase 2755, the 0.111.0 tier).
@@ -6564,7 +6584,8 @@ let private fsRecordTable: (string * string * string list) list =
      [ "Children|children|!|L<n>"
        "Orientation|orientation|!|E:ScrollOrientation"
        "MaxHeight|maxHeight|?|i"
-       "MaxWidth|maxWidth|?|i" ])
+       "MaxWidth|maxWidth|?|i"
+       "FollowEnd|followEnd|=false|b" ])
     ("SelectOption", "", [ "Label|label|!|U:TextSource"; "Value|value|!|s" ])
     ("SelectOptionGroup", "", [ "Label|label|!|s"; "Values|values|!|L<s>" ])
     ("TableCitation",
@@ -6588,9 +6609,11 @@ let private fsRecordTable: (string * string * string list) list =
        "Groups|groups|=[]|L<R:SelectOptionGroup>" ])
     ("SemanticStyle",
      "",
-     [ "Direction|direction|=TextDirection.Auto|E:TextDirection"
+     [ "Appearance|appearance|=Appearance.Auto|E:Appearance"
+       "Direction|direction|=TextDirection.Auto|E:TextDirection"
        "Emphasis|emphasis|=Emphasis.Normal|E:Emphasis"
        "Role|role|=StyleRole.None|E:StyleRole"
+       "Surface|surface|=SurfaceRole.Auto|E:SurfaceRole"
        "Tone|tone|=ToneVariant.Default|E:ToneVariant"
        "Voice|voice|=FontVoice.Default|E:FontVoice"
        "Weight|weight|=StyleWeight.Standard|E:StyleWeight" ])
@@ -6634,8 +6657,7 @@ let private fsRecordTable: (string * string * string list) list =
      "Toast",
      [ "Dismissable|dismissable|=true|b"
        "Message|message|!|U:TextSource"
-       "Open|open|!|B<b>"
-       "Tone|tone|=ToneVariant.Default|E:ToneVariant" ])
+       "Open|open|!|B<b>" ])
     ("TrackEntry",
      "",
      [ "Default|default|=false|b"
@@ -6822,6 +6844,14 @@ let private fsUnionTable: (string * string * string list) list =
        "value|value|?|BS<j>"
        "x|x|!|R:RangePair"
        "y|y|!|R:RangePair" ])
+    ("FormFieldKind",
+     "Slider",
+     [ "max|max|!|f"
+       "min|min|!|f"
+       "onChange|onChange|?|C"
+       "step|step|?|f"
+       "unit|unit|?|s"
+       "value|value|?|BS<j>" ])
     ("Format", "Number", [ "decimals|decimals|?|i" ])
     ("Format", "Currency", [ "isoCode|isoCode|!|s"; "decimals|decimals|?|i" ])
     ("Format", "Percent", [ "decimals|decimals|?|i" ])
@@ -6893,9 +6923,9 @@ let private fsUnionTable: (string * string * string list) list =
        "style|style|!|R:DrawStyle" ]) ]
 
 let private fsEnumTable: string list =
-  [ "BadgeVariant|Neutral,Brand,Success,Warning,Critical,Info"
-    "BoxRole|Dashboard,Card,Group,Separator"
-    "ButtonVariant|Primary,Secondary,Tertiary,Destructive"
+  [ "Appearance|Auto,Plain,Subtle,Outline,Solid"
+    "BoxKey|ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Enter,Escape,Home,End"
+    "BoxRole|Group,Section,Main,Navigation,Aside,Header,Footer"
     "CaptureSource|Camera,Microphone"
     "ChannelDirection|OutOnly,TwoWay"
     "ChartDataLabels|Off,Ends"
@@ -6914,7 +6944,6 @@ let private fsEnumTable: string list =
     "FileReadEncoding|Text,Base64,DataUrl"
     "FontVoice|Default,Display,Structural"
     "HashStrictness|StrictReplay,AdvisoryWarning,Enforced"
-    "HeadingVariant|Standard,Eyebrow,Caption,Lead"
     "HostEffect|Pure,ReadsHost,WritesHost"
     "IconSize|Small,Medium,Large"
     "ImageAspect|Natural,Square,FourThree,ThreeTwo,SixteenNine"
@@ -6933,9 +6962,10 @@ let private fsEnumTable: string list =
     "SortDirection|Asc=asc,Desc=desc"
     "StyleRole|None,Eyebrow,Data,Lede,Caption"
     "StyleWeight|Compact,Standard,Spacious"
+    "SurfaceRole|Auto,Canvas,Region,Sunken,Chrome,Overlay"
     "TextAnchor|Start,Middle,End"
     "TextDirection|Auto=auto,Ltr=ltr,Rtl=rtl"
-    "TextFormat|Email=email,Url=url,Tel=tel"
+    "TextFormat|Email=email,Url=url,Tel=tel,Password=password"
     "TimeGrain|Second,Minute,Hour,Day"
     "TimeStyle|Short,Medium,Long,Full"
     "ToneVariant|Default,Subdued,Brand,Success,Warning,Critical,Info"
@@ -6967,6 +6997,7 @@ let private fsCtorTable: string list =
     "Chart|chart|1|spec"
     "CodeBlock|codeBlockSpec|0|spec"
     "Disclosure|disclosure|1|spec"
+    "Divider|dividerSpec|0|spec"
     "Drawing|drawingSpec|0|spec"
     "Embed|embedSpec|0|spec"
     "ErrorBoundary|errorBoundary|0|spec"
@@ -7672,10 +7703,12 @@ let private fsBraces (depth: int) (parts: string list) : string =
 
 /// The style trait, one member per published modifier.
 let private fsStyleModifiers: (string * string * string) list =
-  [ "tone", "withTone", "ToneVariant"
+  [ "appearance", "withAppearance", "Appearance"
+    "tone", "withTone", "ToneVariant"
     "weight", "withWeight", "StyleWeight"
     "emphasis", "withEmphasis", "Emphasis"
     "role", "withRole", "StyleRole"
+    "surface", "withSurface", "SurfaceRole"
     "voice", "withVoice", "FontVoice"
     "direction", "withDirection", "TextDirection" ]
 
@@ -8148,8 +8181,8 @@ let private fsExprWalk (wireJson: string) : string =
 
 let private modernBoxRole (kind: string) : string option =
   match kind with
-  | "Dashboard" -> Some "Dashboard"
-  | "Card" -> Some "Card"
+  | "Dashboard" -> Some "Section"
+  | "Card" -> Some "Section"
   | "Stack" -> Some "Group"
   | "GridLayout" -> Some "Group"
   | _ -> None

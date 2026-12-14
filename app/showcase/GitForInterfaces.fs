@@ -55,25 +55,22 @@ let private card (id: string) (label: string) (value: string) : Node<unit> =
 let private baseTree: Node<unit> =
   Fuaran.box
     "g-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ Fuaran.heading
-            "g-title"
-            { Level = 3
-              Text = TextSource.Literal "Q3 board review"
-              Variant = HeadingVariant.Standard }
-          card "g-rev" "Revenue" "£2,400,000"
-          card "g-users" "Users" "18,204"
-          Fuaran.callout
-            "g-note"
-            { Defaults.callout with
-                Tone = ToneVariant.Subdued
-                Heading = None
-                Body = TextSource.Literal "Draft – for review." } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Children =
+          [ Fuaran.heading
+              "g-title"
+              { Level = 3
+                Text = TextSource.Literal "Q3 board review" }
+            card "g-rev" "Revenue" "£2,400,000"
+            card "g-users" "Users" "18,204"
+            Fuaran.callout
+              "g-note"
+              { Defaults.callout with
+                  Heading = None
+                  Body = TextSource.Literal "Draft – for review." }
+            |> Node.withTone ToneVariant.Subdued ] }
 
 // ─── Branch authoring (real ops) + the real merge engine ─────────────────────
 

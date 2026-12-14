@@ -51,55 +51,51 @@ let private kpi (id: string) (label: string) (value: string) : Node<unit> =
 let private artefact: Node<unit> =
   Fuaran.box
     "sm-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Weekly performance")
-      Children =
-        [ Fuaran.markdown "sm-intro" "Your Monday digest – the very same dashboard you can open live."
-          Fuaran.box
-            "sm-kpis"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ kpi "sm-rev" "Revenue" "£128k"
-                  kpi "sm-ord" "Orders" "1,318"
-                  kpi "sm-mar" "Margin" "58%" ] }
-          Fuaran.callout
-            "sm-cta"
-            { Defaults.callout with
-                Tone = ToneVariant.Brand
-                Heading = Some(TextSource.Literal "Headline")
-                Body = TextSource.Literal "Revenue up 18% QoQ, led by Stark Industries." }
-          Fuaran.markdown "sm-note" "Top account this week: **Stark Industries** at £6,750."
-          Fuaran.tabs
-            "sm-tabs"
-            { Defaults.tabs with
-                ActiveIndex = Binding.State("sm-active-tab", Some 0)
-                TabHeaders =
-                  Some
-                    [ { Defaults.tabHeader with
-                          Label = TextSource.Literal "This week" }
-                      { Defaults.tabHeader with
-                          Label = TextSource.Literal "Last week" }
-                      { Defaults.tabHeader with
-                          Label = TextSource.Literal "Notes" } ]
-                Children =
-                  [ Fuaran.markdown "sm-tab-week" "Revenue **£128k** (+18% QoQ) across 1,318 orders at 58% margin."
-                    Fuaran.markdown "sm-tab-prev" "Last week closed at **£108k** across 1,204 orders at 55% margin."
-                    Fuaran.markdown
-                      "sm-tab-notes"
-                      "Stark Industries renewal signed; Wayne Enterprises trial extended to Q3." ] }
-          Fuaran.button
-            "sm-open"
-            { Defaults.button with
-                Label = TextSource.Literal "Refresh data"
-                OnClick = Action.navigate "dashboard/refresh"
-                Variant = ButtonVariant.Primary } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Weekly performance")
+        Children =
+          [ Fuaran.markdown "sm-intro" "Your Monday digest – the very same dashboard you can open live."
+            Fuaran.box
+              "sm-kpis"
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+                  Role = BoxRole.Group
+                  Children =
+                    [ kpi "sm-rev" "Revenue" "£128k"
+                      kpi "sm-ord" "Orders" "1,318"
+                      kpi "sm-mar" "Margin" "58%" ] }
+            (Fuaran.callout
+              "sm-cta"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Headline")
+                  Body = TextSource.Literal "Revenue up 18% QoQ, led by Stark Industries." }
+             |> Node.withTone ToneVariant.Brand)
+            Fuaran.markdown "sm-note" "Top account this week: **Stark Industries** at £6,750."
+            Fuaran.tabs
+              "sm-tabs"
+              { Defaults.tabs with
+                  ActiveIndex = Binding.State("sm-active-tab", Some 0)
+                  TabHeaders =
+                    Some
+                      [ { Defaults.tabHeader with
+                            Label = TextSource.Literal "This week" }
+                        { Defaults.tabHeader with
+                            Label = TextSource.Literal "Last week" }
+                        { Defaults.tabHeader with
+                            Label = TextSource.Literal "Notes" } ]
+                  Children =
+                    [ Fuaran.markdown "sm-tab-week" "Revenue **£128k** (+18% QoQ) across 1,318 orders at 58% margin."
+                      Fuaran.markdown "sm-tab-prev" "Last week closed at **£108k** across 1,204 orders at 55% margin."
+                      Fuaran.markdown
+                        "sm-tab-notes"
+                        "Stark Industries renewal signed; Wayne Enterprises trial extended to Q3." ] }
+            Fuaran.primaryButton
+              "sm-open"
+              { Defaults.button with
+                  Label = TextSource.Literal "Refresh data"
+                  OnClick = Action.navigate "dashboard/refresh" } ] }
 
 let private artefactJson = CJson.encodeNode artefact
 

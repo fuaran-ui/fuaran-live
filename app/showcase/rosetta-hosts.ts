@@ -182,14 +182,13 @@ function wireModel(h: Holes): Json {
               metric('rosetta-m-c', h.labelC, h.valueC),
             ],
             layout: { $type: 'Flex', direction: 'Horizontal', wrap: true },
-            role: 'Group',
           },
         },
       ],
       heading: 'Revenue snapshot',
       // `wrap` at its default (`false`) is not on the canonical wire.
       layout: { $type: 'Flex', direction: 'Vertical' },
-      role: 'Dashboard',
+      role: 'Section',
     },
   };
 }

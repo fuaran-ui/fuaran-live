@@ -166,11 +166,6 @@ let private refusal (payload: HostPrelude.ErrorPayload) : Node<obj> =
   Fuaran.callout
     "ps-refusal"
     { Defaults.callout with
-        Tone =
-          if overBudget then
-            ToneVariant.Critical
-          else
-            ToneVariant.Warning
         Heading =
           Some(
             TextSource.Literal(
@@ -181,16 +176,22 @@ let private refusal (payload: HostPrelude.ErrorPayload) : Node<obj> =
             )
           )
         Body = TextSource.Literal payload.Message }
+  |> Node.withTone (
+    if overBudget then
+      ToneVariant.Critical
+    else
+      ToneVariant.Warning
+  )
 
 let private emptyResult: Node<obj> =
   Fuaran.callout
     "ps-empty"
     { Defaults.callout with
-        Tone = ToneVariant.Info
         Heading = Some(TextSource.Literal "No rows")
         Body =
           TextSource.Literal
             "The pipeline ran and every row was filtered out. That is a result, not a failure: remove the filter, or add it later in the pipeline." }
+  |> Node.withTone ToneVariant.Info
 
 /// The sandbox's one data-bearing node: a grid whose source is the table plus
 /// the visitor's pipeline, both on the wire.

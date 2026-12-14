@@ -262,26 +262,25 @@ let private metric (nid: string) (label: string) (value: float) (tone: ToneVaria
     nid
     { Defaults.metric with
         Label = TextSource.Literal label
-        Value = Binding.Static(Some value)
-        Tone = tone }
+        Value = Binding.Static(Some value) }
+  |> Node.withTone tone
 
 let private callout (nid: string) (tone: ToneVariant) (heading: string) (body: string) : Node<unit> =
   Fuaran.callout
     nid
     { Defaults.callout with
-        Tone = tone
         Heading = Some(TextSource.Literal heading)
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
 let private group (nid: string) (orientation: Orientation) (heading: string option) (children: Node<unit> list) =
   Fuaran.box
     nid
-    { Layout = LayoutMode.Flex(orientation, true, None)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = heading |> Option.map TextSource.Literal
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(orientation, true, None)
+        Role = BoxRole.Group
+        Heading = heading |> Option.map TextSource.Literal
+        Children = children }
 
 /// The sample app: every tone the bridge can re-bind, used once.
 let sampleApp: Node<unit> =

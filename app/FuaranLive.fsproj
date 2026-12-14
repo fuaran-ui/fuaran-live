@@ -52,6 +52,8 @@
          preference) – one definition for both entries of the site (the showcase
          project links the same file). -->
     <Compile Include="shared\Brand.fs" />
+    <!-- Host theme-mount seam (<style> custom properties + ChartStyle installer). -->
+    <Compile Include="shared\ThemeMount.fs" />
     <!-- The small JS interop helpers (Phase 2081): one definition each, shared
          with the showcase project, which links the same file. -->
     <Compile Include="shared\Interop.fs" />

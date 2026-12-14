@@ -789,7 +789,7 @@ let page: ReactElement =
       Fuaran.callout
         "tq-broken"
         { Defaults.callout with
-            Tone = ToneVariant.Critical
             Heading = Some(TextSource.Literal "The demo envelope failed its own gate")
             Body = TextSource.Literal(sprintf "%s at %s – %s" e.Code e.Path e.Message) }
+      |> Node.withTone ToneVariant.Critical
     )

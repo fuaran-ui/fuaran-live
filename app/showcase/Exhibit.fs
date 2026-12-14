@@ -3,46 +3,79 @@ module Fuaran.Showcase.Exhibit
 // ============================================================================
 //  The shared shell every showcase page is drawn in.
 //
-//  It began as the frame for the eleven platform-baseline exhibit pages
-//  (Phase 1129); since Phase 2080 every page uses it. Pages share four things
-//  and nothing else: the page frame (title / lede / body / an honesty section),
-//  the wire drawer, and the two render seams — a static render for a tree with
-//  no live state, and a store-backed render for one that has.
-//
-//  A shared module rather than a copy per page: the older pages each rolled
-//  their own chrome, and forty copies of one scaffold had drifted apart in size
-//  and spacing. Nothing page-specific lives here — every page still owns its
-//  own tree, its own interaction and its own honesty notes, which are the parts
-//  that are actually different.
-//
-//  The honesty section is deliberately part of the frame. Every page on this
-//  site carries one, and the reason it is structural here is that these pages
-//  are the promotion surface for capabilities that are easy to fake: a caption
-//  track nobody reads, a sandbox nobody tests, an export button that downloads
-//  a hard-coded file. A page that cannot say plainly what is real about it does
-//  not belong in the set.
+//  Provides pure Fuaran.UI Node<'msg> builders (`frameTree`, `shellTree`,
+//  `panelTree`, `wireDrawerTree`, `ledeTree`, `honestyTree`, `claimsTree`,
+//  `pointsTree`) using BoxRole.Section / BoxRole.Group (never BoxRole.Main,
+//  which the outer shell owns once per route), plus temporary Feliz-free
+//  ReactElement compatibility wrappers for showcase exhibits still awaiting
+//  individual conversion to Fuaran.MVU.
 // ============================================================================
 
-open Feliz
+open System
+open System.Collections.Generic
+open Fable.React
+open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 
-/// The dispatch runtime the exhibit pages render under. Permissive, because the
-/// trees here are HAND-AUTHORED by this page rather than decoded from an
-/// untrusted emission — the author is the trust boundary, which is the posture
-/// `Sanitize.permissiveEgress` is named for one seam over. A page needing a
-/// different gate (the embed exhibit, which is *about* the gate) builds its own.
-let runtime: Runtime.IFuaranRuntime = BrowserRuntime.createPermissive ()
+[<Literal>]
+let private LegacyModuleId = "exhibit"
+
+[<Literal>]
+let private LegacyComponentId = "legacy"
+
+let private legacyElements = Dictionary<string, ReactElement>()
+
+let private keyHash (s: string) : string =
+  sprintf "%08x" (uint32 (s.GetHashCode()))
+
+let private legacySlot (slotKey: string) (el: ReactElement) : Node<'msg> =
+  legacyElements[slotKey] <- el
+  Fuaran.custom slotKey LegacyModuleId LegacyComponentId (Map [ "key", JStr slotKey ]) None []
+
+/// Register the temporary legacy-ReactElement Custom bridge on a BrowserRuntime
+/// so compatibility wrappers (`panel`, `frame`, `honesty`, `ledeWith`) render
+/// inside pure Fuaran trees without Feliz in this module.
+let registerLegacyBridgeOn (br: BrowserRuntime.BrowserRuntime) : unit =
+#if FABLE_COMPILER
+  br.RegisterCustomRenderer(
+    LegacyModuleId,
+    LegacyComponentId,
+    fun props ->
+      match Map.tryFind "key" props with
+      | Some(JStr k) ->
+        match legacyElements.TryGetValue k with
+        | true, el -> unbox<RenderedElement> el
+        | _ -> unbox<RenderedElement> null
+      | _ -> unbox<RenderedElement> null
+  )
+#else
+  ignore br
+#endif
+
+/// The dispatch runtime the exhibit compatibility wrappers render under.
+/// Permissive because showcase exhibit trees are authored in-repo; also
+/// carries the legacy-ReactElement Custom bridge for unconverted pages.
+let runtime: Runtime.IFuaranRuntime =
+#if FABLE_COMPILER
+  let br = BrowserRuntime.BrowserRuntime(None, true)
+  registerLegacyBridgeOn br
+  br :> Runtime.IFuaranRuntime
+#else
+  BrowserRuntime.createPermissive ()
+#endif
 
 /// Render a tree that binds no state — the ordinary leg.
 let renderStatic (n: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
+  Render.render
+    { Render.RenderContext.create BindingResolver.empty ignore n with
+        Runtime = runtime }
+    n
+  |> unbox<ReactElement>
 
 /// Render a tree against the live `StateStore`, under a caller-supplied egress
-/// policy. The caller subscribes with `StateStore.useStateKeys` so a write
-/// re-renders; this function only supplies the snapshot the resolver reads.
+/// policy.
 let renderLiveWith (egress: Sanitize.EgressPolicy) (node: Node<obj>) : ReactElement =
   Render.render
     { Render.RenderContext.create
@@ -55,109 +88,206 @@ let renderLiveWith (egress: Sanitize.EgressPolicy) (node: Node<obj>) : ReactElem
           { RenderPolicy.defaults with
               Egress = egress } }
     node
-  |> Rendered.toReact
+  |> unbox<ReactElement>
 
 /// The common case: a hand-authored tree whose destinations are this origin's
-/// own assets. `denyNonLocalEgress` permits same-origin references and refuses
-/// everything that leaves — which is the whole of what these pages need, and
-/// the honest posture for a site that claims to fetch nothing off-origin.
+/// own assets.
 let renderLive (node: Node<obj>) : ReactElement =
   renderLiveWith Sanitize.denyNonLocalEgress node
 
 /// One claim in a page's honesty section. `Verified` is a claim this page can
 /// demonstrate on screen; `Limit` is something the page does NOT do, said
-/// plainly. The distinction is rendered, not merely written — a page whose
-/// limits are indistinguishable from its claims is not being honest, it is
-/// being long.
+/// plainly.
 [<RequireQualifiedAccess>]
 type Claim =
   | Verified of string
   | Limit of string
 
-let private claimItem (c: Claim) : ReactElement =
-  match c with
-  | Claim.Verified text ->
-    Html.li
-      [ prop.className "px-claim px-claim-verified"
-        prop.children
-          [ Html.span [ prop.className "px-claim-tag"; prop.text "shown" ]
-            Html.span [ prop.text text ] ] ]
-  | Claim.Limit text ->
-    Html.li
-      [ prop.className "px-claim px-claim-limit"
-        prop.children
-          [ Html.span [ prop.className "px-claim-tag"; prop.text "not shown" ]
-            Html.span [ prop.text text ] ] ]
+// ─── pure Fuaran.UI tree builders (never BoxRole.Main) ──────────────────────
 
-/// The collapsible wire drawer: the canonical bytes behind what the reader just
-/// saw. Every exhibit page carries one, because "it is data" is the claim and a
-/// claim you cannot open is a slogan.
-///
-/// `<details>` rather than a state-bearing component, matching the shell's own
-/// footer drawer: the open/closed state is the element's, so the drawer works
-/// with scripting off and costs no hook.
+/// Collapsible canonical wire JSON drawer built purely from `Fuaran.disclosure`
+/// and `Fuaran.codeBlock`.
+let wireDrawerTree (id: string) (label: string) (json: string) : Node<'msg> =
+  Fuaran.disclosure
+    id
+    { Defaults.disclosure<'msg> with
+        Heading = TextSource.Literal label
+        Children = [ Fuaran.codeBlock (id + "-code") "json" json ] }
+
+/// Pure `Fuaran.list` node for plain bulleted notes.
+let pointsTree (id: string) (items: string list) : Node<'msg> = Fuaran.list id items
+
+/// Introductory lede paragraph styled with `StyleRole.Lede`.
+let ledeTree (id: string) (text: string) : Node<'msg> =
+  Fuaran.markdown id text |> Node.withRole StyleRole.Lede
+
+let private claimRow (prefix: string) (idx: int) (c: Claim) : Node<'msg> =
+  let tagText, tone, body =
+    match c with
+    | Claim.Verified text -> "shown", ToneVariant.Success, text
+    | Claim.Limit text -> "not shown", ToneVariant.Critical, text
+
+  Fuaran.box
+    (sprintf "%s-claim-%d" prefix idx)
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, false, Some 10)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.badge (sprintf "%s-tag-%d" prefix idx) { Label = TextSource.Literal tagText }
+            |> Node.withTone tone
+            Fuaran.markdown (sprintf "%s-text-%d" prefix idx) body ] }
+
+/// Pure `Fuaran.UI` honesty panel over typed `Claim` entries.
+let claimsTree (id: string) (claims: Claim list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "How honest is this?")
+        Children = claims |> List.mapi (claimRow id) }
+  |> Node.withSurface SurfaceRole.Sunken
+  |> Node.withAppearance Appearance.Subtle
+
+/// Pure `Fuaran.UI` honesty panel over a custom heading and plain-text notes.
+let honestyTree (id: string) (heading: string) (notes: string list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = [ Fuaran.list (id + "-notes") notes ] }
+  |> Node.withSurface SurfaceRole.Sunken
+  |> Node.withAppearance Appearance.Subtle
+
+/// Pure `Fuaran.UI` titled panel (`BoxRole.Section`, `SurfaceRole.Region`,
+/// `Appearance.Outline`) — the unit every showcase exhibit builds its body from.
+let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> list) : Node<'msg> =
+  let allChildren =
+    if String.IsNullOrWhiteSpace note then
+      children
+    else
+      (Fuaran.markdown (id + "-note") note |> Node.withRole StyleRole.Caption)
+      :: children
+
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal title)
+        Children = allChildren }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
+
+/// Pure `Fuaran.UI` exhibit frame (`BoxRole.Section`, never `BoxRole.Main`).
+let frameTree
+  (slug: string)
+  (title: string)
+  (ledeNode: Node<'msg>)
+  (body: Node<'msg> list)
+  (honestyNode: Node<'msg>)
+  : Node<'msg> =
+  Fuaran.box
+    ("px-page-" + slug)
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 20)
+        Role = BoxRole.Section
+        Children =
+          [ Fuaran.heading
+              ("px-title-" + slug)
+              { Defaults.heading with
+                  Level = 1
+                  Text = TextSource.Literal title }
+            |> Node.withVoice FontVoice.Display
+            ledeNode
+            Fuaran.box
+              ("px-body-" + slug)
+              { Defaults.box<'msg> with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 16)
+                  Role = BoxRole.Group
+                  Children = body }
+            honestyNode ] }
+
+/// Pure `Fuaran.UI` exhibit frame with a literal lede and typed `Claim`s.
+let shellTree
+  (slug: string)
+  (title: string)
+  (ledeText: string)
+  (body: Node<'msg> list)
+  (claims: Claim list)
+  : Node<'msg> =
+  frameTree slug title (ledeTree ("px-lede-" + slug) ledeText) body (claimsTree ("px-honesty-" + slug) claims)
+
+// ─── Temporary Feliz-free compatibility wrappers for unconverted pages ────────
+
+/// Rendered wire drawer compatibility wrapper.
 let wireDrawer (label: string) (json: string) : ReactElement =
-  Html.details
-    [ prop.className "px-wire"
-      prop.children
-        [ Html.summary [ prop.className "px-wire-toggle"; prop.text label ]
-          Html.pre
-            [ prop.className "px-wire-json"
-              prop.children [ Html.code [ prop.text json ] ] ] ] ]
+  wireDrawerTree ("px-wire-" + keyHash label) label json |> renderStatic
 
-/// A titled panel — the unit every exhibit page builds its body out of.
+/// Rendered panel compatibility wrapper.
 let panel (title: string) (note: string) (children: ReactElement list) : ReactElement =
-  Html.section
-    [ prop.className "px-panel"
-      prop.children
-        [ Html.h3 [ prop.className "px-panel-title"; prop.text title ]
-          (if note = "" then
-             Html.none
-           else
-             Html.p [ prop.className "px-panel-note"; prop.text note ])
-          Html.div [ prop.className "px-panel-body"; prop.children children ] ] ]
+  let prefix = "p:" + keyHash title
 
-/// A lede whose text carries inline elements (a link, an emphasised term).
-/// `shell` takes the plain-text case; this is the same paragraph with children.
+  let childNodes =
+    children |> List.mapi (fun i el -> legacySlot (sprintf "%s:%d" prefix i) el)
+
+  panelTree ("px-panel-" + keyHash title) title note childNodes |> renderStatic
+
+/// Rendered inline-children lede compatibility wrapper.
 let ledeWith (children: ReactElement list) : ReactElement =
-  Html.p [ prop.className "px-lede"; prop.children children ]
+  let childNodes =
+    children |> List.mapi (fun i el -> legacySlot (sprintf "lw:%d" i) el)
 
-/// A plain-text lede.
+  Fuaran.box
+    "px-lede-with"
+    { Defaults.box<unit> with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 4)
+        Role = BoxRole.Group
+        Children = childNodes }
+  |> Node.withRole StyleRole.Lede
+  |> renderStatic
+
+/// Rendered plain-text lede compatibility wrapper.
 let lede (text: string) : ReactElement =
-  Html.p [ prop.className "px-lede"; prop.text text ]
+  ledeTree ("px-lede-" + keyHash text) text |> renderStatic
 
-/// The honesty section written as prose notes under a page's own heading — the
-/// form the capability pages carry, where a claim and its limit often share a
-/// sentence and a link. `shell`'s typed claims are the stricter form of the same
-/// section; both render inside the one `.px-honesty` frame.
+/// Rendered honesty section compatibility wrapper for prose notes.
 let honesty (heading: string) (notes: ReactElement list) : ReactElement =
-  Html.div
-    [ prop.className "px-honesty"
-      prop.children
-        [ Html.h3 [ prop.text heading ]
-          Html.ul [ prop.className "px-notes"; prop.children notes ] ] ]
+  let prefix = "h:" + keyHash heading
 
-/// The page frame every showcase page is drawn in: the title, the lede, the
-/// body, and the honesty section, in that order and with one set of spacing
-/// rules. `slug` becomes the root class (`px-<slug>`) so a page can style its
-/// own interior without inventing a second wrapper.
+  let noteNodes =
+    notes |> List.mapi (fun i el -> legacySlot (sprintf "%s:%d" prefix i) el)
+
+  Fuaran.box
+    ("px-honesty-" + keyHash heading)
+    { Defaults.box<unit> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = noteNodes }
+  |> Node.withSurface SurfaceRole.Sunken
+  |> Node.withAppearance Appearance.Subtle
+  |> renderStatic
+
+/// Rendered frame compatibility wrapper.
 let frame
   (slug: string)
   (title: string)
-  (lede: ReactElement)
+  (ledeEl: ReactElement)
   (body: ReactElement list)
-  (honesty: ReactElement)
+  (honestyEl: ReactElement)
   : ReactElement =
-  Html.div
-    [ prop.className ("px-page px-" + slug)
-      prop.children
-        [ Html.h1 [ prop.className "px-title"; prop.text title ]
-          lede
-          Html.div [ prop.className "px-body"; prop.children body ]
-          honesty ] ]
+  let ledeNode = legacySlot (sprintf "f:%s:lede" slug) ledeEl
 
-/// The frame with typed claims — the exhibit pages' form, where every line of
-/// the honesty section is marked as shown or not shown.
+  let bodyNodes =
+    body |> List.mapi (fun i el -> legacySlot (sprintf "f:%s:b:%d" slug i) el)
+
+  let honestyNode = legacySlot (sprintf "f:%s:honesty" slug) honestyEl
+  frameTree slug title ledeNode bodyNodes honestyNode |> renderStatic
+
+/// Rendered shell compatibility wrapper with typed `Claim`s.
 let shell
   (slug: string)
   (title: string)
@@ -165,13 +295,8 @@ let shell
   (body: ReactElement list)
   (claims: Claim list)
   : ReactElement =
-  frame
-    slug
-    title
-    (lede ledeText)
-    body
-    (Html.div
-      [ prop.className "px-honesty"
-        prop.children
-          [ Html.h3 [ prop.text "How honest is this?" ]
-            Html.ul [ prop.children [ for c in claims -> claimItem c ] ] ] ])
+  let bodyNodes =
+    body |> List.mapi (fun i el -> legacySlot (sprintf "s:%s:b:%d" slug i) el)
+
+  frameTree slug title (ledeTree ("px-lede-" + slug) ledeText) bodyNodes (claimsTree ("px-honesty-" + slug) claims)
+  |> renderStatic

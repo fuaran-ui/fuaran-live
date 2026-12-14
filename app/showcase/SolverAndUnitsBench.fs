@@ -32,62 +32,66 @@ module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
   Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
-let private uiButton (id: string) (label: string) (variant: ButtonVariant) (disabled: bool) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+let private uiButton
+  (id: string)
+  (label: string)
+  (ctor: string -> ButtonSpec<'msg> -> Node<'msg>)
+  (disabled: bool)
+  (msg: 'msg)
+  : Node<'msg> =
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = variant
         Disabled = if disabled then Some(Binding.Static(Some true)) else None
         OnClick = Action.dispatch msg }
 
 let private uiRow (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 let private uiStack (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 let private uiCallout (id: string) (tone: ToneVariant) (heading: string option) (body: string) : Node<'msg> =
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = heading |> Option.map TextSource.Literal
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
-let private uiBadge (id: string) (variant: BadgeVariant) (label: string) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = variant }
+let private uiBadge (id: string) (tone: ToneVariant) (label: string) : Node<'msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
 let private uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<'msg> =
   Fuaran.factSpec
     id
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Literal value
-        Emphasis = emphasis }
+        Value = TextSource.Literal value }
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 let private uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
   let esc (s: string) = s.Replace("|", "\\|")
   let hdrLine = "| " + String.concat " | " (headers |> List.map esc) + " |"
-  let sepLine = "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
-  let bodyLines = rows |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
+  let sepLine =
+    "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
+
+  let bodyLines =
+    rows
+    |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
   Fuaran.markdown id (String.concat "\n" (hdrLine :: sepLine :: bodyLines))
 
 let private selectOpt (value: string) (label: string) : SelectOption =
@@ -167,22 +171,46 @@ let evalSquaredResidual (p: PolySpec) (x: float) : float =
   fx * fx
 
 let polyCubicDefault: PolySpec =
-  { C4 = 0.0; C3 = 1.0; C2 = 0.0; C1 = -1.0; C0 = -2.0 }
+  { C4 = 0.0
+    C3 = 1.0
+    C2 = 0.0
+    C1 = -1.0
+    C0 = -2.0 }
 
 let polySqrtTwo: PolySpec =
-  { C4 = 0.0; C3 = 0.0; C2 = 1.0; C1 = 0.0; C0 = -2.0 }
+  { C4 = 0.0
+    C3 = 0.0
+    C2 = 1.0
+    C1 = 0.0
+    C0 = -2.0 }
 
 let polyGoldenRatio: PolySpec =
-  { C4 = 0.0; C3 = 0.0; C2 = 1.0; C1 = -1.0; C0 = -1.0 }
+  { C4 = 0.0
+    C3 = 0.0
+    C2 = 1.0
+    C1 = -1.0
+    C0 = -1.0 }
 
 let polySteepQuartic: PolySpec =
-  { C4 = 1.0; C3 = 0.0; C2 = -3.0; C1 = -1.0; C0 = 1.0 }
+  { C4 = 1.0
+    C3 = 0.0
+    C2 = -3.0
+    C1 = -1.0
+    C0 = 1.0 }
 
 let polyFlatInflection: PolySpec =
-  { C4 = 0.0; C3 = 1.0; C2 = -3.0; C1 = 3.0; C0 = -1.125 }
+  { C4 = 0.0
+    C3 = 1.0
+    C2 = -3.0
+    C1 = 3.0
+    C0 = -1.125 }
 
 let polyNoRealRoot: PolySpec =
-  { C4 = 0.0; C3 = 0.0; C2 = 1.0; C1 = 0.0; C0 = 1.0 }
+  { C4 = 0.0
+    C3 = 0.0
+    C2 = 1.0
+    C1 = 0.0
+    C0 = 1.0 }
 
 let polyPresets: PolyPreset list =
   [ { Id = "cubic"
@@ -225,7 +253,11 @@ let polyPresets: PolyPreset list =
 let private formatCoeff (v: float) : string =
   let av = abs v
   let rounded = Math.Round av
-  if abs (av - rounded) < 1e-9 then sprintf "%.0f" rounded else sprintf "%.4g" av
+
+  if abs (av - rounded) < 1e-9 then
+    sprintf "%.0f" rounded
+  else
+    sprintf "%.4g" av
 
 let private formatTerms (terms: (float * string) list) : string =
   let nonZero = terms |> List.filter (fun (c, _) -> abs c > 1e-12)
@@ -243,8 +275,10 @@ let private formatTerms (terms: (float * string) list) : string =
         elif abs (av - 1.0) < 1e-9 then varStr
         else formatCoeff av + varStr
 
-      if i = 0 then (if neg then "−" + mag else mag)
-      else (if neg then " − " + mag else " + " + mag))
+      if i = 0 then
+        (if neg then "−" + mag else mag)
+      else
+        (if neg then " − " + mag else " + " + mag))
     |> String.concat ""
 
 let formatPoly (p: PolySpec) : string =
@@ -321,7 +355,10 @@ let bracketInvalidConfig: SolverConfig =
 
 let private pow10Neg (n: int) : float =
   let clamped = max 0 (min 15 n)
-  let rec go acc k = if k <= 0 then acc else go (acc * 0.1) (k - 1)
+
+  let rec go acc k =
+    if k <= 0 then acc else go (acc * 0.1) (k - 1)
+
   go 1.0 clamped
 
 let buildRule (cfg: SolverConfig) : StoppingRule =
@@ -546,7 +583,8 @@ let private drawStyle
   (strokeWidth: float option)
   (opacity: float option)
   : DrawStyle =
-  let bind v = v |> Option.map (fun x -> Binding.Static(Some x))
+  let bind v =
+    v |> Option.map (fun x -> Binding.Static(Some x))
 
   { Defaults.drawStyle with
       Fill = bind fill
@@ -587,14 +625,26 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
         x, fn x ]
 
   let ys = samples |> List.map snd
-  let rawMinY = min (List.min ys) (if run.Config.Method = SolverMethod.GoldenSection then 0.0 else -0.5)
+
+  let rawMinY =
+    min
+      (List.min ys)
+      (if run.Config.Method = SolverMethod.GoldenSection then
+         0.0
+       else
+         -0.5)
+
   let rawMaxY = max (List.max ys) 0.5
   let ySpan = max 0.5 (rawMaxY - rawMinY)
   let yMin = rawMinY - 0.1 * ySpan
   let yMax = rawMaxY + 0.1 * ySpan
 
-  let toSvgX x = padL + (x - xMin) / (xMax - xMin) * plotW
-  let toSvgY y = padT + (yMax - y) / (yMax - yMin) * plotH
+  let toSvgX x =
+    padL + (x - xMin) / (xMax - xMin) * plotW
+
+  let toSvgY y =
+    padT + (yMax - y) / (yMax - yMin) * plotH
+
   let clampX sx = max padL (min (padL + plotW) sx)
   let clampY sy = max padT (min (padT + plotH) sy)
 
@@ -608,17 +658,13 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
   // Plot frame & zero reference line
   let frameShapes: Shape list =
     [ yield
-        Shape.Rectangle(
-          padL,
-          padT,
-          plotW,
-          plotH,
-          Some 1.0,
-          drawStyle (Some "#f8fafc") (Some "#cbd5e1") (Some 0.3) None
-        )
+        Shape.Rectangle(padL, padT, plotW, plotH, Some 1.0, drawStyle (Some "#f8fafc") (Some "#cbd5e1") (Some 0.3) None)
       if yMin <= 0.0 && yMax >= 0.0 then
         let y0 = toSvgY 0.0
-        yield Shape.Line(padL, round2 y0, padL + plotW, round2 y0, drawStyle None (Some "#94a3b8") (Some 0.35) (Some 0.85))
+
+        yield
+          Shape.Line(padL, round2 y0, padL + plotW, round2 y0, drawStyle None (Some "#94a3b8") (Some 0.35) (Some 0.85))
+
         yield drawLabel (padL - 1.2) (y0 + 0.9) "0" "#64748b" 2.5 TextAnchor.End
       yield drawLabel (padL - 1.2) (padT + 2.2) (sprintf "%.1f" yMax) "#64748b" 2.3 TextAnchor.End
       yield drawLabel (padL - 1.2) (padT + plotH) (sprintf "%.1f" yMin) "#64748b" 2.3 TextAnchor.End
@@ -692,12 +738,7 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
       [ Shape.Line(round2 sxLo, padT, round2 sxLo, padT + plotH, drawStyle None (Some "#1d4ed8") (Some 0.4) (Some 0.85))
         Shape.Line(round2 sxHi, padT, round2 sxHi, padT + plotH, drawStyle None (Some "#1d4ed8") (Some 0.4) (Some 0.85))
         Shape.Line(round2 sxP, padT, round2 sxP, padT + plotH, drawStyle None (Some "#0f766e") (Some 0.35) (Some 0.7))
-        Shape.Circle(
-          round2 sxP,
-          round2 syP,
-          1.25,
-          drawStyle (Some "#0d9488") (Some "#ffffff") (Some 0.35) None
-        ) ]
+        Shape.Circle(round2 sxP, round2 syP, 1.25, drawStyle (Some "#0d9488") (Some "#ffffff") (Some 0.35) None) ]
     | None -> []
 
   // Curve polyline
@@ -724,7 +765,10 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
           (sprintf "x* = %.5f (%s)" stopped.State (formatArm stopped.Arm))
           "#15803d"
           2.6
-          (if sx > padL + plotW * 0.62 then TextAnchor.End else TextAnchor.Start) ]
+          (if sx > padL + plotW * 0.62 then
+             TextAnchor.End
+           else
+             TextAnchor.Start) ]
     | Error(SolverError.NotConverged last) ->
       let sx = clampX (toSvgX last.State)
       let sy = clampY (toSvgY last.Value)
@@ -736,14 +780,33 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
           (sprintf "Cap (%d): x = %.5f" last.Iterations last.State)
           "#b45309"
           2.6
-          (if sx > padL + plotW * 0.62 then TextAnchor.End else TextAnchor.Start) ]
+          (if sx > padL + plotW * 0.62 then
+             TextAnchor.End
+           else
+             TextAnchor.Start) ]
     | Error SolverError.BracketInvalid ->
       let loPt = clampX (toSvgX run.Config.Lo), clampY (toSvgY (fn run.Config.Lo))
       let hiPt = clampX (toSvgX run.Config.Hi), clampY (toSvgY (fn run.Config.Hi))
 
-      [ Shape.Circle(round2 (fst loPt), round2 (snd loPt), 1.6, drawStyle (Some "#dc2626") (Some "#ffffff") (Some 0.4) None)
-        Shape.Circle(round2 (fst hiPt), round2 (snd hiPt), 1.6, drawStyle (Some "#dc2626") (Some "#ffffff") (Some 0.4) None)
-        drawLabel (padL + plotW * 0.5) (padT + 4.5) "BracketInvalid — refusal before iteration 1" "#b91c1c" 2.8 TextAnchor.Middle ]
+      [ Shape.Circle(
+          round2 (fst loPt),
+          round2 (snd loPt),
+          1.6,
+          drawStyle (Some "#dc2626") (Some "#ffffff") (Some 0.4) None
+        )
+        Shape.Circle(
+          round2 (fst hiPt),
+          round2 (snd hiPt),
+          1.6,
+          drawStyle (Some "#dc2626") (Some "#ffffff") (Some 0.4) None
+        )
+        drawLabel
+          (padL + plotW * 0.5)
+          (padT + 4.5)
+          "BracketInvalid — refusal before iteration 1"
+          "#b91c1c"
+          2.8
+          TextAnchor.Middle ]
     | Error err ->
       let name, _ = formatSolverError err
       [ drawLabel (padL + plotW * 0.5) (padT + 4.5) name "#b91c1c" 2.8 TextAnchor.Middle ]
@@ -769,7 +832,13 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
             MinY = 0.0
             Width = vbW
             Height = vbH }
-        Shapes = frameShapes @ initialBracketShapes @ bracketBands @ [ curveShape ] @ activeMarkers @ outcomeMarkers
+        Shapes =
+          frameShapes
+          @ initialBracketShapes
+          @ bracketBands
+          @ [ curveShape ]
+          @ activeMarkers
+          @ outcomeMarkers
         Title = Some(TextSource.Literal(sprintf "%s narrowing brackets" (formatMethod run.Config.Method)))
         Description = Some(TextSource.Literal desc) }
 
@@ -832,7 +901,12 @@ let unitPipeline (scenario: UnitScenarioId) : string * Transform list =
       Derive("speed_ms", Binary(BinOp.Div, Col "distance", Col "duration"))
       Derive("cruise_ms", ColExpr.Convert(Col "cruise_speed", unitMs))
       Derive("delta_speed", Binary(BinOp.Sub, Col "cruise_ms", Col "speed_ms"))
-      Project [ "leg", "leg"; "distance_km", "distance_km"; "speed_ms", "speed_ms"; "cruise_ms", "cruise_ms"; "delta_speed", "delta_speed" ] ]
+      Project
+        [ "leg", "leg"
+          "distance_km", "distance_km"
+          "speed_ms", "speed_ms"
+          "cruise_ms", "cruise_ms"
+          "delta_speed", "delta_speed" ] ]
   | UnitScenarioId.SameDimensionUnconverted ->
     "Refused: adding m + km without explicit Convert",
     [ Derive("distance_km", ColExpr.Convert(Col "distance", unitKm))
@@ -942,7 +1016,11 @@ let private floatInputTable: Table =
 
 let runDecimalBench (mode: RoundingMode) (scale: int) : DecimalReport =
   let clampedScale = max 0 (min 8 scale)
-  let rounding: Rounding = { Scale = Slot.Lit clampedScale; Mode = mode }
+
+  let rounding: Rounding =
+    { Scale = Slot.Lit clampedScale
+      Mode = mode }
+
   let tieRounding: Rounding = { Scale = Slot.Lit 0; Mode = mode }
 
   let decPipeline: Transform list =
@@ -987,7 +1065,9 @@ let runDecimalBench (mode: RoundingMode) (scale: int) : DecimalReport =
     | Ok _ -> "unexpectedly succeeded"
 
   let mixedTypeRefusal =
-    match DataFrame.evalPipeline [ Derive("bad_mix", Binary(BinOp.Add, Col "a", Lit(Cell.Float 0.2))) ] decimalInputTable with
+    match
+      DataFrame.evalPipeline [ Derive("bad_mix", Binary(BinOp.Add, Col "a", Lit(Cell.Float 0.2))) ] decimalInputTable
+    with
     | Error e -> formatEvalError e
     | Ok _ -> "unexpectedly succeeded"
 
@@ -1079,15 +1159,17 @@ let private renderTableRows (tbl: Table) : string list * string list list =
 let private SolverAndUnitsBenchView () : ReactElement =
   let cfg, setCfg = React.useState defaultConfig
   let focusStep, setFocusStep = React.useState (None: int option)
-  let unitScenario, setUnitScenario = React.useState UnitScenarioId.ValidConversionAndRate
+
+  let unitScenario, setUnitScenario =
+    React.useState UnitScenarioId.ValidConversionAndRate
+
   let roundingMode, setRoundingMode = React.useState RoundingMode.HalfEven
   let decScale, setDecScale = React.useState 2
 
   let run = runSolver cfg
   let totalSteps = run.Steps.Length
 
-  let effectiveFocus =
-    focusStep |> Option.map (fun k -> max 1 (min totalSteps k))
+  let effectiveFocus = focusStep |> Option.map (fun k -> max 1 (min totalSteps k))
 
   let drawingNode = solverFigure run effectiveFocus
   let unitRun = runUnitScenario unitScenario
@@ -1104,6 +1186,7 @@ let private SolverAndUnitsBenchView () : ReactElement =
             Poly = preset.Poly
             Lo = preset.Lo
             Hi = preset.Hi }
+
       setFocusStep None
     | Msg.SetCoeff(deg, v) when not (Double.IsNaN v || Double.IsInfinity v) ->
       let clamped = max (-10.0) (min 10.0 v)
@@ -1212,8 +1295,7 @@ let private SolverAndUnitsBenchView () : ReactElement =
         let name, _ = formatSolverError err
         "—", "—", "0", name
 
-    let matchedPreset =
-      polyPresets |> List.tryFind (fun p -> p.Poly = cfg.Poly)
+    let matchedPreset = polyPresets |> List.tryFind (fun p -> p.Poly = cfg.Poly)
 
     let activePresetNote =
       match matchedPreset with
@@ -1225,28 +1307,44 @@ let private SolverAndUnitsBenchView () : ReactElement =
 
     let bracketSignBadge =
       if cfg.Lo >= cfg.Hi then
-        BadgeVariant.Critical, sprintf "Invalid order: lo (%.2f) >= hi (%.2f)" cfg.Lo cfg.Hi
+        ToneVariant.Critical, sprintf "Invalid order: lo (%.2f) >= hi (%.2f)" cfg.Lo cfg.Hi
       elif flo = 0.0 || fhi = 0.0 then
-        BadgeVariant.Success, sprintf "Exact endpoint root: f(lo)=%.3g, f(hi)=%.3g" flo fhi
+        ToneVariant.Success, sprintf "Exact endpoint root: f(lo)=%.3g, f(hi)=%.3g" flo fhi
       elif (flo < 0.0) <> (fhi < 0.0) then
-        BadgeVariant.Success, sprintf "Sign change bracketed: f(lo)=%.3g, f(hi)=%.3g" flo fhi
+        ToneVariant.Success, sprintf "Sign change bracketed: f(lo)=%.3g, f(hi)=%.3g" flo fhi
       else
-        BadgeVariant.Warning, sprintf "Same sign: f(lo)=%.3g, f(hi)=%.3g (root finders refuse)" flo fhi
+        ToneVariant.Warning, sprintf "Same sign: f(lo)=%.3g, f(hi)=%.3g (root finders refuse)" flo fhi
 
     let comparisonRows =
       [ SolverMethod.Bisect, "Solve f(x) = 0"
         SolverMethod.BracketedNewton, "Solve f(x) = 0 with f′(x)"
         SolverMethod.GoldenSection, "Minimise g(x) = f(x)²" ]
       |> List.map (fun (m, problem) ->
-        let r = if m = cfg.Method then run else runSolver { cfg with Method = m }
-        let label = if m = cfg.Method then "**" + formatMethod m + "**" else formatMethod m
+        let r =
+          if m = cfg.Method then
+            run
+          else
+            runSolver { cfg with Method = m }
+
+        let label =
+          if m = cfg.Method then
+            "**" + formatMethod m + "**"
+          else
+            formatMethod m
 
         match r.Outcome with
         | Ok s ->
           let fxAt = evalPoly cfg.Poly s.State
-          [ label; problem; "Ok · " + formatArm s.Arm; sprintf "%.8f" s.State; sprintf "%.3e" fxAt; string s.Iterations ]
+
+          [ label
+            problem
+            "Ok · " + formatArm s.Arm
+            sprintf "%.8f" s.State
+            sprintf "%.3e" fxAt
+            string s.Iterations ]
         | Error(SolverError.NotConverged last) ->
           let fxAt = evalPoly cfg.Poly last.State
+
           [ label
             problem
             "NotConverged · " + formatArm last.Arm
@@ -1267,9 +1365,9 @@ let private SolverAndUnitsBenchView () : ReactElement =
            |> List.map (fun p ->
              let variant =
                if matchedPreset |> Option.exists (fun m -> m.Id = p.Id) then
-                 ButtonVariant.Primary
+                 Fuaran.primaryButton
                else
-                 ButtonVariant.Secondary
+                 Fuaran.secondaryButton
 
              uiButton ("sb-poly-" + p.Id) p.Label variant false (Msg.SelectPolyPreset p)))
         Fuaran.filters
@@ -1330,20 +1428,25 @@ let private SolverAndUnitsBenchView () : ReactElement =
         uiRow
           "sb-presets"
           6
-          [ uiButton "sb-pre-bisect" "Bisect converges" ButtonVariant.Secondary false (Msg.ApplyPreset defaultConfig)
-            uiButton "sb-pre-newton" "Newton converges" ButtonVariant.Secondary false (Msg.ApplyPreset newtonConfig)
-            uiButton "sb-pre-golden" "Golden-section on f(x)²" ButtonVariant.Secondary false (Msg.ApplyPreset goldenConfig)
-            uiButton "sb-pre-ulps" "ULP bracket" ButtonVariant.Secondary false (Msg.ApplyPreset ulpBracketConfig)
+          [ uiButton "sb-pre-bisect" "Bisect converges" Fuaran.secondaryButton false (Msg.ApplyPreset defaultConfig)
+            uiButton "sb-pre-newton" "Newton converges" Fuaran.secondaryButton false (Msg.ApplyPreset newtonConfig)
+            uiButton
+              "sb-pre-golden"
+              "Golden-section on f(x)²"
+              Fuaran.secondaryButton
+              false
+              (Msg.ApplyPreset goldenConfig)
+            uiButton "sb-pre-ulps" "ULP bracket" Fuaran.secondaryButton false (Msg.ApplyPreset ulpBracketConfig)
             uiButton
               "sb-pre-notconv"
               "Trigger NotConverged"
-              ButtonVariant.Destructive
+              Fuaran.destructiveButton
               false
               (Msg.ApplyPreset notConvergedConfig)
             uiButton
               "sb-pre-invalid"
               "Trigger BracketInvalid"
-              ButtonVariant.Destructive
+              Fuaran.destructiveButton
               false
               (Msg.ApplyPreset bracketInvalidConfig) ]
         Fuaran.filters
@@ -1422,17 +1525,17 @@ let private SolverAndUnitsBenchView () : ReactElement =
           [ uiButton
               "sb-step-prev"
               "< Prev bracket"
-              ButtonVariant.Secondary
+              Fuaran.secondaryButton
               (totalSteps = 0 || effectiveFocus = Some 1)
               Msg.StepPrev
             uiButton
               "sb-step-next"
               "Next bracket >"
-              ButtonVariant.Secondary
+              Fuaran.secondaryButton
               (totalSteps = 0 || effectiveFocus.IsNone)
               Msg.StepNext
-            uiButton "sb-step-all" "Show all" ButtonVariant.Tertiary (effectiveFocus.IsNone) Msg.StepAll
-            uiBadge "sb-step-badge" BadgeVariant.Info stepBadgeLabel ]
+            uiButton "sb-step-all" "Show all" Fuaran.tertiaryButton (effectiveFocus.IsNone) Msg.StepAll
+            uiBadge "sb-step-badge" ToneVariant.Info stepBadgeLabel ]
         uiCallout "sb-solver-verdict" solverVerdictTone (Some solverVerdictHeading) solverVerdictBody
         uiRow
           "sb-solver-facts"
@@ -1445,7 +1548,12 @@ let private SolverAndUnitsBenchView () : ReactElement =
             uiFact "sb-f-iters" "Iterations" iterText false ]
         uiTable
           "sb-method-compare"
-          [ "Method (same polynomial & bracket)"; "Problem"; "Outcome / Arm"; "Estimate x*"; "f(x*)"; "Iters" ]
+          [ "Method (same polynomial & bracket)"
+            "Problem"
+            "Outcome / Arm"
+            "Estimate x*"
+            "f(x*)"
+            "Iters" ]
           comparisonRows ]
 
   let traceRows =
@@ -1491,7 +1599,10 @@ let private SolverAndUnitsBenchView () : ReactElement =
   // ── 2. Dimensional unit-checking pure Fuaran.UI tree ──
 
   let unitBtnVariant s =
-    if unitScenario = s then ButtonVariant.Primary else ButtonVariant.Secondary
+    if unitScenario = s then
+      Fuaran.primaryButton
+    else
+      Fuaran.secondaryButton
 
   let unitOutcomeNode: Node<Msg> =
     match unitRun.Outcome with
@@ -1556,7 +1667,10 @@ let private SolverAndUnitsBenchView () : ReactElement =
         unitOutcomeNode
         uiTable
           "sb-unit-factors"
-          [ "Source unit"; "Target unit"; "Exact Ratio"; "Unit.conversionFactor / Unit.parse verdict" ]
+          [ "Source unit"
+            "Target unit"
+            "Exact Ratio"
+            "Unit.conversionFactor / Unit.parse verdict" ]
           unitAlgebraRows ]
 
   let unitsPanel =
@@ -1568,10 +1682,16 @@ let private SolverAndUnitsBenchView () : ReactElement =
   // ── 3. Exact Decimal vs IEEE-754 float pure Fuaran.UI tree ──
 
   let modeBtnVariant m =
-    if roundingMode = m then ButtonVariant.Primary else ButtonVariant.Secondary
+    if roundingMode = m then
+      Fuaran.primaryButton
+    else
+      Fuaran.secondaryButton
 
   let scaleBtnVariant s =
-    if decScale = s then ButtonVariant.Primary else ButtonVariant.Secondary
+    if decScale = s then
+      Fuaran.primaryButton
+    else
+      Fuaran.secondaryButton
 
   let decimalRows =
     [ [ "`0.1 + 0.2`"
@@ -1635,7 +1755,9 @@ let private SolverAndUnitsBenchView () : ReactElement =
           "DataFrame DecimalType computes in exact base-10 text digits. Non-terminating division requires an explicit Quotient rounding policy, and mixing Decimal with Float is refused by name."
         uiTable
           "sb-dec-table"
-          [ "Expression"; "DataFrame DecimalType (exact)"; "DataFrame FloatType (IEEE-754)" ]
+          [ "Expression"
+            "DataFrame DecimalType (exact)"
+            "DataFrame FloatType (IEEE-754)" ]
           decimalRows
         uiCallout
           "sb-dec-div-refusal"
@@ -1661,7 +1783,9 @@ let private SolverAndUnitsBenchView () : ReactElement =
     [ solverPanel
       unitsPanel
       decimalPanel
-      Exhibit.wireDrawer "The solver plot, as the canonical Drawing node the renderer drew" (CJson.encodeNode drawingNode)
+      Exhibit.wireDrawer
+        "The solver plot, as the canonical Drawing node the renderer drew"
+        (CJson.encodeNode drawingNode)
       Exhibit.wireDrawer "The active unit-checking DataFrame pipeline, as canonical wire JSON" unitRun.WireJson
       Exhibit.wireDrawer "The exact Decimal DataFrame pipeline, as canonical wire JSON" decReport.PipelineWire ]
     [ Exhibit.Claim.Verified

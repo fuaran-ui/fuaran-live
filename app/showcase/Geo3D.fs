@@ -492,12 +492,17 @@ let renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
   Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
 /// A Fuaran `Button` node dispatching `msg`, optionally disabled.
-let uiButton (id: string) (label: string) (variant: ButtonVariant) (disabled: bool) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+let uiButton
+  (id: string)
+  (label: string)
+  (ctor: string -> ButtonSpec<'msg> -> Node<'msg>)
+  (disabled: bool)
+  (msg: 'msg)
+  : Node<'msg> =
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = variant
         Disabled = if disabled then Some(Binding.Static(Some true)) else None
         OnClick = Action.dispatch msg }
 
@@ -505,23 +510,19 @@ let uiButton (id: string) (label: string) (variant: ButtonVariant) (disabled: bo
 let uiRow (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 /// A vertical flex stack of Fuaran nodes.
 let uiStack (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 /// Render a 3D `Drawing` node with live `StateStore` dispatch for declarative
 /// `DrawingSpec.Manipulation` plus a pure-`Fuaran.UI` interaction hint.
@@ -540,28 +541,27 @@ let interactiveStage (hintId: string) (drawingNode: Node<obj>) : ReactElement =
 let uiCard (id: string) (heading: string) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
-      Role = BoxRole.Card
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal heading)
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = children }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 /// A Fuaran `Callout` node for live physics verdicts and typed refusals.
 let uiCallout (id: string) (tone: ToneVariant) (heading: string option) (body: string) : Node<'msg> =
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = heading |> Option.map TextSource.Literal
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
 /// A Fuaran `Badge` node.
 let uiBadge (id: string) (label: string) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = BadgeVariant.Info }
+  Fuaran.badge id { Label = TextSource.Literal label }
+  |> Node.withTone ToneVariant.Info
 
 /// A Fuaran `Fact` key-value readout node.
 let uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<'msg> =
@@ -569,8 +569,8 @@ let uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<
     id
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Literal value
-        Emphasis = emphasis }
+        Value = TextSource.Literal value }
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 /// A Fuaran `Markdown` GFM table (escaped cleanly, rendered by `Fuaran.UI.Renderer`).
 let uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
@@ -797,12 +797,12 @@ let uiTraverseRow
   uiRow
     (prefix + "-traverse-row")
     6
-    [ uiButton (prefix + "-jump-seed") "|< Seed" ButtonVariant.Secondary atSeed (wrapStream StreamMsg.JumpToSeed)
-      uiButton (prefix + "-step-back") "< Back" ButtonVariant.Primary atStart (wrapStream StreamMsg.StepBack)
-      uiButton (prefix + "-step-fwd") "Forward >" ButtonVariant.Primary atTip (wrapStream StreamMsg.StepForward)
-      uiButton (prefix + "-jump-tip") ">| Tip" ButtonVariant.Secondary atTip (wrapStream StreamMsg.JumpToTip)
-      uiButton (prefix + "-invert") "Invert op" ButtonVariant.Secondary (totalCount = 0) invertMsg
-      uiButton (prefix + "-reset") "Reset" ButtonVariant.Tertiary false resetMsg
+    [ uiButton (prefix + "-jump-seed") "|< Seed" Fuaran.secondaryButton atSeed (wrapStream StreamMsg.JumpToSeed)
+      uiButton (prefix + "-step-back") "< Back" Fuaran.primaryButton atStart (wrapStream StreamMsg.StepBack)
+      uiButton (prefix + "-step-fwd") "Forward >" Fuaran.primaryButton atTip (wrapStream StreamMsg.StepForward)
+      uiButton (prefix + "-jump-tip") ">| Tip" Fuaran.secondaryButton atTip (wrapStream StreamMsg.JumpToTip)
+      uiButton (prefix + "-invert") "Invert op" Fuaran.secondaryButton (totalCount = 0) invertMsg
+      uiButton (prefix + "-reset") "Reset" Fuaran.tertiaryButton false resetMsg
       uiBadge (prefix + "-cursor-inline") cursorLabel ]
 
 /// Optional typed refusal callout placed beside the controls when an op or

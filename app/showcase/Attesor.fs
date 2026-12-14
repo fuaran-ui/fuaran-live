@@ -51,41 +51,37 @@ let private metric (id: string) (label: string) (value: float) (tone: ToneVarian
     id
     { Defaults.metric with
         Label = TextSource.Literal label
-        Value = Binding.Static(Some value)
-        Tone = tone }
+        Value = Binding.Static(Some value) }
+  |> Node.withTone tone
 
 let private exemplar: Node<obj> =
   Fuaran.box
     "at-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Team pulse")
-      Children =
-        [ Fuaran.box
-            "at-strip"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ metric "at-deploys" "Deploys this week" 27.0 ToneVariant.Brand
-                  metric "at-incidents" "Open incidents" 0.0 ToneVariant.Success ] }
-          Fuaran.markdown "at-note" "**Green** across all pipelines."
-          Fuaran.callout
-            "at-freeze"
-            { Defaults.callout with
-                Tone = ToneVariant.Info
-                Heading = Some(TextSource.Literal "Heads-up")
-                Body = TextSource.Literal "Release freeze starts Friday." }
-          Fuaran.button
-            "at-refresh"
-            { Defaults.button with
-                Label = TextSource.Literal "Refresh"
-                OnClick = Action.Chain []
-                Variant = ButtonVariant.Primary } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Team pulse")
+        Children =
+          [ Fuaran.box
+              "at-strip"
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+                  Role = BoxRole.Group
+                  Children =
+                    [ metric "at-deploys" "Deploys this week" 27.0 ToneVariant.Brand
+                      metric "at-incidents" "Open incidents" 0.0 ToneVariant.Success ] }
+            Fuaran.markdown "at-note" "**Green** across all pipelines."
+            Fuaran.callout
+              "at-freeze"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Heads-up")
+                  Body = TextSource.Literal "Release freeze starts Friday." }
+            |> Node.withTone ToneVariant.Info
+            Fuaran.primaryButton
+              "at-refresh"
+              { Defaults.button with
+                  Label = TextSource.Literal "Refresh"
+                  OnClick = Action.Chain [] } ] }
 
 let private exemplarWire: string = CJson.encodeNode exemplar
 

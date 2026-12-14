@@ -38,7 +38,10 @@ type private Skin =
 let private stops (bg: string) (fg: string) (border: string) : ToneStops =
   { Background = ColorVar.Hex bg
     Foreground = ColorVar.Hex fg
-    Border = ColorVar.Hex border }
+    Border = ColorVar.Hex border
+    OutlineBorder = ColorVar.Hex border
+    SolidBackground = ColorVar.Hex fg
+    OnSolid = ColorVar.Hex bg }
 
 /// Build a design-system theme by overriding the dominant knobs (surface /
 /// subdued / brand tones, radius, border width) on the reference defaults –
@@ -137,43 +140,44 @@ let private metric (nid: string) (label: string) (value: float) (tone: ToneVaria
     nid
     { Defaults.metric with
         Label = TextSource.Literal label
-        Value = Binding.Static(Some value)
-        Tone = tone }
+        Value = Binding.Static(Some value) }
+  |> Node.withTone tone
 
 let private appTree: Node<unit> =
   Fuaran.box
     "sk-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Acme Billing")
-      Children =
-        [ Fuaran.box
-            "sk-metrics"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, None)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ metric "sk-m-mrr" "MRR (£k)" 42.5 ToneVariant.Default
-                  metric "sk-m-seats" "Active seats" 128.0 ToneVariant.Default
-                  metric "sk-m-churn" "Churn %" 2.1 ToneVariant.Warning ] }
-          Fuaran.callout
-            "sk-cta"
-            { Defaults.callout with
-                Tone = ToneVariant.Brand
-                Heading = Some(TextSource.Literal "You're on the Starter plan")
-                Body = TextSource.Literal "Upgrade to Pro for usage analytics, seat management, and priority support." }
-          Fuaran.card
-            "sk-plan"
-            { Defaults.card with
-                Heading = Some(TextSource.Literal "This month")
-                Children =
-                  [ Fuaran.markdown "sk-p1" "**Invoices:** 3 paid · 1 pending"
-                    Fuaran.markdown "sk-p2" "**Next charge:** £480 on the 1st"
-                    Fuaran.markdown "sk-p3" "**Seats used:** 128 of 150" ] } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Acme Billing")
+        Children =
+          [ Fuaran.box
+              "sk-metrics"
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, None)
+                  Role = BoxRole.Group
+                  Children =
+                    [ metric "sk-m-mrr" "MRR (£k)" 42.5 ToneVariant.Default
+                      metric "sk-m-seats" "Active seats" 128.0 ToneVariant.Default
+                      metric "sk-m-churn" "Churn %" 2.1 ToneVariant.Warning ] }
+            Fuaran.callout
+              "sk-cta"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "You're on the Starter plan")
+                  Body = TextSource.Literal "Upgrade to Pro for usage analytics, seat management, and priority support." }
+            |> Node.withTone ToneVariant.Brand
+            Fuaran.box
+              "sk-plan"
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+                  Role = BoxRole.Section
+                  Heading = Some(TextSource.Literal "This month")
+                  Children =
+                    [ Fuaran.markdown "sk-p1" "**Invoices:** 3 paid · 1 pending"
+                      Fuaran.markdown "sk-p2" "**Next charge:** £480 on the 1st"
+                      Fuaran.markdown "sk-p3" "**Seats used:** 128 of 150" ] }
+            |> Node.withSurface SurfaceRole.Region
+            |> Node.withAppearance Appearance.Outline ] }
 
 /// The tree's canonical hash – constant across every skin (the whole point).
 let private treeHash: string =

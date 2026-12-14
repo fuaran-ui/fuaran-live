@@ -32,13 +32,12 @@ import {
 const treeOf = (...children: string[]) =>
   '{"id":"root","kind":{"$type":"Box","children":[' +
   children.join(',') +
-  '],"layout":{"$type":"Auto"},"role":"Dashboard"}}';
+  '],"layout":{"$type":"Auto"},"role":"Section"}}';
 
-const heading =
-  '{"id":"h","kind":{"$type":"Heading","level":2,"text":"Quarterly review","variant":"Standard"}}';
+const heading = '{"id":"h","kind":{"$type":"Heading","level":2,"text":"Quarterly review"}}';
 const metric =
   '{"id":"m","kind":{"$type":"Metric","label":"Revenue","value":{"$type":"Static","value":42}}}';
-const badge = '{"id":"b","kind":{"$type":"Badge","label":"New","variant":"Brand"}}';
+const badge = '{"id":"b","kind":{"$type":"Badge","label":"New"},"style":{"tone":"Brand"}}';
 
 /** Ingest a tree and hand back the session (throwing loudly on a decode fail). */
 function session(wire: string) {
@@ -85,27 +84,32 @@ function findNodeJson(s: any, nodeId: string) {
 // ─── the derivation ──────────────────────────────────────────────────────────
 
 describe('field derivation is schema-driven', () => {
-  it('gives a Heading its schema shapes: integer level, text, enum variant', () => {
+  it('gives a Heading and root Box their schema shapes: integer level, text, enum role', () => {
     const s = session(treeOf(heading));
     const node = findNodeJson(s, 'h');
     const rows = fieldSummary(node) as string[];
 
     expect(rows).toContain('Properties|Level|integer|2');
     expect(rows).toContain('Properties|Text|text|Quarterly review');
-    expect(rows).toContain('Properties|Variant|choice|Standard');
+
+    const rootRows = fieldSummary(findNodeJson(s, 'root')) as string[];
+    expect(rootRows).toContain('Properties|Role|choice|Section');
   });
 
   it("offers the schema's own enum cases as the choice options", () => {
     const s = session(treeOf(heading));
-    const node = findNodeJson(s, 'h');
+    const rootNode = findNodeJson(s, 'root');
 
-    // Exactly the HeadingVariant vocabulary, in schema order — not a list
-    // written here or in the module.
-    expect(Array.from(choiceOptions(node, 'Variant'))).toEqual([
-      'Standard',
-      'Eyebrow',
-      'Caption',
-      'Lead',
+    // Exactly the BoxRole vocabulary, in schema order — not a list written
+    // here or in the module.
+    expect(Array.from(choiceOptions(rootNode, 'Role'))).toEqual([
+      'Group',
+      'Section',
+      'Main',
+      'Navigation',
+      'Aside',
+      'Header',
+      'Footer',
     ]);
   });
 
@@ -115,12 +119,19 @@ describe('field derivation is schema-driven', () => {
     for (const id of ['h', 'm', 'b']) {
       const rows = fieldSummary(findNodeJson(s, id)) as string[];
       const style = rows.filter((r) => r.startsWith('Style|')).map((r) => r.split('|')[1]);
-      // `direction` joined the block with the tier raise — the bidirectional
-      // isolation token. It is an ARRIVAL, not a loss: the derivation reads the
-      // SemanticStyle schema, so it picked the token up with no change in the
-      // module, and this list is the pin that made the arrival visible rather
-      // than silent. Both directions still trip it.
-      expect(style.sort()).toEqual(['direction', 'emphasis', 'role', 'tone', 'voice', 'weight']);
+      // SemanticStyle carries eight bounded style axes in 0.118.0 (`appearance`
+      // and `surface` joined alongside `direction`, `emphasis`, `role`, `tone`,
+      // `voice`, `weight`).
+      expect(style.sort()).toEqual([
+        'appearance',
+        'direction',
+        'emphasis',
+        'role',
+        'surface',
+        'tone',
+        'voice',
+        'weight',
+      ]);
       // Every style token is a bounded enum, so every one is a select.
       expect(
         rows.filter((r) => r.startsWith('Style|')).every((r) => r.split('|')[2] === 'choice'),
@@ -246,11 +257,11 @@ describe('a committed field becomes an op through the public apply engine', () =
     expect(r.Ok, r.Error).toBe(true);
     s = r.Next;
 
-    // 3. Badge — a label and its bounded variant.
+    // 3. Badge — a label and its semantic style tone.
     r = commitAt(s, 'b', 'Label', 'Updated');
     expect(r.Ok, r.Error).toBe(true);
     s = r.Next;
-    r = commitAt(s, 'b', 'Variant', 'Success');
+    r = commitAt(s, 'b', 'tone', 'Success');
     expect(r.Ok, r.Error).toBe(true);
     s = r.Next;
 
@@ -349,9 +360,9 @@ describe('a refused edit applies nothing', () => {
   it('refuses an enum case the schema does not list', () => {
     const s = session(treeOf(heading));
 
-    const r = commitAt(s, 'h', 'Variant', 'Enormous');
+    const r = commitAt(s, 'root', 'Role', 'Enormous');
     expect(r.Ok).toBe(false);
-    expect(r.Error).toContain('Standard');
+    expect(r.Error).toContain('Section');
     expect(treeJson(r.Next)).toBe(treeJson(s));
   });
 

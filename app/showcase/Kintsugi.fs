@@ -66,12 +66,10 @@ let private gridNode (fault: Fault) : Node<unit> =
 
   Fuaran.box
     "k-grid"
-    { Layout = LayoutMode.Grid(3, template, Some 10)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = cells }
+    { Defaults.box with
+        Layout = LayoutMode.Grid(3, template, Some 10)
+        Role = BoxRole.Group
+        Children = cells }
 
 let private buttonAction (fault: Fault) : Action<unit> =
   match fault with
@@ -88,30 +86,28 @@ let rec private dispatches (a: Action<'msg>) : bool =
   | _ -> true
 
 let private buttonNode (fault: Fault) : Node<unit> =
-  Fuaran.button
+  Fuaran.primaryButton
     "k-refresh"
     { Defaults.button with
         Label = TextSource.Literal "Refresh orders"
-        OnClick = buttonAction fault
-        Variant = ButtonVariant.Primary }
+        OnClick = buttonAction fault }
 
 let private appTree (fault: Fault) : Node<unit> =
   Fuaran.box
     "k-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Orders")
-      Children =
-        [ Fuaran.callout
-            "k-cta"
-            { Defaults.callout with
-                Tone = ToneVariant.Brand
-                Heading = Some(TextSource.Literal "Top account")
-                Body = TextSource.Literal "Stark Industries is your largest account this quarter – £6,750." }
-          gridNode fault
-          buttonNode fault ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Orders")
+        Children =
+          [ Fuaran.callout
+              "k-cta"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Top account")
+                  Body = TextSource.Literal "Stark Industries is your largest account this quarter – £6,750." }
+            |> Node.withTone ToneVariant.Brand
+            gridNode fault
+            buttonNode fault ] }
 
 // The OffPalette fault is a theme-token fault (the AI emitted an illegible
 // brand colour), not a tree fault – mirrors the per-tenant token override the

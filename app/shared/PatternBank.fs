@@ -165,12 +165,12 @@ module PatternBankSeeds =
       { Defaults.metric with
           Label = TextSource.Literal label
           Value = Binding.Static(Some value)
-          Format = fmt
-          Tone = tone }
+          Format = fmt }
+    |> Node.withTone tone
 
   /// A metric at the default format and tone.
   let private metricNode (id: string) (label: string) (value: float) : Node<'msg> =
-    metric id label value Defaults.metric.Format Defaults.metric.Tone
+    metric id label value Defaults.metric.Format ToneVariant.Default
 
   let private computeMetric (id: string) (label: string) : Node<'msg> =
     Fuaran.metric
@@ -183,16 +183,15 @@ module PatternBankSeeds =
     Fuaran.heading
       id
       { Level = level
-        Text = TextSource.Literal text
-        Variant = HeadingVariant.Standard }
+        Text = TextSource.Literal text }
 
   let private calloutNode (id: string) (tone: ToneVariant) (heading: string) (body: string) : Node<'msg> =
     Fuaran.callout
       id
       { Defaults.callout with
-          Tone = tone
           Heading = Some(TextSource.Literal heading)
           Body = TextSource.Literal body }
+    |> Node.withTone tone
 
   let private metricGrid (id: string) (cols: int) (children: Node<'msg> list) : Node<'msg> =
     Fuaran.gridLayout
@@ -217,30 +216,26 @@ module PatternBankSeeds =
   let private vbox (id: string) (role: BoxRole) (heading: TextSource option) (children: Node<'msg> list) : Node<'msg> =
     Fuaran.box
       id
-      { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 12)
-        Role = role
-        KeepTogether = false
-        BreakBefore = false
-        Heading = heading
-        Children = children }
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 12)
+          Role = role
+          Heading = heading
+          Children = children }
 
   let private hbox (id: string) (children: Node<'msg> list) : Node<'msg> =
     Fuaran.box
       id
-      { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
-        Role = BoxRole.Group
-        KeepTogether = false
-        BreakBefore = false
-        Heading = None
-        Children = children }
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+          Role = BoxRole.Group
+          Children = children }
 
   let private ctaButton (id: string) (label: string) : Node<'msg> =
-    Fuaran.button
+    Fuaran.primaryButton
       id
       { Defaults.button with
           Label = TextSource.Literal label
-          OnClick = Action.navigate "cta"
-          Variant = ButtonVariant.Primary }
+          OnClick = Action.navigate "cta" }
 
   /// The playground's catalogue – its builders load a fixed exemplar tree and
   /// ignore hole values (the playground edits the tree by prompt afterwards).
@@ -420,7 +415,7 @@ module PatternBankSeeds =
           fun v ->
             vbox
               "dash"
-              BoxRole.Dashboard
+              BoxRole.Section
               (Some(TextSource.Literal(strOf v "title" "Q3 performance")))
               [ hbox "dash-strip" [ metricNode "d0" "Revenue" 128000.0; metricNode "d1" "Orders" 1318.0 ] ] }
       { Id = "hero"
@@ -506,6 +501,6 @@ module PatternBankSeeds =
           fun v ->
             vbox
               "cd"
-              BoxRole.Dashboard
+              BoxRole.Section
               (Some(TextSource.Literal(strOf v "title" "Revenue")))
               [ computeMetric "cd-m" "Revenue by region" ] } ]

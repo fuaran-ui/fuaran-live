@@ -51,6 +51,10 @@
     <Compile Include="..\shared\Brand.fs">
       <Link>shared\Brand.fs</Link>
     </Compile>
+    <!-- Host theme-mount seam (<style> custom properties + ChartStyle installer). -->
+    <Compile Include="..\shared\ThemeMount.fs">
+      <Link>shared\ThemeMount.fs</Link>
+    </Compile>
     <!-- The small JS interop helpers (Phase 2081) - one definition each, shared
          with the playground. No key, no provider origin: its one network helper
          reads a same-origin artefact as text. -->
@@ -148,6 +152,8 @@
          below shipped its fable/ sources - docs/tier-pin.md has the history). -->
     <PackageReference Include="Fuaran.UI" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Renderer" Version="$(FuaranUIVersion)" />
+    <!-- Pure-Fuaran MVU adapter (TreeView, Children, Live.treesWith). -->
+    <PackageReference Include="Fuaran.UI.MVU" Version="$(FuaranUIVersion)" />
     <!-- Feliz interop for the renderer (Phase 2903): since 0.110.0 (Phase 2514)
          the renderer returns its own opaque RenderedElement, and this package's
          Rendered.toReact turns it into a Feliz ReactElement at the boundary
@@ -217,6 +223,9 @@
          and can sit below it (NU1605). -->
     <PackageReference Include="FSharp.Core" Version="$(FSharpCoreVersion)" />
     <PackageReference Include="Fable.Core" Version="$(FableCoreVersion)" />
+    <PackageReference Include="Fuaran.MVU" Version="$(FuaranMvuVersion)" />
+    <PackageReference Include="Fuaran.MVU.React" Version="$(FuaranMvuVersion)" />
+    <PackageReference Include="Fuaran.MVU.Browser" Version="$(FuaranMvuVersion)" />
     <PackageReference Include="Fable.Elmish" Version="$(FableElmishVersion)" />
     <PackageReference Include="Fable.Elmish.React" Version="$(FableElmishReactVersion)" />
     <PackageReference Include="Feliz" Version="$(FelizVersion)" />

@@ -226,22 +226,22 @@ let private widgetNode (i: int) (w: Engine.Widget) : Node<unit> =
       { Defaults.metric with
           Label = TextSource.Literal l
           Value = Binding.Static(Some(float v))
-          Format = CellFormat.Number(Some 0, None)
-          Tone = ToneVariant.Brand }
+          Format = CellFormat.Number(Some 0, None) }
+    |> Node.withTone ToneVariant.Brand
   | Engine.WCallout(h, b) ->
     Fuaran.callout
       (sprintf "wv-w-%d" i)
       { Defaults.callout with
           Heading = Some(TextSource.Literal h)
-          Body = TextSource.Literal b
-          Tone = ToneVariant.Default }
+          Body = TextSource.Literal b }
+    |> Node.withTone ToneVariant.Default
   | Engine.WTicker(l, s) ->
     Fuaran.callout
       (sprintf "wv-w-%d" i)
       { Defaults.callout with
           Heading = Some(TextSource.Literal l)
-          Body = TextSource.Literal s
-          Tone = ToneVariant.Success }
+          Body = TextSource.Literal s }
+    |> Node.withTone ToneVariant.Success
 
 let private slotView (i: int) (slot: Engine.Slot) : ReactElement =
   match slot with

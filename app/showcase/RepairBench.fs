@@ -201,40 +201,43 @@ let private uiCard (id: string) (heading: string) (children: Node<'msg> list) : 
     id
     { Defaults.box with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
-        Role = BoxRole.Card
+        Role = BoxRole.Section
         Heading = Some(TextSource.Literal heading)
         Children = children }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
-let private uiButton (id: string) (label: string) (variant: ButtonVariant) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+let private uiButton
+  (id: string)
+  (label: string)
+  (ctor: string -> ButtonSpec<'msg> -> Node<'msg>)
+  (msg: 'msg)
+  : Node<'msg> =
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = variant
         OnClick = Action.dispatch msg }
 
-let private uiBadge (id: string) (label: string) (variant: BadgeVariant) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = variant }
+let private uiBadge (id: string) (label: string) (tone: ToneVariant) : Node<'msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
 let private uiFact (id: string) (label: string) (value: string) (tone: ToneVariant) (emphasis: bool) : Node<'msg> =
   Fuaran.factSpec
     id
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Literal value
-        Tone = tone
-        Emphasis = emphasis }
+        Value = TextSource.Literal value }
+  |> Node.withTone tone
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 let private uiCallout (id: string) (tone: ToneVariant) (heading: string) (body: string) : Node<'msg> =
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = Some(TextSource.Literal heading)
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
 let private uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
   Fuaran.table
@@ -268,8 +271,8 @@ let comparisonTree (result: BenchResult) : Node<unit> =
         [ uiRow
             "rb-strict-badges"
             8
-            [ uiBadge "rb-strict-mode" "Recovery.Off" BadgeVariant.Info
-              uiBadge "rb-strict-status" "ACCEPTED" BadgeVariant.Success ]
+            [ uiBadge "rb-strict-mode" "Recovery.Off" ToneVariant.Info
+              uiBadge "rb-strict-status" "ACCEPTED" ToneVariant.Success ]
           uiRow
             "rb-strict-facts"
             12
@@ -292,8 +295,8 @@ let comparisonTree (result: BenchResult) : Node<unit> =
         [ uiRow
             "rb-strict-badges"
             8
-            [ uiBadge "rb-strict-mode" "Recovery.Off" BadgeVariant.Info
-              uiBadge "rb-strict-status" "REFUSED" BadgeVariant.Critical ]
+            [ uiBadge "rb-strict-mode" "Recovery.Off" ToneVariant.Info
+              uiBadge "rb-strict-status" "REFUSED" ToneVariant.Critical ]
           uiRow
             "rb-strict-facts"
             12
@@ -310,12 +313,12 @@ let comparisonTree (result: BenchResult) : Node<unit> =
       let badgeLabel, badgeVar, heading, summary =
         if List.isEmpty applied then
           "IDENTITY (NO-OP)",
-          BadgeVariant.Info,
+          ToneVariant.Info,
           "Already well-formed",
           "JsonDecode.repair returned the input unchanged with 0 rules applied."
         else
           "REPAIRED & DECODED",
-          BadgeVariant.Success,
+          ToneVariant.Success,
           sprintf "Recovered via %d catalogue rule(s)" applied.Length,
           "Repaired text passed strict JsonDecode.decodeNodeObj and re-encoded to canonical wire bytes."
 
@@ -326,7 +329,7 @@ let comparisonTree (result: BenchResult) : Node<unit> =
             "rb-repair-badges"
             8
             [ uiBadge "rb-repair-status" badgeLabel badgeVar
-              uiBadge "rb-repair-ver" (sprintf "Catalogue v%d" result.CatalogueVersion) BadgeVariant.Brand ]
+              uiBadge "rb-repair-ver" (sprintf "Catalogue v%d" result.CatalogueVersion) ToneVariant.Brand ]
           uiRow
             "rb-repair-facts"
             12
@@ -347,8 +350,8 @@ let comparisonTree (result: BenchResult) : Node<unit> =
         [ uiRow
             "rb-repair-badges"
             8
-            [ uiBadge "rb-repair-status" "SCHEMA REFUSED" BadgeVariant.Warning
-              uiBadge "rb-repair-ver" (sprintf "Catalogue v%d" result.CatalogueVersion) BadgeVariant.Brand ]
+            [ uiBadge "rb-repair-status" "SCHEMA REFUSED" ToneVariant.Warning
+              uiBadge "rb-repair-ver" (sprintf "Catalogue v%d" result.CatalogueVersion) ToneVariant.Brand ]
           uiRow
             "rb-repair-facts"
             12
@@ -369,8 +372,8 @@ let comparisonTree (result: BenchResult) : Node<unit> =
         [ uiRow
             "rb-repair-badges"
             8
-            [ uiBadge "rb-repair-status" "NOT REPAIRABLE" BadgeVariant.Critical
-              uiBadge "rb-repair-ver" (sprintf "Catalogue v%d" result.CatalogueVersion) BadgeVariant.Brand ]
+            [ uiBadge "rb-repair-status" "NOT REPAIRABLE" ToneVariant.Critical
+              uiBadge "rb-repair-ver" (sprintf "Catalogue v%d" result.CatalogueVersion) ToneVariant.Brand ]
           uiRow
             "rb-repair-facts"
             12
@@ -443,11 +446,11 @@ let private RepairBenchView () : ReactElement =
     |> List.map (fun p ->
       let variant =
         if p.Id = selectedId then
-          ButtonVariant.Primary
+          Fuaran.primaryButton
         elif p.Category.StartsWith "Refused" then
-          ButtonVariant.Tertiary
+          Fuaran.tertiaryButton
         else
-          ButtonVariant.Secondary
+          Fuaran.secondaryButton
 
       uiButton ("rb-preset-" + p.Id) p.Label variant (Msg.SelectPreset p.Id))
 
@@ -460,7 +463,7 @@ let private RepairBenchView () : ReactElement =
           [ uiButton
               "rb-adopt-canon"
               "Load canonical output as input (test idempotence)"
-              ButtonVariant.Secondary
+              Fuaran.secondaryButton
               (Msg.AdoptCanonical canonicalWire) ] ]
     | _ -> []
 
@@ -509,8 +512,7 @@ let private RepairBenchView () : ReactElement =
 
   let previewContent =
     match result.Repaired with
-    | RepairVerdict.RepairedAndDecoded(_, _, recoveredNode, _) ->
-      [ Exhibit.renderStatic recoveredNode ]
+    | RepairVerdict.RepairedAndDecoded(_, _, recoveredNode, _) -> [ Exhibit.renderStatic recoveredNode ]
     | RepairVerdict.RepairedButSchemaRefused(_, _, schemaErr) ->
       [ renderTree
           ignore

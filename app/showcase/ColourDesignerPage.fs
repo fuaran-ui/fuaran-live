@@ -231,8 +231,8 @@ let private buildPreviewChromeTree (model: StudioModel) : Node<unit> =
                   Label =
                     TextSource.Literal(
                       sprintf "%s · %s" (SurfacePolarity.toString chromePalette.Polarity) model.SelectedGrammarId
-                    )
-                  Variant = BadgeVariant.Brand }
+                    ) }
+            |> Node.withTone ToneVariant.Brand
             Fuaran.text
               "cd-preview-chrome-note"
               (sprintf
@@ -274,22 +274,18 @@ let private buildPreviewCanvasTree (model: StudioModel) : Node<unit> * Node<unit
                 { Defaults.box with
                     Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
                     Children =
-                      [ Fuaran.button
+                      [ Fuaran.primaryButton
                           "cd-preview-btn-brand"
                           { Defaults.button with
-                              Label = TextSource.Literal "Brand Primary"
-                              Variant = ButtonVariant.Primary }
-                        |> Node.withTone ToneVariant.Brand
-                        Fuaran.button
+                              Label = TextSource.Literal "Brand Primary" }
+                        Fuaran.secondaryButton
                           "cd-preview-btn-secondary"
                           { Defaults.button with
-                              Label = TextSource.Literal "Secondary"
-                              Variant = ButtonVariant.Secondary }
-                        Fuaran.button
+                              Label = TextSource.Literal "Secondary" }
+                        Fuaran.destructiveButton
                           "cd-preview-btn-critical"
                           { Defaults.button with
-                              Label = TextSource.Literal "Critical"
-                              Variant = ButtonVariant.Destructive } ] }
+                              Label = TextSource.Literal "Critical" } ] }
               Fuaran.box
                 "cd-preview-metrics"
                 { Defaults.box with
@@ -300,15 +296,15 @@ let private buildPreviewCanvasTree (model: StudioModel) : Node<unit> * Node<unit
                           { Defaults.metric with
                               Label = TextSource.Literal "Resolved slots"
                               Value = Binding.Static(Some(float (ResolvedTheme.colourValueCount model.Resolved)))
-                              Format = CellFormat.Number(Some 0, None)
-                              Tone = ToneVariant.Brand }
+                              Format = CellFormat.Number(Some 0, None) }
+                        |> Node.withTone ToneVariant.Brand
                         Fuaran.metric
                           "cd-preview-metric-cvd"
                           { Defaults.metric with
                               Label = TextSource.Literal "Min adj CVD ΔE"
                               Value = Binding.Static(Some model.ChartBaselineCvdDeltaE)
-                              Format = CellFormat.Number(Some 1, None)
-                              Tone = ToneVariant.Success }
+                              Format = CellFormat.Number(Some 1, None) }
+                        |> Node.withTone ToneVariant.Success
                         Fuaran.metric
                           "cd-preview-metric-vars"
                           { Defaults.metric with
@@ -325,11 +321,11 @@ let private buildPreviewCanvasTree (model: StudioModel) : Node<unit> * Node<unit
             [ Fuaran.callout
                 "cd-preview-callout"
                 { Defaults.callout with
-                    Tone = ToneVariant.Info
                     Heading = Some(TextSource.Literal "Sunken Surface Specimen")
                     Body =
                       TextSource.Literal
                         "All tone ramps, borders, focus rings, and chart series update deterministically from the compiled ResolvedTheme." }
+              |> Node.withTone ToneVariant.Info
               Fuaran.chart
                 "cd-preview-chart"
                 { Defaults.chart with

@@ -90,7 +90,9 @@ let defaultParams: FrameParams =
 // ─── state keys & 2D elevation coordinate mapping ────────────────────────────
 
 let cameraPrefix = "vp3d-cam"
-let cameraKeys: CameraManipulationKeys = CameraManipulationKeys.withPrefix cameraPrefix
+
+let cameraKeys: CameraManipulationKeys =
+  CameraManipulationKeys.withPrefix cameraPrefix
 
 let keyProjection = "vp3d.projection"
 let keyShading = "vp3d.shading"
@@ -137,8 +139,13 @@ let private clamp (lo: float) (hi: float) (v: float) : float =
 let handleCoordsFromParams (p: FrameParams) : float * float * float * float =
   let eaveX = clamp minEaveX maxEaveX (elevCenterX + (p.Span * 0.5) * elevScale)
   let eaveY = clamp minEaveY maxEaveY (elevGroundY - p.EaveHeight * elevScale)
-  let ridgeY = clamp minRidgeY maxRidgeY (elevGroundY - (p.EaveHeight + p.RidgeRise) * elevScale)
-  let bayX = clamp bayTrackMinX bayTrackMaxX (bayTrackMinX + (p.BayDepth - bayMinM) * bayScale)
+
+  let ridgeY =
+    clamp minRidgeY maxRidgeY (elevGroundY - (p.EaveHeight + p.RidgeRise) * elevScale)
+
+  let bayX =
+    clamp bayTrackMinX bayTrackMaxX (bayTrackMinX + (p.BayDepth - bayMinM) * bayScale)
+
   eaveX, eaveY, ridgeY, bayX
 
 /// Convert 2D elevation viewBox handle coordinates `(eaveX, eaveY, ridgeY, bayX)`
@@ -184,7 +191,10 @@ let profileHandles: DrawingHandle list =
     { Fuaran.drawingHandle "bay-handle" "Bay depth" (Some keyBayX) None with
         X = Some defaultBayX
         Y = Some bayTrackY
-        XBounds = Some { Min = bayTrackMinX; Max = bayTrackMaxX }
+        XBounds =
+          Some
+            { Min = bayTrackMinX
+              Max = bayTrackMaxX }
         HitRadius = Some 4.5
         Step = Some 1.0 } ]
 
@@ -410,7 +420,10 @@ let buildScene3D (p: FrameParams) (shading: ShadingMode) : Scene3D =
       |> Style3D.withStroke "#cbd5e1"
       |> Style3D.withStrokeWidth 0.24
       |> Style3D.withOpacity (if isWireframe then 0.38 else 0.55)
-      |> (if isWireframe then Style3D.withoutFill else Style3D.withFill "#f1f5f9")
+      |> (if isWireframe then
+            Style3D.withoutFill
+          else
+            Style3D.withFill "#f1f5f9")
 
     Primitive3D.planePatch (Vec3.create 0.0 0.0 0.0) Vec3.unitY gridHalfX gridHalfZ 8 st
 
@@ -550,7 +563,10 @@ let buildScene3D (p: FrameParams) (shading: ShadingMode) : Scene3D =
         (6.4, 0.0)
         { dimLabelStyle with
             TextAnchor = Some TextAnchor.Start }
-      Primitive3D.segment (Vec3.create heightX 0.03 zStart) (Vec3.create heightX 0.03 (zStart + p.BayDepth)) dimLineStyle
+      Primitive3D.segment
+        (Vec3.create heightX 0.03 zStart)
+        (Vec3.create heightX 0.03 (zStart + p.BayDepth))
+        dimLineStyle
       Primitive3D.label
         (Vec3.create heightX 0.03 (zStart + p.BayDepth * 0.5))
         (TextSource.Literal(sprintf "Bay %.2f m" p.BayDepth))
@@ -625,7 +641,13 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
           yield Shape.Line(8.0, round2 y, 92.0, round2 y, drawPaint None (Some "#e2e8f0") (Some 0.25) (Some 0.9))
       // Centerline
       yield
-        Shape.Line(elevCenterX, 7.5, elevCenterX, elevGroundY + 1.5, drawPaint None (Some "#94a3b8") (Some 0.3) (Some 0.7))
+        Shape.Line(
+          elevCenterX,
+          7.5,
+          elevCenterX,
+          elevGroundY + 1.5,
+          drawPaint None (Some "#94a3b8") (Some 0.3) (Some 0.7)
+        )
       // Ground slab baseline
       yield Shape.Line(8.0, elevGroundY, 92.0, elevGroundY, drawPaint None (Some "#334155") (Some 0.7) None) ]
 
@@ -666,8 +688,20 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
         drawPaint None (Some "#1d4ed8") (Some 1.1) None
       )
       // Tie chord, king post, and diagonal struts
-      Shape.Line(round2 leftX, round2 eaveY, round2 rightX, round2 eaveY, drawPaint None (Some "#334155") (Some 0.7) None)
-      Shape.Line(elevCenterX, round2 eaveY, elevCenterX, round2 ridgeY, drawPaint None (Some "#475569") (Some 0.65) None)
+      Shape.Line(
+        round2 leftX,
+        round2 eaveY,
+        round2 rightX,
+        round2 eaveY,
+        drawPaint None (Some "#334155") (Some 0.7) None
+      )
+      Shape.Line(
+        elevCenterX,
+        round2 eaveY,
+        elevCenterX,
+        round2 ridgeY,
+        drawPaint None (Some "#475569") (Some 0.65) None
+      )
       Shape.Line(
         elevCenterX,
         round2 eaveY,
@@ -684,20 +718,8 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
       ) ]
 
   let bayGauge =
-    [ Shape.Line(
-        bayTrackMinX,
-        bayTrackY,
-        bayTrackMaxX,
-        bayTrackY,
-        drawPaint None (Some "#cbd5e1") (Some 1.2) None
-      )
-      Shape.Line(
-        bayTrackMinX,
-        bayTrackY,
-        round2 bayX,
-        bayTrackY,
-        drawPaint None (Some "#0d9488") (Some 1.4) None
-      )
+    [ Shape.Line(bayTrackMinX, bayTrackY, bayTrackMaxX, bayTrackY, drawPaint None (Some "#cbd5e1") (Some 1.2) None)
+      Shape.Line(bayTrackMinX, bayTrackY, round2 bayX, bayTrackY, drawPaint None (Some "#0d9488") (Some 1.4) None)
       Shape.Label(
         bayTrackMinX - 2.0,
         bayTrackY + 1.0,
@@ -845,48 +867,56 @@ let private resetGeometryAction: Action<obj> =
 // ─── pure Fuaran.UI composition helpers (zero raw HTML) ──────────────────────
 
 let private uiButton (id: string) (label: string) (active: bool) (action: Action<obj>) : Node<obj> =
-  Fuaran.button
+  let ctor =
+    if active then
+      Fuaran.primaryButton
+    else
+      Fuaran.secondaryButton
+
+  ctor
     id
     { Defaults.button<obj> with
         Label = TextSource.Literal label
-        Variant = if active then ButtonVariant.Primary else ButtonVariant.Secondary
         OnClick = action }
 
 let private uiRow (id: string) (gap: int) (children: Node<obj> list) : Node<obj> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<obj> with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 let private uiStack (id: string) (gap: int) (children: Node<obj> list) : Node<obj> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<obj> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 let private uiCard (id: string) (heading: string) (children: Node<obj> list) : Node<obj> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
-      Role = BoxRole.Card
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal heading)
-      Children = children }
+    { Defaults.box<obj> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = children }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 let private uiTable (id: string) (headers: string list) (rows: string list list) : Node<obj> =
   let esc (s: string) = s.Replace("|", "\\|")
   let hdrLine = "| " + String.concat " | " (headers |> List.map esc) + " |"
-  let sepLine = "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
-  let bodyLines = rows |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
+  let sepLine =
+    "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
+
+  let bodyLines =
+    rows
+    |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+
   Fuaran.markdown id (String.concat "\n" (hdrLine :: sepLine :: bodyLines))
 
 // ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
@@ -972,7 +1002,6 @@ let private Viewport3DView () : ReactElement =
     Fuaran.callout
       "vp3d-status"
       { Defaults.callout with
-          Tone = ToneVariant.Info
           Heading = Some(TextSource.Literal(sprintf "%s · %s" projLabel shadingLabel))
           Body =
             TextSource.Literal(
@@ -999,13 +1028,21 @@ let private Viewport3DView () : ReactElement =
     uiStack "vp3d-workspace" 10 [ toolbarModeRow; toolbarPresetRow; stagesRow; statusCallout ]
 
   let metricRows =
-    [ [ "Clear Span"; sprintf "%.2f m" metrics.Span; "Driven by 2D Eave handle (`vp3d.profile.eaveX`)" ]
-      [ "Eave Height"; sprintf "%.2f m" metrics.EaveHeight; "Driven by 2D Eave handle (`vp3d.profile.eaveY`)" ]
+    [ [ "Clear Span"
+        sprintf "%.2f m" metrics.Span
+        "Driven by 2D Eave handle (`vp3d.profile.eaveX`)" ]
+      [ "Eave Height"
+        sprintf "%.2f m" metrics.EaveHeight
+        "Driven by 2D Eave handle (`vp3d.profile.eaveY`)" ]
       [ "Ridge Height"
         sprintf "%.2f m (rise %.2f m)" metrics.RidgeHeight metrics.RidgeRise
         "Driven by 2D Ridge handle (`vp3d.profile.ridgeY`)" ]
-      [ "Roof Pitch"; sprintf "%.1f°" metrics.RoofPitchDeg; "Exact `atan2(ridgeRise, span / 2)`" ]
-      [ "Rafter Length"; sprintf "%.2f m per slope" metrics.RafterLength; "Hypotenuse from eave to ridge" ]
+      [ "Roof Pitch"
+        sprintf "%.1f°" metrics.RoofPitchDeg
+        "Exact `atan2(ridgeRise, span / 2)`" ]
+      [ "Rafter Length"
+        sprintf "%.2f m per slope" metrics.RafterLength
+        "Hypotenuse from eave to ridge" ]
       [ "Bay Depth & Total Length"
         sprintf "%.2f m × %d bays = %.2f m" metrics.BayDepth metrics.Bays metrics.TotalLength
         "Driven by 2D Bay handle (`vp3d.profile.bayX`) & bay toggle" ]

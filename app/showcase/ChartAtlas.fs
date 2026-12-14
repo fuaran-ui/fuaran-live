@@ -114,10 +114,7 @@ let private telemetrySeedJVal: JVal =
 
 let telemetrySource: Binding<Map<string, obj> seq> =
   Binding.Transform(
-    TransformSource.Live(
-      Binding.State("ca.telemetry", Some telemetrySeedJVal),
-      DataSource.Embedded telemetryTable
-    ),
+    TransformSource.Live(Binding.State("ca.telemetry", Some telemetrySeedJVal), DataSource.Embedded telemetryTable),
     [],
     None
   )
@@ -137,33 +134,105 @@ type SurplusCell =
 /// rendered SVG).
 let surplusCells: SurplusCell list =
   [ // North
-    { Month = "Jan"; Region = "North"; Surplus = Some 18.0; Withheld = false }
-    { Month = "Feb"; Region = "North"; Surplus = Some 11.0; Withheld = false }
-    { Month = "Mar"; Region = "North"; Surplus = Some 26.0; Withheld = false }
-    { Month = "Apr"; Region = "North"; Surplus = Some 9.0; Withheld = false }
-    { Month = "May"; Region = "North"; Surplus = Some -6.0; Withheld = false }
-    { Month = "Jun"; Region = "North"; Surplus = Some 14.0; Withheld = false }
+    { Month = "Jan"
+      Region = "North"
+      Surplus = Some 18.0
+      Withheld = false }
+    { Month = "Feb"
+      Region = "North"
+      Surplus = Some 11.0
+      Withheld = false }
+    { Month = "Mar"
+      Region = "North"
+      Surplus = Some 26.0
+      Withheld = false }
+    { Month = "Apr"
+      Region = "North"
+      Surplus = Some 9.0
+      Withheld = false }
+    { Month = "May"
+      Region = "North"
+      Surplus = Some -6.0
+      Withheld = false }
+    { Month = "Jun"
+      Region = "North"
+      Surplus = Some 14.0
+      Withheld = false }
     // Highlands
-    { Month = "Jan"; Region = "Highlands"; Surplus = Some 34.0; Withheld = false }
-    { Month = "Feb"; Region = "Highlands"; Surplus = Some 29.0; Withheld = false }
-    { Month = "Mar"; Region = "Highlands"; Surplus = Some 41.0; Withheld = false }
-    { Month = "Apr"; Region = "Highlands"; Surplus = Some 15.0; Withheld = false }
-    { Month = "May"; Region = "Highlands"; Surplus = Some 4.0; Withheld = false }
-    { Month = "Jun"; Region = "Highlands"; Surplus = Some 22.0; Withheld = false }
+    { Month = "Jan"
+      Region = "Highlands"
+      Surplus = Some 34.0
+      Withheld = false }
+    { Month = "Feb"
+      Region = "Highlands"
+      Surplus = Some 29.0
+      Withheld = false }
+    { Month = "Mar"
+      Region = "Highlands"
+      Surplus = Some 41.0
+      Withheld = false }
+    { Month = "Apr"
+      Region = "Highlands"
+      Surplus = Some 15.0
+      Withheld = false }
+    { Month = "May"
+      Region = "Highlands"
+      Surplus = Some 4.0
+      Withheld = false }
+    { Month = "Jun"
+      Region = "Highlands"
+      Surplus = Some 22.0
+      Withheld = false }
     // Coast (Mar absent/null)
-    { Month = "Jan"; Region = "Coast"; Surplus = Some -14.0; Withheld = false }
-    { Month = "Feb"; Region = "Coast"; Surplus = Some -8.0; Withheld = false }
-    { Month = "Mar"; Region = "Coast"; Surplus = None; Withheld = false }
-    { Month = "Apr"; Region = "Coast"; Surplus = Some 19.0; Withheld = false }
-    { Month = "May"; Region = "Coast"; Surplus = Some 31.0; Withheld = false }
-    { Month = "Jun"; Region = "Coast"; Surplus = Some 38.0; Withheld = false }
+    { Month = "Jan"
+      Region = "Coast"
+      Surplus = Some -14.0
+      Withheld = false }
+    { Month = "Feb"
+      Region = "Coast"
+      Surplus = Some -8.0
+      Withheld = false }
+    { Month = "Mar"
+      Region = "Coast"
+      Surplus = None
+      Withheld = false }
+    { Month = "Apr"
+      Region = "Coast"
+      Surplus = Some 19.0
+      Withheld = false }
+    { Month = "May"
+      Region = "Coast"
+      Surplus = Some 31.0
+      Withheld = false }
+    { Month = "Jun"
+      Region = "Coast"
+      Surplus = Some 38.0
+      Withheld = false }
     // Midlands (May withheld by disclosure gate)
-    { Month = "Jan"; Region = "Midlands"; Surplus = Some -28.0; Withheld = false }
-    { Month = "Feb"; Region = "Midlands"; Surplus = Some -19.0; Withheld = false }
-    { Month = "Mar"; Region = "Midlands"; Surplus = Some -5.0; Withheld = false }
-    { Month = "Apr"; Region = "Midlands"; Surplus = Some 12.0; Withheld = false }
-    { Month = "May"; Region = "Midlands"; Surplus = Some 88.5; Withheld = true }
-    { Month = "Jun"; Region = "Midlands"; Surplus = Some 24.0; Withheld = false } ]
+    { Month = "Jan"
+      Region = "Midlands"
+      Surplus = Some -28.0
+      Withheld = false }
+    { Month = "Feb"
+      Region = "Midlands"
+      Surplus = Some -19.0
+      Withheld = false }
+    { Month = "Mar"
+      Region = "Midlands"
+      Surplus = Some -5.0
+      Withheld = false }
+    { Month = "Apr"
+      Region = "Midlands"
+      Surplus = Some 12.0
+      Withheld = false }
+    { Month = "May"
+      Region = "Midlands"
+      Surplus = Some 88.5
+      Withheld = true }
+    { Month = "Jun"
+      Region = "Midlands"
+      Surplus = Some 24.0
+      Withheld = false } ]
 
 let surplusMatrixRows: Map<string, obj> list =
   surplusCells
@@ -249,11 +318,16 @@ let kindLabel (kind: ChartKind) : string =
 let kindNote (kind: ChartKind) : string =
   match kind with
   | ChartKind.Bar -> "Grouped or stacked monthly mix with a 240 GWh reference line and declarative row sort."
-  | ChartKind.Line -> "Multi-series trajectory switching cleanly between categorical months and a continuous ISO-date temporal axis."
-  | ChartKind.Area -> "Translucent area bands with full-contrast series edges, toggling stacked cumulative supply vs overlaid bands."
-  | ChartKind.Scatter -> "Numeric demand vs output (or dated temporal X) with bubble area encoding installed capacity (MW)."
-  | ChartKind.Pie -> "Single-series polar share over total monthly generation, honouring declarative row sort and legend edge."
-  | ChartKind.Heatmap -> "Binned 2D region × month surplus grid: Coast/Mar is absent (null outline), Midlands/May is withheld by gate."
+  | ChartKind.Line ->
+    "Multi-series trajectory switching cleanly between categorical months and a continuous ISO-date temporal axis."
+  | ChartKind.Area ->
+    "Translucent area bands with full-contrast series edges, toggling stacked cumulative supply vs overlaid bands."
+  | ChartKind.Scatter ->
+    "Numeric demand vs output (or dated temporal X) with bubble area encoding installed capacity (MW)."
+  | ChartKind.Pie ->
+    "Single-series polar share over total monthly generation, honouring declarative row sort and legend edge."
+  | ChartKind.Heatmap ->
+    "Binned 2D region × month surplus grid: Coast/Mar is absent (null outline), Midlands/May is withheld by gate."
 
 let private sortOption (order: SortOrder) : ChartSort option =
   match order with
@@ -365,7 +439,11 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           SortBy = None
           LegendPosition = legend
           DataLabels = None
-          XTitle = if temporal then None else Some(TextSource.Literal "Grid demand (GW)")
+          XTitle =
+            if temporal then
+              None
+            else
+              Some(TextSource.Literal "Grid demand (GW)")
           YTitle = Some(TextSource.Literal "Output (GWh)")
           Title =
             Some(
@@ -430,11 +508,16 @@ let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElemen
   Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
 let private uiButton (id: string) (label: string) (active: bool) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+  let ctor =
+    if active then
+      Fuaran.primaryButton
+    else
+      Fuaran.secondaryButton
+
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = if active then ButtonVariant.Primary else ButtonVariant.Secondary
         OnClick = Action.dispatch msg }
 
 let private uiRow (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
@@ -458,23 +541,22 @@ let private uiCard (id: string) (heading: string) (children: Node<'msg> list) : 
     id
     { Defaults.box<'msg> with
         Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
-        Role = BoxRole.Card
+        Role = BoxRole.Section
         Heading = Some(TextSource.Literal heading)
         Children = children }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
-let private uiBadge (id: string) (variant: BadgeVariant) (label: string) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = variant }
+let private uiBadge (id: string) (tone: ToneVariant) (label: string) : Node<'msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
 let private uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<'msg> =
   Fuaran.factSpec
     id
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Literal value
-        Emphasis = emphasis }
+        Value = TextSource.Literal value }
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 let private uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
   Fuaran.table
@@ -491,8 +573,7 @@ let buildAtlasTree (state: AtlasState) : Node<'msg> =
     uiCard
       ("ca-card-" + slug)
       (kindLabel kind)
-      [ buildChartNode state kind
-        Fuaran.text ("ca-note-" + slug) (kindNote kind) ]
+      [ buildChartNode state kind; Fuaran.text ("ca-note-" + slug) (kindNote kind) ]
 
   match state.Focus with
   | AtlasFocus.AllSix ->
@@ -518,13 +599,11 @@ type private Msg =
   | Reset
 
 let private paletteFindings: Palette.PaletteFinding list =
-  Palette.validate Defaults.charts @ Charts.ChartStyle.rampFindings Charts.ChartStyle.defaults
+  Palette.validate Defaults.charts
+  @ Charts.ChartStyle.rampFindings Charts.ChartStyle.defaults
 
 let private controlGroup (id: string) (label: string) (buttons: Node<Msg> list) : Node<Msg> =
-  uiRow
-    id
-    6
-    (uiBadge (id + "-label") BadgeVariant.Neutral label :: buttons)
+  uiRow id 6 (uiBadge (id + "-label") ToneVariant.Default label :: buttons)
 
 let private controlsTree (state: AtlasState) : Node<Msg> =
   let focusRow =
@@ -581,11 +660,7 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
               "Right"
               (state.Legend = ChartLegendPosition.Right)
               (Msg.SetLegend ChartLegendPosition.Right)
-            uiButton
-              "ca-leg-top"
-              "Top"
-              (state.Legend = ChartLegendPosition.Top)
-              (Msg.SetLegend ChartLegendPosition.Top)
+            uiButton "ca-leg-top" "Top" (state.Legend = ChartLegendPosition.Top) (Msg.SetLegend ChartLegendPosition.Top)
             uiButton
               "ca-leg-bottom"
               "Bottom"
@@ -599,11 +674,7 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
         controlGroup
           "ca-labels-group"
           "Labels"
-          [ uiButton
-              "ca-lbl-off"
-              "Off"
-              (state.DataLabels = ChartDataLabels.Off)
-              (Msg.SetDataLabels ChartDataLabels.Off)
+          [ uiButton "ca-lbl-off" "Off" (state.DataLabels = ChartDataLabels.Off) (Msg.SetDataLabels ChartDataLabels.Off)
             uiButton
               "ca-lbl-ends"
               "Ends"
@@ -622,11 +693,10 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
               "Sequential"
               (state.HeatmapScale = HeatmapScaleMode.Sequential)
               (Msg.SetHeatmapScale HeatmapScaleMode.Sequential) ]
-        Fuaran.button
+        Fuaran.tertiaryButton
           "ca-reset"
           { Defaults.button<Msg> with
               Label = TextSource.Literal "Reset"
-              Variant = ButtonVariant.Tertiary
               OnClick = Action.dispatch Msg.Reset } ]
 
   let temporalNote =
@@ -634,11 +704,11 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
       [ Fuaran.callout
           "ca-temporal-note"
           { Defaults.callout with
-              Tone = ToneVariant.Info
               Heading = Some(TextSource.Literal "Temporal X scale orders by date")
               Body =
                 TextSource.Literal
-                  "On Line and Area, switching to Temporal binds the DateType column and clears SortBy automatically (Bar and Pie stay categorical and keep the active sort)." } ]
+                  "On Line and Area, switching to Temporal binds the DateType column and clears SortBy automatically (Bar and Pie stay categorical and keep the active sort)." }
+        |> Node.withTone ToneVariant.Info ]
     else
       []
 
@@ -700,7 +770,15 @@ let private capabilityTable (state: AtlasState) : Node<obj> =
          | HeatmapScaleMode.Diverging -> "Diverging (mid 0); null + withheld"
          | HeatmapScaleMode.Sequential -> "Sequential; null + withheld") ] ]
 
-  uiTable "ca-capability-table" [ "ChartKind"; "X axis"; "Y fields"; "Stacking"; "Row order"; "Active channels" ] rows
+  uiTable
+    "ca-capability-table"
+    [ "ChartKind"
+      "X axis"
+      "Y fields"
+      "Stacking"
+      "Row order"
+      "Active channels" ]
+    rows
 
 let private harmonyTree () : Node<obj> =
   let style = Charts.ChartStyle.defaults
@@ -712,7 +790,10 @@ let private harmonyTree () : Node<obj> =
       12
       [ uiBadge
           "ca-palette-gate"
-          (if gateClean then BadgeVariant.Success else BadgeVariant.Critical)
+          (if gateClean then
+             ToneVariant.Success
+           else
+             ToneVariant.Critical)
           (if gateClean then
              "ChartPalette & ramp gates passed (0 findings)"
            else
@@ -731,10 +812,12 @@ let private harmonyTree () : Node<obj> =
         "OKLCH lightness band (light + dark), C >= 0.10, protan/deutan ΔE >= 6.0, normal ΔE >= 15.0" ]
       [ "Sequential ramp (5)"
         String.concat "  " (Array.toList style.SequentialRamp)
-        "OKLab step ΔE >= 6.0 (full + CVD) and WCAG >= 4.5:1 against RampLabelInk " + style.RampLabelInk ]
+        "OKLab step ΔE >= 6.0 (full + CVD) and WCAG >= 4.5:1 against RampLabelInk "
+        + style.RampLabelInk ]
       [ "Diverging ramp (7)"
         String.concat "  " (Array.toList style.DivergingRamp)
-        "Odd-count midpoint ramp; OKLab step ΔE >= 6.0 and WCAG >= 4.5:1 against " + style.RampLabelInk ] ]
+        "Odd-count midpoint ramp; OKLab step ΔE >= 6.0 and WCAG >= 4.5:1 against "
+        + style.RampLabelInk ] ]
 
   uiStack
     "ca-harmony-root"
@@ -761,10 +844,10 @@ let private ChartAtlasView () : ReactElement =
 
   let wireTargetNode, wireLabel =
     match state.Focus with
-    | AtlasFocus.AllSix ->
-      atlasNode, "Canonical wire JSON — all six Chart nodes with embedded typed tables"
+    | AtlasFocus.AllSix -> atlasNode, "Canonical wire JSON — all six Chart nodes with embedded typed tables"
     | AtlasFocus.Single kind ->
-      buildChartNode state kind, sprintf "Canonical wire JSON — focused %s ChartSpec with embedded typed table" (kindLabel kind)
+      buildChartNode state kind,
+      sprintf "Canonical wire JSON — focused %s ChartSpec with embedded typed table" (kindLabel kind)
 
   let controlsPanel =
     Exhibit.panel

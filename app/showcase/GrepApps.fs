@@ -34,8 +34,8 @@ let private metric (id: string) (label: string) (value: float) (tone: ToneVarian
     id
     { Defaults.metric with
         Label = TextSource.Literal label
-        Value = Binding.Static(Some value)
-        Tone = tone }
+        Value = Binding.Static(Some value) }
+  |> Node.withTone tone
 
 let private card (id: string) (heading: string) (value: string) : Node<unit> =
   Fuaran.card
@@ -48,37 +48,33 @@ let private callout (id: string) (tone: ToneVariant) (heading: string) (body: st
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = Some(TextSource.Literal heading)
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
 let private button (id: string) (label: string) (act: Action<unit>) : Node<unit> =
-  Fuaran.button
+  Fuaran.primaryButton
     id
     { Defaults.button with
         Label = TextSource.Literal label
-        OnClick = act
-        Variant = ButtonVariant.Primary }
+        OnClick = act }
 
 let private gridBox (id: string) (children: Node<unit> list) : Node<unit> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Grid(3, None, Some 8)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Grid(3, None, Some 8)
+        Role = BoxRole.Group
+        Children = children }
 
 let private dash (id: string) (heading: string) (children: Node<unit> list) : Node<unit> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal heading)
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = children }
 
 // ─── The corpus – real app trees, globally-unique node ids ───────────────────
 
@@ -214,9 +210,12 @@ let private factOf (n: Node<unit>) : Fact =
         | _ -> "Box"
 
       k, "Default", (s.Heading |> Option.map txt |> Option.defaultValue ""), false
-    | NodeKind.Metric s -> "Metric", toneStr s.Tone, txt s.Label, false
+    | NodeKind.Metric s ->
+      let t = n.Style |> Option.map _.Tone |> Option.defaultValue ToneVariant.Default
+      "Metric", toneStr t, txt s.Label, false
     | NodeKind.Callout s ->
-      "Callout", toneStr s.Tone, (s.Heading |> Option.map txt |> Option.defaultValue "") + " " + txt s.Body, false
+      let t = n.Style |> Option.map _.Tone |> Option.defaultValue ToneVariant.Default
+      "Callout", toneStr t, (s.Heading |> Option.map txt |> Option.defaultValue "") + " " + txt s.Body, false
     | NodeKind.Markdown s -> "Markdown", "Default", txt s.Text, false
     | NodeKind.Heading s -> "Heading", "Default", txt s.Text, false
     | NodeKind.Button s -> "Button", "Default", txt s.Label, dispatches s.OnClick
@@ -249,7 +248,7 @@ let private dashboardWide (app: App) : string list =
   flatten app.Tree
   |> List.filter (fun n ->
     match n.Kind with
-    | NodeKind.Box s -> s.Role = BoxRole.Dashboard && List.length s.Children >= 3
+    | NodeKind.Box s -> s.Role = BoxRole.Section && List.length s.Children >= 3
     | _ -> false)
   |> List.map idOf
 
@@ -272,19 +271,19 @@ let private chips: Chip list =
       Match = byFact (fun f -> f.Kind = "Button") }
     { Key = "critical"
       Label = "tone: Critical"
-      Predicate = "$..* [ kind.tone == \"Critical\" ]"
+      Predicate = "$..* [ style.tone == \"Critical\" ]"
       Match = byFact (fun f -> f.Tone = "Critical") }
     { Key = "brand"
       Label = "tone: Brand"
-      Predicate = "$..* [ kind.tone == \"Brand\" ]"
+      Predicate = "$..* [ style.tone == \"Brand\" ]"
       Match = byFact (fun f -> f.Tone = "Brand") }
     { Key = "dispatch"
       Label = "dispatches: an action"
       Predicate = "$..* [ kind.$type == \"Button\" && onClick != Chain[] ]"
       Match = byFact (fun f -> f.Dispatches) }
     { Key = "dash3"
-      Label = "children-of: Dashboard >= 3"
-      Predicate = "$..[ role == \"Dashboard\" && children.length >= 3 ]"
+      Label = "children-of: Section >= 3"
+      Predicate = "$..[ role == \"Section\" && children.length >= 3 ]"
       Match = dashboardWide } ]
 
 // ─── DOM glow for matched nodes ───────────────────────────────────────────────

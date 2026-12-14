@@ -131,7 +131,7 @@ let panel (state: PanelState) : Node<'Msg> =
           [ Fuaran.callout
               "ds-conformance"
               { Defaults.callout with
-                  Tone = tone
                   Heading = Some(TextSource.Literal heading)
                   Body = TextSource.Literal body }
+            |> Node.withTone tone
             Fuaran.markdown "ds-conformance-note" note ] }

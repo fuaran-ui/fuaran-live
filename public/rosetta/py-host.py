@@ -135,14 +135,13 @@ def _model(h):
                             _metric("rosetta-m-c", h["labelC"], h["valueC"]),
                         ],
                         "layout": {"$type": "Flex", "direction": "Horizontal", "wrap": True},
-                        "role": "Group",
                     },
                 }
             ],
             "heading": "Revenue snapshot",
             # `wrap` at its default (False) is not on the canonical wire.
             "layout": {"$type": "Flex", "direction": "Vertical"},
-            "role": "Dashboard",
+            "role": "Section",
         },
     }
 

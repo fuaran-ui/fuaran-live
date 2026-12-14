@@ -68,23 +68,22 @@ let private kSlide = "catalog.slide"
 let private slide (id: string) (heading: string) (blurb: string) (price: string) (badge: string) : Node<obj> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
-      Role = BoxRole.Card
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal heading)
-      Children =
-        [ Fuaran.badge
-            (id + "-badge")
-            { Label = TextSource.Literal badge
-              Variant = BadgeVariant.Info }
-          Fuaran.markdown (id + "-blurb") blurb
-          Fuaran.factSpec
-            (id + "-price")
-            { Defaults.fact with
-                Label = TextSource.Literal "From"
-                Value = TextSource.Literal price
-                Emphasis = true } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children =
+          [ Fuaran.badge (id + "-badge") { Label = TextSource.Literal badge }
+            |> Node.withTone ToneVariant.Info
+            Fuaran.markdown (id + "-blurb") blurb
+            Fuaran.factSpec
+              (id + "-price")
+              { Defaults.fact with
+                  Label = TextSource.Literal "From"
+                  Value = TextSource.Literal price }
+            |> Node.withEmphasis Emphasis.Loud ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 let private cases: SwitchCase<obj> list =
   [ { Match = Some "loom"

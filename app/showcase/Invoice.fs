@@ -142,8 +142,8 @@ let private amountRow (id: string) (label: string) (value: float) (emphasis: boo
     { Defaults.labelValueRow with
         Label = TextSource.Literal label
         Value = Binding.Static(Some value)
-        Format = CellFormat.Currency("GBP", None, None)
-        Emphasis = emphasis }
+        Format = CellFormat.Currency("GBP", None, None) }
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 /// The totals block. `keepTogether` is the clearest instance of the charter's
 /// irreducibility test: a host laying out pages sees three label/value rows and
@@ -151,65 +151,66 @@ let private amountRow (id: string) (label: string) (value: float) (emphasis: boo
 let private totals: Node<obj> =
   Fuaran.box
     "inv-totals"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
-      Role = BoxRole.Card
-      KeepTogether = true
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Total due")
-      Children =
-        [ amountRow "inv-net" "Net" net false
-          amountRow "inv-vat" "VAT at 20%" vat false
-          amountRow "inv-gross" "Total including VAT" gross true ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
+        Role = BoxRole.Section
+        KeepTogether = true
+        Heading = Some(TextSource.Literal "Total due")
+        Children =
+          [ amountRow "inv-net" "Net" net false
+            amountRow "inv-vat" "VAT at 20%" vat false
+            amountRow "inv-gross" "Total including VAT" gross true ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 /// The terms. `breakBefore` — a fresh page. There is no break-AFTER anywhere in
 /// the language, because a break after the totals IS a break before this.
 let private terms: Node<obj> =
   Fuaran.box
     "inv-terms"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = true
-      Heading = Some(TextSource.Literal "Terms")
-      Children =
-        [ Fuaran.markdown
-            "inv-terms-body"
-            "Payment is due 30 days from the invoice date. Interest accrues at 4% above base on any sum outstanding after that date, calculated daily. Please quote the reference **INV-2026-0417** with your remittance; a payment we cannot attribute is held unallocated and does not stop interest running.\n\nWork is delivered against the statement of work of 4 August 2026. Change requests are quoted separately and do not vary these terms."
-          Fuaran.markdown
-            "inv-terms-bank"
-            "**Remit to** — Sort code 04-00-72, account 41180245, reference INV-2026-0417. For payments from outside the United Kingdom, IBAN GB29 NWBK 6016 1331 9268 19." ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        BreakBefore = true
+        Heading = Some(TextSource.Literal "Terms")
+        Children =
+          [ Fuaran.markdown
+              "inv-terms-body"
+              "Payment is due 30 days from the invoice date. Interest accrues at 4% above base on any sum outstanding after that date, calculated daily. Please quote the reference **INV-2026-0417** with your remittance; a payment we cannot attribute is held unallocated and does not stop interest running.\n\nWork is delivered against the statement of work of 4 August 2026. Change requests are quoted separately and do not vary these terms."
+            Fuaran.markdown
+              "inv-terms-bank"
+              "**Remit to** — Sort code 04-00-72, account 41180245, reference INV-2026-0417. For payments from outside the United Kingdom, IBAN GB29 NWBK 6016 1331 9268 19." ] }
 
 let private header: Node<obj> =
   Fuaran.box
     "inv-head"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
-      Role = BoxRole.Group
-      KeepTogether = true
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Invoice INV-2026-0417")
-      Children =
-        [ Fuaran.factSpec
-            "inv-to"
-            { Defaults.fact with
-                Label = TextSource.Literal "Billed to"
-                Value = TextSource.Literal "Riverside Analytics Ltd, 14 Clyde Street, Glasgow" }
-          Fuaran.factSpec
-            "inv-date"
-            { Defaults.fact with
-                Label = TextSource.Literal "Invoice date"
-                Value = TextSource.Literal "2026-09-01" }
-          Fuaran.factSpec
-            "inv-due"
-            { Defaults.fact with
-                Label = TextSource.Literal "Due"
-                Value = TextSource.Literal "2026-10-01" } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        KeepTogether = true
+        Heading = Some(TextSource.Literal "Invoice INV-2026-0417")
+        Children =
+          [ Fuaran.factSpec
+              "inv-to"
+              { Defaults.fact with
+                  Label = TextSource.Literal "Billed to"
+                  Value = TextSource.Literal "Riverside Analytics Ltd, 14 Clyde Street, Glasgow" }
+            Fuaran.factSpec
+              "inv-date"
+              { Defaults.fact with
+                  Label = TextSource.Literal "Invoice date"
+                  Value = TextSource.Literal "2026-09-01" }
+            Fuaran.factSpec
+              "inv-due"
+              { Defaults.fact with
+                  Label = TextSource.Literal "Due"
+                  Value = TextSource.Literal "2026-10-01" } ] }
 
 let private printButton: Node<obj> =
-  Fuaran.button
+  Fuaran.primaryButton
     "inv-print"
     { Defaults.button with
         Label = TextSource.Literal "Print this invoice"
-        Variant = ButtonVariant.Primary
         Icon = Some "printer"
         Tooltip =
           Some(
@@ -221,12 +222,10 @@ let private printButton: Node<obj> =
 let private invoice: Node<obj> =
   Fuaran.box
     "inv-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 18)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = [ header; lines; totals; terms ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 18)
+        Role = BoxRole.Section
+        Children = [ header; lines; totals; terms ] }
 
 let private wire: string = CJson.encodeNode invoice
 

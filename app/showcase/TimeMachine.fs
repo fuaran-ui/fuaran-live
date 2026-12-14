@@ -60,36 +60,32 @@ let private metricCard (id: string) (label: string) (value: string) : Node<unit>
 let private accountsGrid: Node<unit> =
   Fuaran.box
     "tm-accounts"
-    { Layout = LayoutMode.Grid(3, None, Some 10)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ metricCard "tm-acc-1" "Stark" "£6,750"
-          metricCard "tm-acc-2" "Acme" "£4,120"
-          metricCard "tm-acc-3" "Globex" "£2,880" ] }
+    { Defaults.box with
+        Layout = LayoutMode.Grid(3, None, Some 10)
+        Role = BoxRole.Group
+        Children =
+          [ metricCard "tm-acc-1" "Stark" "£6,750"
+            metricCard "tm-acc-2" "Acme" "£4,120"
+            metricCard "tm-acc-3" "Globex" "£2,880" ] }
 
 let private initialTree: Node<unit> =
   Fuaran.box
     "tm-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ Fuaran.heading
-            "tm-title"
-            { Level = 2
-              Text = TextSource.Literal "Sales overview (draft)"
-              Variant = HeadingVariant.Standard }
-          Fuaran.callout
-            "tm-note"
-            { Defaults.callout with
-                Tone = ToneVariant.Info
-                Heading = Some(TextSource.Literal "Draft")
-                Body = TextSource.Literal "Starting from a blank dashboard." } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Children =
+          [ Fuaran.heading
+              "tm-title"
+              { Defaults.heading with
+                  Level = 2
+                  Text = TextSource.Literal "Sales overview (draft)" }
+            Fuaran.callout
+              "tm-note"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Draft")
+                  Body = TextSource.Literal "Starting from a blank dashboard." }
+            |> Node.withTone ToneVariant.Info ] }
 
 // ─── The recorded authoring arc – twelve real TreeOps ────────────────────────
 
@@ -147,9 +143,9 @@ let internal turns: Turn list =
           Fuaran.callout
             "tm-cta"
             { Defaults.callout with
-                Tone = ToneVariant.Brand
                 Heading = Some(TextSource.Literal "Headline")
                 Body = TextSource.Literal "Revenue up 18% QoQ, led by Stark Industries." }
+          |> Node.withTone ToneVariant.Brand
         )
       Actor = agent
       Label = "Add a headline callout"
@@ -269,9 +265,9 @@ let internal branches: Branch list =
             Fuaran.callout
               "tm-br-one"
               { Defaults.callout with
-                  Tone = ToneVariant.Brand
                   Heading = Some(TextSource.Literal "One number")
                   Body = TextSource.Literal "Revenue £128,400 – up 18% QoQ." }
+            |> Node.withTone ToneVariant.Brand
           ) ] } ]
 
 // ─── Branch reconstruction + the merge (the shipped policy over Core's fold) ──

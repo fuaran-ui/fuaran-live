@@ -19,9 +19,9 @@ corpus-certified canonical encoder over it. Dependency-free (no `wasm-bindgen`);
 the page marshals UTF-8 across linear memory through the module's
 `fuaran_alloc` / `fuaran_dealloc` + packed `(ptr<<32 | len)` return ABI.
 
-Last regenerated 2026-10-28, when the canonical form began omitting `Flex.wrap`
-at its default: `fuaran-rs` at `b64cf4e`, beside `fuaran-core-rs` at `09e35e4`
-and `fuaran-program-rs` at `f776714` (the generic Program core that commit of
+Last regenerated 2026-12-14, when `BoxRole` consolidated `Dashboard`/`Card` onto
+`Section`: `fuaran-rs` at `9e0a809`, beside `fuaran-core-rs` at `52afc7d` and
+`fuaran-program-rs` at `3c78ad0` (the generic Program core that commit of
 `fuaran-rs` builds against).
 
 Regenerate (from the `fuaran-rs` repo root):
@@ -40,7 +40,7 @@ builds the exemplar tree from the six holes and runs `wire.EncodeNode`. Several
 MB (the Go runtime is bundled), so – like the Pyodide host – it loads only when
 the visitor clicks "Run the Go host".
 
-Last regenerated 2026-10-28 from `fuaran-go` at `ad2abb2`, with Go 1.26.5.
+Last regenerated 2026-12-14 from `fuaran-go` at `080f261`, with Go 1.27.4.
 
 Regenerate (from the `fuaran-go` repo root):
 
@@ -63,4 +63,4 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" ../fuaran-live/public/rosetta/wasm_e
 
 > Pin note: keep `wasm_exec.js` in step with the Go toolchain used to build
 > `rosetta-go.wasm` – the loader and the module share an ABI that changes across
-> major Go releases. Both were regenerated with Go 1.26.
+> major Go releases. Both were regenerated with Go 1.27.

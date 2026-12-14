@@ -93,21 +93,22 @@ let private card
 
   Fuaran.box
     (idPrefix + "-card")
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
-      Role = BoxRole.Card
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal heading)
-      Children =
-        [ Fuaran.markdown
-            (idPrefix + "-intro")
-            (if refInIntro then
-               arabicIntro + " " + refText + " — " + arabicTail
-             else
-               arabicIntroNoRef)
-          referenceNode
-          factRow (idPrefix + "-amount") "المبلغ" "£1,284.00"
-          factRow (idPrefix + "-due") "تاريخ الاستحقاق" "2026-10-01" ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children =
+          [ Fuaran.markdown
+              (idPrefix + "-intro")
+              (if refInIntro then
+                 arabicIntro + " " + refText + " — " + arabicTail
+               else
+                 arabicIntroNoRef)
+            referenceNode
+            factRow (idPrefix + "-amount") "المبلغ" "£1,284.00"
+            factRow (idPrefix + "-due") "تاريخ الاستحقاق" "2026-10-01" ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 let private autoCard =
   card "bd-auto" "Declared nothing — the algorithm reads the text" readableReference true None
@@ -133,16 +134,17 @@ let private rtlHost (child: ReactElement) : ReactElement =
 let private englishCard: Node<obj> =
   Fuaran.box
     "bd-en-card"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
-      Role = BoxRole.Card
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "The same page in English, declaring nothing")
-      Children =
-        [ Fuaran.markdown "bd-en-intro" (englishLine + " " + readableReference + ". Please quote it when paying.")
-          factRow "bd-en-ref" "Reference" readableReference
-          factRow "bd-en-amount" "Amount" "£1,284.00"
-          factRow "bd-en-due" "Due" "2026-10-01" ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "The same page in English, declaring nothing")
+        Children =
+          [ Fuaran.markdown "bd-en-intro" (englishLine + " " + readableReference + ". Please quote it when paying.")
+            factRow "bd-en-ref" "Reference" readableReference
+            factRow "bd-en-amount" "Amount" "£1,284.00"
+            factRow "bd-en-due" "Due" "2026-10-01" ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 let private wireAuto: string = CJson.encodeNode brokenCard
 let private wireFixed: string = CJson.encodeNode fixedCard

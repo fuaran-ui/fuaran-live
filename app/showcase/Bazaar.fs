@@ -57,19 +57,17 @@ let private callout (id: string) (tone: ToneVariant) (heading: string) (body: st
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = Some(TextSource.Literal heading)
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
 let private row (id: string) (children: Node<unit> list) : Node<unit> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
 
 type private Stall =
   { Key: string
@@ -173,12 +171,11 @@ let private BazaarView () : ReactElement =
     let hostTree =
       Fuaran.box
         "bazaar-workspace"
-        { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-          Role = BoxRole.Dashboard
-          KeepTogether = false
-          BreakBefore = false
-          Heading = Some(TextSource.Literal "My composition")
-          Children = mounted |> List.map (fun m -> m.Stall.Tree(sprintf "g%d-" m.Instance)) }
+        { Defaults.box with
+            Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+            Role = BoxRole.Section
+            Heading = Some(TextSource.Literal "My composition")
+            Children = mounted |> List.map (fun m -> m.Stall.Tree(sprintf "g%d-" m.Instance)) }
 
     CJson.encodeNode hostTree
 

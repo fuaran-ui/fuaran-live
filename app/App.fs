@@ -1416,8 +1416,7 @@ let private heroIntro: Node<unit> =
             Fuaran.heading
               "pg-hero-title"
               { Level = 1
-                Text = TextSource.Literal "See what UI-as-data can do."
-                Variant = HeadingVariant.Standard }
+                Text = TextSource.Literal "See what UI-as-data can do." }
             // The cross-link triangle: each site's front page links the other
             // two, one sentence per destination (operator convention).
             Fuaran.markdown

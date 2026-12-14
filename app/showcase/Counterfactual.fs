@@ -58,25 +58,22 @@ let private card (id: string) (label: string) (value: string) : Node<unit> =
 let private baseTree: Node<unit> =
   Fuaran.box
     "cc-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ Fuaran.heading
-            "cc-headline"
-            { Level = 2
-              Text = TextSource.Literal "Ship your ideas faster"
-              Variant = HeadingVariant.Standard }
-          card "cc-price" "Pro plan" "£24 / mo"
-          Fuaran.markdown "cc-features" "Unlimited projects · priority support"
-          Fuaran.callout
-            "cc-cta"
-            { Defaults.callout with
-                Tone = ToneVariant.Brand
-                Heading = Some(TextSource.Literal "Get started")
-                Body = TextSource.Literal "Start your free trial today." } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Children =
+          [ Fuaran.heading
+              "cc-headline"
+              { Level = 2
+                Text = TextSource.Literal "Ship your ideas faster" }
+            card "cc-price" "Pro plan" "£24 / mo"
+            Fuaran.markdown "cc-features" "Unlimited projects · priority support"
+            Fuaran.callout
+              "cc-cta"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Get started")
+                  Body = TextSource.Literal "Start your free trial today." }
+            |> Node.withTone ToneVariant.Brand ] }
 
 // ─── Branch authoring (real ops) ─────────────────────────────────────────────
 
@@ -112,9 +109,9 @@ let private variants: Variant list =
             Fuaran.callout
               "cc-offer"
               { Defaults.callout with
-                  Tone = ToneVariant.Info
                   Heading = Some(TextSource.Literal "Launch offer")
                   Body = TextSource.Literal "20% off if you start this week." }
+            |> Node.withTone ToneVariant.Info
           ) ] }
     { Key = "value"
       Name = "Value framing"

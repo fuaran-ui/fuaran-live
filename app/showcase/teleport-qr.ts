@@ -1,21 +1,17 @@
-// QR interop for the Teleport page.
+// QR interop and window/fragment helpers for the Teleport page.
 //
 // The teleported app is a self-contained string (the Fuaran teleport bundle
 // rides the URL FRAGMENT, never the query string — the fragment is the half a
 // browser does not send to the server, which is what makes "nothing was
-// uploaded" checkable rather than promised); this renders that URL as a
-// scannable QR code so a phone camera can carry the whole app across. The URL
-// points at the SHOWCASE origin's bare receiver (/receiver.html): the receiver
-// ships in the showcase artifact only, so that is where bundles land — see
-// `receiverOrigin` below. `qrcode-generator` is a tiny,
-// zero-dependency, pure-JS encoder – no network, no canvas, bundled by Vite,
-// so it works under the site's locked-down CSP (the data-URL it emits is an
-// `img-src data:` GIF, already allowed).
+// uploaded" checkable rather than promised); `qrMatrix` emits run-length
+// encoded dark rectangles so Teleport.fs renders the scannable QR code purely
+// as a Fuaran Drawing node (`Shape.Rectangle` over themed `--fuaran-*` surfaces)
+// with zero HTML `<img>` elements.
 //
 // Error-correction level "L" maximises data capacity (matching the F# codec's
 // QR budget, which is sized against version-40-L). `typeNumber` 0 auto-selects
-// the smallest QR version that fits; if the text exceeds even version 40, the
-// encoder throws and we return "" so the page falls back to a copyable link.
+// the smallest QR version that fits; if the text exceeds even version 40, `qrMatrix`
+// returns `count = 0` so the page falls back to a copyable link.
 
 import qrcode from 'qrcode-generator';
 
@@ -35,15 +31,43 @@ export function qrDataUrl(text: string, cellSize: number): string {
   }
 }
 
+export interface QrMatrix {
+  count: number;
+  /** Flat row-major horizontal dark runs `[x0, y0, width0, x1, y1, width1, ...]`. */
+  runs: number[];
+}
+
+/**
+ * Compute run-length horizontal dark modules of a QR code for pure `Fuaran.UI`
+ * `Shape.Rectangle` rendering inside a `Drawing` node. Returns `count = 0` when
+ * `text` overflows version 40-L.
+ */
+export function qrMatrix(text: string): QrMatrix {
+  try {
+    const qr = qrcode(0, 'L');
+    qr.addData(text);
+    qr.make();
+    const count = qr.getModuleCount();
+    const runs: number[] = [];
+    for (let y = 0; y < count; y++) {
+      let x = 0;
+      while (x < count) {
+        if (qr.isDark(y, x)) {
+          const start = x;
+          while (x < count && qr.isDark(y, x)) x++;
+          runs.push(start, y, x - start);
+        } else {
+          x++;
+        }
+      }
+    }
+    return { count, runs };
+  } catch {
+    return { count: 0, runs: [] };
+  }
+}
+
 // ─── The receiver origin (two-origin mode) ──────────────────────────────────
-//
-// Where teleport bundles should land. By default the bare receiver is this
-// site's own /receiver.html; in two-origin mode it is a genuinely different
-// host – the strongest staging of "the app isn't OF the place it lands".
-// Priority: a dev override in localStorage ("fuaran-receiver-origin", e.g.
-// http://localhost:14070 – the vite preview server, a different origin even
-// locally), then the build-time VITE_RECEIVER_ORIGIN (the production second
-// domain), then this page's own origin.
 
 export function receiverOrigin(): string {
   try {
@@ -56,14 +80,7 @@ export function receiverOrigin(): string {
   return env ? env.replace(/\/+$/, '') : window.location.origin;
 }
 
-// ─── Round-trip hop helpers ─────────────────────────────────────────────────
-//
-// A window opened by a hop keeps an `opener` reference back to the original
-// window, so the app can hop BACK carrying any edits made here. Same-origin
-// openers take the fragment-rewrite fast path; a cross-origin opener throws
-// on the location access, and the bundle rides `postMessage` instead (both
-// hosts listen for it). Every `window.opener` touch is wrapped – cross-origin
-// property access throws rather than returning null.
+// ─── Round-trip hop & DOM helpers ───────────────────────────────────────────
 
 /** True when a live opener window exists to hop back to (any origin –
  *  `closed` is on the cross-origin-safe property allowlist). */
@@ -76,9 +93,7 @@ export function hasOpener(): boolean {
 }
 
 /** Send the app back to the opener window: fragment rewrite when same-origin,
- *  postMessage when not. `targetOrigin: "*"` is deliberate and safe HERE:
- *  the opener already possessed this bundle (it opened this window with it),
- *  and every receive path digest-verifies the bundle as untrusted input. */
+ *  postMessage when not. */
 export function hopBack(hash: string, encoded: string): boolean {
   try {
     if (!window.opener || window.opener.closed) return false;
@@ -86,7 +101,7 @@ export function hopBack(hash: string, encoded: string): boolean {
     return false;
   }
   try {
-    window.opener.location.hash = hash; // same-origin fast path
+    window.opener.location.hash = hash;
     window.opener.focus();
     return true;
   } catch {
@@ -98,4 +113,47 @@ export function hopBack(hash: string, encoded: string): boolean {
       return false;
     }
   }
+}
+
+export function currentHash(): string {
+  return typeof window !== 'undefined' ? window.location.hash : '';
+}
+
+export function replaceUrlHash(hash: string): void {
+  if (
+    typeof window !== 'undefined' &&
+    window.history &&
+    typeof window.history.replaceState === 'function'
+  ) {
+    window.history.replaceState(null, '', hash);
+  }
+}
+
+export function openHopWindow(url: string, target: string): void {
+  if (typeof window !== 'undefined') {
+    window.open(url, target);
+  }
+}
+
+export function closeWindow(): void {
+  if (typeof window !== 'undefined') {
+    window.close();
+  }
+}
+
+export function listenTeleportMessage(onEncoded: (encoded: string) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e: MessageEvent) => {
+    const data = e?.data as { type?: unknown; encoded?: unknown } | null | undefined;
+    if (
+      data &&
+      data.type === 'fuaran-teleport-bundle' &&
+      typeof data.encoded === 'string' &&
+      data.encoded !== ''
+    ) {
+      onEncoded(data.encoded);
+    }
+  };
+  window.addEventListener('message', handler);
+  return () => window.removeEventListener('message', handler);
 }

@@ -43,8 +43,8 @@ let private progressTree: Node<obj> =
               "ap-bar"
               { Defaults.progress with
                   Fraction = Binding.Static(Some 0.1)
-                  Label = Some(TextSource.Literal "Scanning the design")
-                  Tone = ToneVariant.Brand }
+                  Label = Some(TextSource.Literal "Scanning the design") }
+            |> Node.withTone ToneVariant.Brand
             Fuaran.markdown "ap-status" "_Scanning 1 of 3 sections…_" ] }
 
 let private findingsTree: Node<obj> =

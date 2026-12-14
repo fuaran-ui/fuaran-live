@@ -169,7 +169,7 @@ for (const [route, caption] of wanted) {
     await page.goto(url, { waitUntil: 'networkidle' });
     // The pages mount, seed their state and read back from the live DOM in
     // effects, so a paint is not the same thing as a settled page.
-    await page.waitForSelector('.px-page', { timeout: 10_000 });
+    await page.waitForSelector('.px-page, [data-fuaran-node-id^="px-page-"]', { timeout: 10_000 });
     await page.waitForTimeout(900);
     await page.screenshot({ path: file, fullPage: true });
     // The full-page height is a property of the capture, not of the viewport,

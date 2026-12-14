@@ -383,19 +383,19 @@ let private MethodOfImagesView () : ReactElement =
          uiRow
            "mi-actions-row"
            6
-           [ uiButton "mi-closer" "Closer (−x)" ButtonVariant.Primary false (Msg.NudgeCharge(-0.35, 0.0, 0.0))
-             uiButton "mi-farther" "Farther (+x)" ButtonVariant.Primary false (Msg.NudgeCharge(0.35, 0.0, 0.0))
-             uiButton "mi-shift" "Shift (+y,+z)" ButtonVariant.Secondary false (Msg.NudgeCharge(0.0, 0.35, 0.15))
-             uiButton "mi-grow" "Grow sphere ×1.15" ButtonVariant.Secondary false (Msg.ScaleConductor 1.15)
-             uiButton "mi-shrink" "Shrink sphere ×0.87" ButtonVariant.Secondary false (Msg.ScaleConductor 0.87)
-             uiButton "mi-reflect" "Reflect across x=0" ButtonVariant.Secondary false Msg.ReflectCharge
+           [ uiButton "mi-closer" "Closer (−x)" Fuaran.primaryButton false (Msg.NudgeCharge(-0.35, 0.0, 0.0))
+             uiButton "mi-farther" "Farther (+x)" Fuaran.primaryButton false (Msg.NudgeCharge(0.35, 0.0, 0.0))
+             uiButton "mi-shift" "Shift (+y,+z)" Fuaran.secondaryButton false (Msg.NudgeCharge(0.0, 0.35, 0.15))
+             uiButton "mi-grow" "Grow sphere ×1.15" Fuaran.secondaryButton false (Msg.ScaleConductor 1.15)
+             uiButton "mi-shrink" "Shrink sphere ×0.87" Fuaran.secondaryButton false (Msg.ScaleConductor 0.87)
+             uiButton "mi-reflect" "Reflect across x=0" Fuaran.secondaryButton false Msg.ReflectCharge
              uiButton
                "mi-sheet"
                (if tipInfo.HasSheet then "Remove plane" else "Re-add plane")
                (if tipInfo.HasSheet then
-                  ButtonVariant.Destructive
+                  Fuaran.destructiveButton
                 else
-                  ButtonVariant.Secondary)
+                  Fuaran.secondaryButton)
                false
                Msg.ToggleSheet
              uiButton
@@ -404,7 +404,7 @@ let private MethodOfImagesView () : ReactElement =
                   "Hide inversions"
                 else
                   "Show inversions")
-               ButtonVariant.Tertiary
+               Fuaran.tertiaryButton
                false
                Msg.ToggleInversions ] ]
        @ uiRefusalNodes "mi" session

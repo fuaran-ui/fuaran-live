@@ -323,22 +323,22 @@ let private WavefrontTrilaterationView () : ReactElement =
          uiRow
            "wt-actions-row"
            6
-           [ uiButton "wt-expand" "Expand ×1.10" ButtonVariant.Primary false (Msg.ScaleAll 1.10)
-             uiButton "wt-contract" "Contract ÷1.10" ButtonVariant.Primary false (Msg.ScaleAll(1.0 / 1.10))
-             uiButton "wt-nudge-up" "Nudge E₃ +y" ButtonVariant.Secondary false (Msg.NudgeE3 0.25)
-             uiButton "wt-nudge-dn" "Nudge E₃ −y" ButtonVariant.Secondary false (Msg.NudgeE3 -0.25)
-             uiButton "wt-bad-scale" "Scale ×0 (refusal)" ButtonVariant.Destructive false Msg.TestInvalidScale
-             uiButton "wt-preset-real" "Real (1.85)" ButtonVariant.Secondary false (Msg.LoadPreset 1.85)
-             uiButton "wt-preset-tan" "Tangent (1.23)" ButtonVariant.Secondary false (Msg.LoadPreset 1.23)
-             uiButton "wt-preset-imag" "Imaginary (1.21)" ButtonVariant.Secondary false (Msg.LoadPreset 1.21)
-             uiButton "wt-preset-early" "Early (0.95)" ButtonVariant.Secondary false (Msg.LoadPreset 0.95)
+           [ uiButton "wt-expand" "Expand ×1.10" Fuaran.primaryButton false (Msg.ScaleAll 1.10)
+             uiButton "wt-contract" "Contract ÷1.10" Fuaran.primaryButton false (Msg.ScaleAll(1.0 / 1.10))
+             uiButton "wt-nudge-up" "Nudge E₃ +y" Fuaran.secondaryButton false (Msg.NudgeE3 0.25)
+             uiButton "wt-nudge-dn" "Nudge E₃ −y" Fuaran.secondaryButton false (Msg.NudgeE3 -0.25)
+             uiButton "wt-bad-scale" "Scale ×0 (refusal)" Fuaran.destructiveButton false Msg.TestInvalidScale
+             uiButton "wt-preset-real" "Real (1.85)" Fuaran.secondaryButton false (Msg.LoadPreset 1.85)
+             uiButton "wt-preset-tan" "Tangent (1.23)" Fuaran.secondaryButton false (Msg.LoadPreset 1.23)
+             uiButton "wt-preset-imag" "Imaginary (1.21)" Fuaran.secondaryButton false (Msg.LoadPreset 1.21)
+             uiButton "wt-preset-early" "Early (0.95)" Fuaran.secondaryButton false (Msg.LoadPreset 0.95)
              uiButton
                "wt-toggle-rings"
                (if showHorizonRings then
                   "Hide horizon rings"
                 else
                   "Show horizon rings")
-               ButtonVariant.Tertiary
+               Fuaran.tertiaryButton
                false
                Msg.ToggleHorizonRings ] ]
        @ uiRefusalNodes "wt" session

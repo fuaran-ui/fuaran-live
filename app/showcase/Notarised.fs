@@ -54,18 +54,17 @@ let private metricCard (id: string) (label: string) (value: string) : Node<unit>
 let private initialTree: Node<unit> =
   Fuaran.box
     "nd-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Q3 finance review")
-      Children =
-        [ Fuaran.callout
-            "nd-note"
-            { Defaults.callout with
-                Tone = ToneVariant.Subdued
-                Heading = None
-                Body = TextSource.Literal "Drafted by the assistant; figures pending finance review." } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Q3 finance review")
+        Children =
+          [ Fuaran.callout
+              "nd-note"
+              { Defaults.callout with
+                  Heading = None
+                  Body = TextSource.Literal "Drafted by the assistant; figures pending finance review." }
+            |> Node.withTone ToneVariant.Subdued ] }
 
 // ─── The recorded 9-turn history – real TreeOps, mixed authorship ────────────
 
@@ -98,9 +97,9 @@ let private turns: Turn list =
           Fuaran.callout
             "nd-runway"
             { Defaults.callout with
-                Tone = ToneVariant.Info
                 Heading = Some(TextSource.Literal "Runway")
                 Body = TextSource.Literal "14 months at the current burn rate." }
+          |> Node.withTone ToneVariant.Info
         )
       Actor = assistant
       Label = "Add a Runway callout" }
@@ -113,9 +112,9 @@ let private turns: Turn list =
           Fuaran.callout
             "nd-headline"
             { Defaults.callout with
-                Tone = ToneVariant.Brand
                 Heading = Some(TextSource.Literal "Headline")
                 Body = TextSource.Literal "Revenue up 12% QoQ; margin holding above 55%." }
+          |> Node.withTone ToneVariant.Brand
         )
       Actor = assistant
       Label = "Add a headline callout" }

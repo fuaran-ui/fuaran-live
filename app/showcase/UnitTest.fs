@@ -76,12 +76,10 @@ let private gridNode (b: Breaks) : Node<unit> =
   let grid =
     Fuaran.box
       "channel-grid"
-      { Layout = LayoutMode.Grid(4, Some template, Some 10)
-        Role = BoxRole.Group
-        KeepTogether = false
-        BreakBefore = false
-        Heading = None
-        Children = cells }
+      { Defaults.box with
+          Layout = LayoutMode.Grid(4, Some template, Some 10)
+          Role = BoxRole.Group
+          Children = cells }
 
   // Override the node's typed state behaviour – an OnEmpty slot the machine can
   // assert on (present unless the NoOnEmpty break strips it).
@@ -100,27 +98,25 @@ let private gridNode (b: Breaks) : Node<unit> =
 let private appTree (b: Breaks) : Node<unit> =
   Fuaran.box
     "app-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Channel performance")
-      Children =
-        [ (if b.NoKpi then
-             Fuaran.markdown "app-note" "_(revenue removed)_"
-           else
-             channelCard "revenue-kpi" "Revenue" "£128k")
-          gridNode b
-          Fuaran.button
-            "refresh-btn"
-            { Defaults.button with
-                Label = TextSource.Literal "Refresh"
-                OnClick =
-                  (if b.DeadBtn then
-                     Action.Chain []
-                   else
-                     Action.navigate "channels/refresh")
-                Variant = ButtonVariant.Primary } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Channel performance")
+        Children =
+          [ (if b.NoKpi then
+               Fuaran.markdown "app-note" "_(revenue removed)_"
+             else
+               channelCard "revenue-kpi" "Revenue" "£128k")
+            gridNode b
+            Fuaran.primaryButton
+              "refresh-btn"
+              { Defaults.button with
+                  Label = TextSource.Literal "Refresh"
+                  OnClick =
+                    (if b.DeadBtn then
+                       Action.Chain []
+                     else
+                       Action.navigate "channels/refresh") } ] }
 
 // ─── Structural reads over the typed tree (the same tree that renders) ────────
 

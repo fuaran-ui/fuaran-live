@@ -462,6 +462,17 @@ the contract compiled against did not move at the switch.
   `FuaranProgramVersion` moves from `0.17.0` to `0.20.0` alongside it; the
   0.115.1 nuspecs keep `Fuaran.Core.*` at `0.46.0` and `Fuaran.Compute.*` at
   `0.50.1`.
+- **v0.118.0** (2026-12-14, Phase 3183) — crosses Phases 3158–3162, 3175–3176,
+  and 3179–3180: unifies retired per-spec visual fields (`HeadingVariant`,
+  `ButtonVariant`, `BadgeVariant`, `MetricSpec.Tone`/`Weight`/`Emphasis`,
+  `CalloutSpec.Tone`, etc.) onto `Node.Style`, retires `BoxRole.Card`/
+  `Dashboard`/`Separator` in favour of landmark `BoxRole`s, widens `Theme` to
+  the 191 `:root` CSS-variable contract, adds `Fuaran.UI.MVU` (`0.118.0`) with
+  `Children.placeLinked` scoped child mounting, and pairs with
+  `Fuaran.MVU` / `Fuaran.MVU.React` / `Fuaran.MVU.Browser` (`0.4.0`, bound by
+  `FuaranMvuVersion`). The `0.118.0` nuspecs floor `Fuaran.Core.*` at
+  `0.47.1`, while `Fuaran.Program.Runtime` (`0.20.0`) and `Fuaran.Compute.*`
+  (`0.50.1`) hold steady.
 
 ## The package pins — the same release, by package
 
@@ -639,6 +650,15 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   and Compute (`0.50.1`) stay unchanged. The `fable_modules` paths moved with
   the version (point 4), no declared tier lag closed (point 5), and the
   registry-evidence block was re-checked (point 6).
+- **0.115.1 → 0.118.0** (Phase 3183) — moves `FuaranUIVersion` to `0.118.0`
+  and raises the `FuaranCoreVersion` floor to `0.47.1` to match the `0.118.0`
+  nuspecs (point 2). Adds `Fuaran.UI.MVU` (`FuaranUIVersion`) and the new
+  `FuaranMvuVersion` family (`0.4.0`: `Fuaran.MVU`, `Fuaran.MVU.React`,
+  `Fuaran.MVU.Browser`) in `app/showcase/Showcase.fsproj`. `FuaranProgramVersion`
+  (`0.20.0`) and `FuaranComputeVersion` (`0.50.1`) stay unchanged. The four
+  playground workflow `ref:`s, `scripts/fable-app.mjs`, `test/tierOutput.ts`,
+  and the registry-evidence block in `test/restoreGraphPublic.test.ts` move in
+  lockstep.
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

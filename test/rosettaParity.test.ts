@@ -43,8 +43,8 @@ const referenceWire =
   '"kind":{"$type":"Metric","label":"Revenue","value":{"$type":"Static","value":42.5}}},' +
   '{"id":"rosetta-m-c","kind":{"$type":"Metric","label":"Churn %","value":' +
   '{"$type":"Static","value":12.4}}}],"layout":{"$type":"Flex","direction":"Horizontal",' +
-  '"wrap":true},"role":"Group"}}],"heading":"Revenue snapshot","layout":' +
-  '{"$type":"Flex","direction":"Vertical"},"role":"Dashboard"}}';
+  '"wrap":true}}}],"heading":"Revenue snapshot","layout":' +
+  '{"$type":"Flex","direction":"Vertical"},"role":"Section"}}';
 
 const rosettaDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'rosetta');
 

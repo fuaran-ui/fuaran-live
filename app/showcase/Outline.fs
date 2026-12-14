@@ -123,17 +123,16 @@ let private asDisclosures: Node<obj> =
 
   Fuaran.box
     "ol-disclosures"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Highland & Island series")
-      Children =
-        [ work
-            "ol-d-carmina"
-            "Carmina Gadelica"
-            [ "First edition, 1900"; "Second edition, 1928"; "Scholarly reprint, 1992" ]
-          work "ol-d-waulking" "Waulking Songs of Barra" [ "Field recordings, 1938"; "Annotated edition, 1977" ] ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
+        Role = BoxRole.Group
+        Heading = Some(TextSource.Literal "Highland & Island series")
+        Children =
+          [ work
+              "ol-d-carmina"
+              "Carmina Gadelica"
+              [ "First edition, 1900"; "Second edition, 1928"; "Scholarly reprint, 1992" ]
+            work "ol-d-waulking" "Waulking Songs of Barra" [ "Field recordings, 1938"; "Annotated edition, 1977" ] ] }
 
 let private wire: string = CJson.encodeNode catalogue
 

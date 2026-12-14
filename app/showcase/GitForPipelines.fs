@@ -198,24 +198,14 @@ let rec formatOp (op: PipelineOp) : string =
     match node.Content with
     | PipelineNodeContent.Step t -> sprintf "UpdateNode(%s: %s)" node.Id (formatTransform t)
     | PipelineNodeContent.Pipeline -> sprintf "UpdateNode(pipeline %s)" node.Id
-  | Batch ops ->
-    ops
-    |> List.map formatOp
-    |> String.concat "; "
-    |> sprintf "Batch [%s]"
+  | Batch ops -> ops |> List.map formatOp |> String.concat "; " |> sprintf "Batch [%s]"
 
 let formatRefusal (r: PipelineEditRefusal) : string =
   match r with
   | PipelineEditRefusal.UnknownColumn(stepId, col, available) ->
-    sprintf
-      "UnknownColumn(step=%s, column=%s, available=[%s])"
-      stepId
-      col
-      (String.concat ", " available)
-  | PipelineEditRefusal.IllShaped(nodeId, reason) ->
-    sprintf "IllShaped(node=%s, reason=%s)" nodeId reason
-  | PipelineEditRefusal.Rejected rej ->
-    sprintf "Rejected(%s)" (Rejection.code rej)
+    sprintf "UnknownColumn(step=%s, column=%s, available=[%s])" stepId col (String.concat ", " available)
+  | PipelineEditRefusal.IllShaped(nodeId, reason) -> sprintf "IllShaped(node=%s, reason=%s)" nodeId reason
+  | PipelineEditRefusal.Rejected rej -> sprintf "Rejected(%s)" (Rejection.code rej)
 
 let private formatCell (c: Cell) : string =
   match c with
@@ -254,8 +244,7 @@ let initialSession () : PipelineSession =
       LastRefusal = Some refusal
       LastActionNote = Some "Seed failed." }
 
-let viewedRecords (s: PipelineSession) : OpRecord<PipelineOp> list =
-  s.Records |> List.truncate s.Cursor
+let viewedRecords (s: PipelineSession) : OpRecord<PipelineOp> list = s.Records |> List.truncate s.Cursor
 
 let viewedTree (s: PipelineSession) : PipelineNode =
   if s.Cursor >= s.Records.Length then
@@ -357,13 +346,18 @@ let adjustFilterThreshold (delta: int) (s: PipelineSession) : PipelineSession =
   | None ->
     let fresh = PipelineTree.freshId s.Tree
     let next = Math.Max(0, baseMinUnits + delta)
-    let op = PipelineTree.insertAfter s.Tree None (PipelineTree.step fresh (unitsFilterStep next))
+
+    let op =
+      PipelineTree.insertAfter s.Tree None (PipelineTree.step fresh (unitsFilterStep next))
+
     appendOp (sprintf "insertAfter(head): Filter units >= %d" next) op s
 
 /// Insert `Filter(net_revenue >= minRev)` immediately after the `Derive` step via `PipelineTree.insertAfter`.
 let insertNetRevenueFilter (minRev: float) (s: PipelineSession) : PipelineSession =
   let fresh = PipelineTree.freshId s.Tree
-  let stepNode = PipelineTree.step fresh (Filter(Binary(Ge, Col "net_revenue", Lit(Cell.Float minRev))))
+
+  let stepNode =
+    PipelineTree.step fresh (Filter(Binary(Ge, Col "net_revenue", Lit(Cell.Float minRev))))
 
   match tryDeriveNode s.Tree with
   | Some(deriveNode, _) ->
@@ -489,7 +483,10 @@ let sabotageDeriveAfterConsumer (s: PipelineSession) : PipelineSession =
     // Fallback if the user removed the downstream consumer: try inserting a Filter
     // referencing a column absent from the schema so sabotage always demonstrates UnknownColumn.
     let fresh = PipelineTree.freshId s.Tree
-    let badStep = PipelineTree.step fresh (Filter(Binary(Gt, Col "ghost_margin", Lit(Cell.Float 0.0))))
+
+    let badStep =
+      PipelineTree.step fresh (Filter(Binary(Gt, Col "ghost_margin", Lit(Cell.Float 0.0))))
+
     let op = InsertChild(PipelineTree.rootId, badStep)
     appendOp "Sabotage: insert step reading absent column ghost_margin" op s
 
@@ -498,8 +495,7 @@ let sabotageDeriveAfterConsumer (s: PipelineSession) : PipelineSession =
 let evaluateTree (tree: PipelineNode) : Result<Fuaran.Core.Table, EvalError> =
   DataFrame.evalPipeline (PipelineTree.lower tree) orders
 
-let deriveFromBase (tree: PipelineNode) : Result<PipelineOp list, Rejection<string>> =
-  PipelineTree.derive baseTree tree
+let deriveFromBase (tree: PipelineNode) : Result<PipelineOp list, Rejection<string>> = PipelineTree.derive baseTree tree
 
 /// Verify the SHA-256 chain integrity (`OpStream.verifyChain`), replay from `PipelineTree.empty`
 /// (`OpStream.replay`), and confirm replay reproduces the exact tip `contentAddress` and `pipelineHash`.
@@ -533,12 +529,17 @@ let branchFootprintCheck () : bool * bool * Footprint * Footprint =
   let sortId = baseTree.Children.[3].Id
 
   let editFilter = UpdateNode(PipelineTree.step filterId (unitsFilterStep 15))
-  let editSort = UpdateNode(PipelineTree.step sortId (Sort [ Slot.Lit "total_net", Asc ]))
+
+  let editSort =
+    UpdateNode(PipelineTree.step sortId (Sort [ Slot.Lit "total_net", Asc ]))
+
   let fpFilter = PipelineTree.footprint baseTree [ editFilter ]
   let fpSort = PipelineTree.footprint baseTree [ editSort ]
   let disjointIndependent = Ops.independent fpFilter fpSort
 
-  let reorderOp = ReorderChildren(PipelineTree.rootId, [ deriveId; filterId; groupId; sortId ])
+  let reorderOp =
+    ReorderChildren(PipelineTree.rootId, [ deriveId; filterId; groupId; sortId ])
+
   let removeSortOp = RemoveNode sortId
   let fpReorder = PipelineTree.footprint baseTree [ reorderOp ]
   let fpRemove = PipelineTree.footprint baseTree [ removeSortOp ]
@@ -551,76 +552,79 @@ let branchFootprintCheck () : bool * bool * Footprint * Footprint =
 let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
   Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
-let private uiButton (id: string) (label: string) (variant: ButtonVariant) (disabled: bool) (msg: 'msg) : Node<'msg> =
-  Fuaran.button
+let private uiButton
+  (id: string)
+  (label: string)
+  (ctor: string -> ButtonSpec<'msg> -> Node<'msg>)
+  (disabled: bool)
+  (msg: 'msg)
+  : Node<'msg> =
+  ctor
     id
     { Defaults.button<'msg> with
         Label = TextSource.Literal label
-        Variant = variant
         Disabled = if disabled then Some(Binding.Static(Some true)) else None
         OnClick = Action.dispatch msg }
 
 let private uiRow (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 let private uiStack (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = children }
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
 let private uiCard (id: string) (heading: string) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
-      Role = BoxRole.Card
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal heading)
-      Children = children }
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = children }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
 
 let private uiCallout (id: string) (tone: ToneVariant) (heading: string option) (body: string) : Node<'msg> =
   Fuaran.callout
     id
     { Defaults.callout with
-        Tone = tone
         Heading = heading |> Option.map TextSource.Literal
         Body = TextSource.Literal body }
+  |> Node.withTone tone
 
-let private uiBadge (id: string) (variant: BadgeVariant) (label: string) : Node<'msg> =
-  Fuaran.badge
-    id
-    { Label = TextSource.Literal label
-      Variant = variant }
+let private uiBadge (id: string) (tone: ToneVariant) (label: string) : Node<'msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
 let private uiFact (id: string) (label: string) (value: string) (emphasis: bool) : Node<'msg> =
   Fuaran.factSpec
     id
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Literal value
-        Emphasis = emphasis }
+        Value = TextSource.Literal value }
+  |> fun n -> if emphasis then Node.withEmphasis Emphasis.Loud n else n
 
 let private uiTable (id: string) (headers: string list) (rows: string list list) : Node<'msg> =
   let esc (s: string) = s.Replace("|", "\\|")
   let hdrLine = "| " + String.concat " | " (headers |> List.map esc) + " |"
-  let sepLine = "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
+
+  let sepLine =
+    "| " + String.concat " | " (headers |> List.map (fun _ -> "---")) + " |"
 
   let bodyLines =
     match rows with
     | [] -> [ "| " + String.concat " | " (headers |> List.map (fun _ -> "—")) + " |" ]
-    | _ -> rows |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
+    | _ ->
+      rows
+      |> List.map (fun r -> "| " + String.concat " | " (r |> List.map esc) + " |")
 
   Fuaran.markdown id (String.concat "\n" (hdrLine :: sepLine :: bodyLines))
 
@@ -651,16 +655,15 @@ let readoutNode (tree: PipelineNode) : Node<obj> =
       let rowCount = Fuaran.Core.Table.rowCount tbl
 
       let rows =
-        [ for i in 0 .. rowCount - 1 ->
-            [ for c in cols -> formatCell (Fuaran.Core.Column.cell i c) ] ]
+        [ for i in 0 .. rowCount - 1 -> [ for c in cols -> formatCell (Fuaran.Core.Column.cell i c) ] ]
 
       [ uiRow
           "gfp-eval-meta"
           8
-          [ uiBadge "gfp-row-badge" BadgeVariant.Info (sprintf "%d output rows · %d columns" rowCount names.Length)
+          [ uiBadge "gfp-row-badge" ToneVariant.Info (sprintf "%d output rows · %d columns" rowCount names.Length)
             uiBadge
               "gfp-source-badge"
-              BadgeVariant.Neutral
+              ToneVariant.Default
               (sprintf "Source: %d inline orders" (Fuaran.Core.Table.rowCount orders)) ]
         uiTable "gfp-eval-table" names rows ]
 
@@ -767,19 +770,19 @@ let private GitForPipelinesView () : ReactElement =
             [ uiButton
                 (sprintf "gfp-up-%d" idx)
                 "↑ Move up"
-                ButtonVariant.Secondary
+                Fuaran.secondaryButton
                 (idx = 0 || not atTip)
                 (Msg.MoveStepUp idx)
               uiButton
                 (sprintf "gfp-down-%d" idx)
                 "↓ Move down"
-                ButtonVariant.Secondary
+                Fuaran.secondaryButton
                 (idx = count - 1 || not atTip)
                 (Msg.MoveStepDown idx)
               uiButton
                 (sprintf "gfp-rm-%d" idx)
                 "Remove step"
-                ButtonVariant.Destructive
+                Fuaran.destructiveButton
                 (not atTip)
                 (Msg.RemoveStep stepNode.Id) ] ])
 
@@ -802,9 +805,7 @@ let private GitForPipelinesView () : ReactElement =
         (Some "PipelineEditRefusal — edit refused, pipeline unchanged")
         (formatRefusal refusal)
     | None ->
-      let note =
-        session.LastActionNote
-        |> Option.defaultValue "Static schema walk clean."
+      let note = session.LastActionNote |> Option.defaultValue "Static schema walk clean."
 
       uiCallout
         "gfp-ok-callout"
@@ -825,38 +826,35 @@ let private GitForPipelinesView () : ReactElement =
       ([ uiRow
            "gfp-traverse-row"
            6
-           [ uiButton "gfp-jump-base" "|< Base" ButtonVariant.Secondary atBase Msg.JumpToBase
-             uiButton "gfp-step-back" "< Back" ButtonVariant.Primary atStart Msg.StepBack
-             uiButton "gfp-step-fwd" "Forward >" ButtonVariant.Primary atTip Msg.StepForward
-             uiButton "gfp-jump-tip" ">| Tip" ButtonVariant.Secondary atTip Msg.JumpToTip
-             uiButton "gfp-reset" "Reset" ButtonVariant.Tertiary false Msg.Reset
-             uiBadge
-               "gfp-cursor-badge"
-               (if atTip then BadgeVariant.Success else BadgeVariant.Warning)
-               cursorBadgeText ]
+           [ uiButton "gfp-jump-base" "|< Base" Fuaran.secondaryButton atBase Msg.JumpToBase
+             uiButton "gfp-step-back" "< Back" Fuaran.primaryButton atStart Msg.StepBack
+             uiButton "gfp-step-fwd" "Forward >" Fuaran.primaryButton atTip Msg.StepForward
+             uiButton "gfp-jump-tip" ">| Tip" Fuaran.secondaryButton atTip Msg.JumpToTip
+             uiButton "gfp-reset" "Reset" Fuaran.tertiaryButton false Msg.Reset
+             uiBadge "gfp-cursor-badge" (if atTip then ToneVariant.Success else ToneVariant.Warning) cursorBadgeText ]
          uiRow
            "gfp-edit-row"
            6
-           [ uiButton "gfp-tighten" "Tighten filter (+5 units)" ButtonVariant.Primary (not atTip) Msg.TightenFilter
-             uiButton "gfp-relax" "Relax filter (−5 units)" ButtonVariant.Secondary (not atTip) Msg.RelaxFilter
+           [ uiButton "gfp-tighten" "Tighten filter (+5 units)" Fuaran.primaryButton (not atTip) Msg.TightenFilter
+             uiButton "gfp-relax" "Relax filter (−5 units)" Fuaran.secondaryButton (not atTip) Msg.RelaxFilter
              uiButton
                "gfp-insert-rev"
                "Insert Filter (net_revenue ≥ 75) after Derive"
-               ButtonVariant.Secondary
+               Fuaran.secondaryButton
                (not atTip)
                Msg.InsertRevenueFilter
-             uiButton "gfp-insert-limit" "Insert Limit 2 at tail" ButtonVariant.Secondary (not atTip) Msg.InsertLimit2
-             uiButton "gfp-swap-fd" "Swap Filter ↔ Derive" ButtonVariant.Secondary (not atTip) Msg.SwapFilterDerive
+             uiButton "gfp-insert-limit" "Insert Limit 2 at tail" Fuaran.secondaryButton (not atTip) Msg.InsertLimit2
+             uiButton "gfp-swap-fd" "Swap Filter ↔ Derive" Fuaran.secondaryButton (not atTip) Msg.SwapFilterDerive
              uiButton
                "gfp-atomic-script"
                "Atomic script: units ≥ 20 + Limit 2"
-               ButtonVariant.Secondary
+               Fuaran.secondaryButton
                (not atTip)
                Msg.AtomicTightenAndCap
              uiButton
                "gfp-sabotage"
                "Sabotage: move Derive after GroupBy"
-               ButtonVariant.Destructive
+               Fuaran.destructiveButton
                (not atTip)
                Msg.Sabotage ]
          statusCallout ]
@@ -877,7 +875,10 @@ let private GitForPipelinesView () : ReactElement =
       [ renderTree ignore liveReadout ]
 
   let formatSet (s: Set<string>) : string =
-    if Set.isEmpty s then "∅" else s |> Set.toList |> String.concat ", "
+    if Set.isEmpty s then
+      "∅"
+    else
+      s |> Set.toList |> String.concat ", "
 
   let diffRows =
     derivedOps
@@ -914,18 +915,27 @@ let private GitForPipelinesView () : ReactElement =
           10
           [ uiBadge
               "gfp-chain-ok"
-              (if chainOk then BadgeVariant.Success else BadgeVariant.Critical)
+              (if chainOk then
+                 ToneVariant.Success
+               else
+                 ToneVariant.Critical)
               (if chainOk then "SHA-256 chain verified" else "Chain fault")
             uiBadge
               "gfp-replay-ok"
-              (if replayOk && replayMatchesTip then BadgeVariant.Success else BadgeVariant.Critical)
+              (if replayOk && replayMatchesTip then
+                 ToneVariant.Success
+               else
+                 ToneVariant.Critical)
               (if replayOk && replayMatchesTip then
                  "OpStream.replay matches tip"
                else
                  "Replay mismatch")
             uiBadge
               "gfp-diff-rt"
-              (if derivedRoundTripOk then BadgeVariant.Info else BadgeVariant.Critical)
+              (if derivedRoundTripOk then
+                 ToneVariant.Info
+               else
+                 ToneVariant.Critical)
               (if derivedRoundTripOk then
                  sprintf "derive round-trip OK (%d ops)" derivedOps.Length
                else
@@ -957,7 +967,9 @@ let private GitForPipelinesView () : ReactElement =
       "PipelineTree.derive computes the op script from the base tree to the viewed tree; PipelineTree.footprint reports what the script reads and writes; OpStream.verifyChain and OpStream.replay check the hash chain from PipelineTree.empty."
       [ renderTree ignore diffAndReplayNode
         Exhibit.wireDrawer
-          (sprintf "Derived op script, canonical wire JSON (%d ops via PipelineTreeCodec.encodeScript)" derivedOps.Length)
+          (sprintf
+            "Derived op script, canonical wire JSON (%d ops via PipelineTreeCodec.encodeScript)"
+            derivedOps.Length)
           (PipelineTreeCodec.encodeScript derivedOps) ]
 
   Exhibit.shell

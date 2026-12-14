@@ -66,24 +66,29 @@ interface ManifestRoundTrip {
 }
 
 describe('Phase 3157 — Colour Designer Studio & multi-grammar compilation', () => {
-  it('initialises on fuaran-reference with both Apache-2.0 grammars and zero diagnostics', () => {
+  it('initialises on scientific-modernism with all three Apache-2.0 grammars and zero diagnostics', () => {
     const s = P.initState() as StudioSummary;
-    expect(s.grammarId).toBe('fuaran-reference');
-    expect(Array.from(s.grammarIds)).toEqual(['fuaran-reference', 'fuaran-warm-paper']);
+    expect(s.grammarId).toBe('scientific-modernism');
+    expect(Array.from(s.grammarIds)).toEqual([
+      'scientific-modernism',
+      'fuaran-reference',
+      'fuaran-warm-paper',
+    ]);
     expect(s.verifyPassed).toBe(true);
     expect(s.compilerErrorCount).toBe(0);
     expect(s.bridgeViolationCount).toBe(0);
     expect(s.chartFindingCount).toBe(0);
     expect(s.colourValueCount).toBeGreaterThanOrEqual(1200);
-    expect(s.cssVarCount).toBe(164);
+    expect(s.cssVarCount).toBe(191);
     expect(s.lightChromePolarity).toBe('LightSurface');
     expect(s.compileError).toBe('');
   });
 
   it('switches cleanly to fuaran-warm-paper with an inverted DarkSurface Chrome rail', () => {
-    const ref = P.initState() as StudioSummary;
+    const ref = P.tuneAndCompile('fuaran-reference', 205, 0.14, 0.0, 'Light') as StudioSummary;
     const warm = P.switchGrammar('fuaran-warm-paper') as StudioSummary;
 
+    expect(ref.lightChromePolarity).toBe('LightSurface');
     expect(warm.grammarId).toBe('fuaran-warm-paper');
     expect(warm.verifyPassed).toBe(true);
     expect(warm.compilerErrorCount).toBe(0);
@@ -110,7 +115,7 @@ describe('Phase 3157 — Colour Designer Studio & multi-grammar compilation', ()
   });
 
   it('round-trips Compiler.toThemeManifest through Decode/Encode, ThemeBridge.verify, and Brief seeding', () => {
-    for (const grammarId of ['fuaran-reference', 'fuaran-warm-paper']) {
+    for (const grammarId of ['scientific-modernism', 'fuaran-reference', 'fuaran-warm-paper']) {
       const rt = P.roundTripManifest(grammarId) as ManifestRoundTrip;
       expect(rt.decodedOk).toBe(true);
       expect(rt.decodedTokenCount).toBeGreaterThanOrEqual(160);

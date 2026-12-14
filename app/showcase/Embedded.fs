@@ -75,7 +75,7 @@ let private frame (id: string) (permissions: EmbedPermission list) : Node<obj> =
   Fuaran.embedSpec
     id
     { Defaults.embed with
-        Src = Binding.Static(Some guestUrl)
+        Src = Some(Binding.Static(Some guestUrl))
         Title = TextSource.Literal "A guest document reporting on its own sandbox"
         AspectRatio = ImageAspect.SixteenNine
         Permissions = permissions }

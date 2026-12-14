@@ -386,38 +386,38 @@ let private MagneticBivectorView () : ReactElement =
          uiRow
            "mb-actions-row"
            6
-           [ uiButton "mb-step-1" "Step helix (+30°)" ButtonVariant.Primary false (Msg.StepHelix 1)
-             uiButton "mb-step-12" "Run 12 steps (→ compact to 1)" ButtonVariant.Primary false (Msg.StepHelix 12)
-             uiButton "mb-reflect" "Reflect apparatus" ButtonVariant.Secondary false Msg.ReflectApparatus
-             uiButton "mb-tilt" "Tilt +23°" ButtonVariant.Secondary false Msg.TiltApparatus
+           [ uiButton "mb-step-1" "Step helix (+30°)" Fuaran.primaryButton false (Msg.StepHelix 1)
+             uiButton "mb-step-12" "Run 12 steps (→ compact to 1)" Fuaran.primaryButton false (Msg.StepHelix 12)
+             uiButton "mb-reflect" "Reflect apparatus" Fuaran.secondaryButton false Msg.ReflectApparatus
+             uiButton "mb-tilt" "Tilt +23°" Fuaran.secondaryButton false Msg.TiltApparatus
              uiButton
                "mb-mirror-wall"
                "Wall mirror (x=0)"
                (if cfg.Mirror = MirrorKind.WallYZ then
-                  ButtonVariant.Primary
+                  Fuaran.primaryButton
                 else
-                  ButtonVariant.Secondary)
+                  Fuaran.secondaryButton)
                false
                (Msg.SetMirror MirrorKind.WallYZ)
              uiButton
                "mb-mirror-floor"
                "Floor mirror (z=0)"
                (if cfg.Mirror = MirrorKind.FloorXY then
-                  ButtonVariant.Primary
+                  Fuaran.primaryButton
                 else
-                  ButtonVariant.Secondary)
+                  Fuaran.secondaryButton)
                false
                (Msg.SetMirror MirrorKind.FloorXY)
              uiButton
                "mb-charge"
                (if cfg.ChargeSign > 0.0 then "Charge: +q" else "Charge: −q")
-               ButtonVariant.Tertiary
+               Fuaran.tertiaryButton
                false
                Msg.FlipCharge
              uiButton
                "mb-toggle-ref"
                (if cfg.ShowReflection then "Hide mirror" else "Show mirror")
-               ButtonVariant.Tertiary
+               Fuaran.tertiaryButton
                false
                Msg.ToggleReflection ] ]
        @ uiRefusalNodes "mb" session

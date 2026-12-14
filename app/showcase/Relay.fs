@@ -73,38 +73,33 @@ let private metricNode (nid: string) (label: string) (value: float) : Node<unit>
 let private seedTree: Node<unit> =
   Fuaran.box
     "rl-seed"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children = [] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Group
+        Children = [] }
 
 let private genesisTree: Node<unit> =
   Fuaran.box
     "rl-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 14)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = Some(TextSource.Literal "Q3 revenue")
-      Children =
-        [ Fuaran.box
-            "rl-strip"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ metricNode "rl-signups" "Signups" 1280.0
-                  metricNode "rl-revenue" "Revenue £k" 42.5 ] }
-          Fuaran.callout
-            "rl-note"
-            { Defaults.callout with
-                Tone = ToneVariant.Subdued
-                Heading = Some(TextSource.Literal "Headline")
-                Body = TextSource.Literal "Draft – awaiting the trend line." } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 14)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Q3 revenue")
+        Children =
+          [ Fuaran.box
+              "rl-strip"
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+                  Role = BoxRole.Group
+                  Children =
+                    [ metricNode "rl-signups" "Signups" 1280.0
+                      metricNode "rl-revenue" "Revenue £k" 42.5 ] }
+            Fuaran.callout
+              "rl-note"
+              { Defaults.callout with
+                  Heading = Some(TextSource.Literal "Headline")
+                  Body = TextSource.Literal "Draft – awaiting the trend line." }
+            |> Node.withTone ToneVariant.Subdued ] }
 
 let private trendMetric: Node<unit> = metricNode "rl-trend" "Trend %" 8.4
 

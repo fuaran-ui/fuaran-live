@@ -648,11 +648,11 @@ let private AgentReadableView () : ReactElement =
                  Fuaran.callout
                    "ar-placed"
                    { Defaults.callout with
-                       Tone = ToneVariant.Success
                        Heading = Some(TextSource.Literal "Hold placed")
                        Body =
                          TextSource.Literal
                            "The submit action is data too — the form carries a state write, not a closure, so the same button survives a trip across the wire." }
+                 |> Node.withTone ToneVariant.Success
                )
              else
                Html.none)

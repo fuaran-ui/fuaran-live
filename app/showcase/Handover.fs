@@ -99,11 +99,10 @@ let private card: Node<obj> =
 /// A copy button whose payload is BOUND. It carries no text of its own: what it
 /// puts on the clipboard is whatever the key holds at the moment it is pressed.
 let private copyBound (id: string) (label: string) (key: string) (hint: string) : Node<obj> =
-  Fuaran.button
+  Fuaran.secondaryButton
     id
     { Defaults.button with
         Label = TextSource.Literal label
-        Variant = ButtonVariant.Secondary
         Icon = Some "copy"
         Tooltip = Some(TextSource.Literal hint)
         OnClick = Action.WriteToClipboard(TextSource.Bound(Binding.State(key, Some ""))) }
@@ -112,11 +111,10 @@ let private copyBound (id: string) (label: string) (key: string) (hint: string) 
 /// release. It is here for the comparison: press it after editing the reference
 /// above and it hands you the value the document was written with.
 let private copyLiteral: Node<obj> =
-  Fuaran.button
+  Fuaran.tertiaryButton
     "hv-copy-literal"
     { Defaults.button with
         Label = TextSource.Literal "Copy \"INC-4471\" (literal)"
-        Variant = ButtonVariant.Tertiary
         Icon = Some "copy"
         Tooltip =
           Some(
@@ -128,24 +126,22 @@ let private copyLiteral: Node<obj> =
 let private copyRow: Node<obj> =
   Fuaran.box
     "hv-copies"
-    { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
-      Role = BoxRole.Group
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ copyBound
-            "hv-copy-ref"
-            "Copy the reference"
-            kIncident
-            "Resolves when you press it, through the same resolver the field beside it renders through."
-          copyBound "hv-copy-owner" "Copy the owner" kOwner "The same mechanism over a different key."
-          copyBound
-            "hv-copy-note"
-            "Copy the note"
-            kNote
-            "A whole paragraph, taken from the field as it stands rather than as it was written."
-          copyLiteral ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
+        Role = BoxRole.Group
+        Children =
+          [ copyBound
+              "hv-copy-ref"
+              "Copy the reference"
+              kIncident
+              "Resolves when you press it, through the same resolver the field beside it renders through."
+            copyBound "hv-copy-owner" "Copy the owner" kOwner "The same mechanism over a different key."
+            copyBound
+              "hv-copy-note"
+              "Copy the note"
+              kNote
+              "A whole paragraph, taken from the field as it stands rather than as it was written."
+            copyLiteral ] }
 
 let private wireBound: string =
   CJson.encodeNode (copyBound "hv-copy-ref" "Copy the reference" kIncident "…")

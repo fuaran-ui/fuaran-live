@@ -69,8 +69,8 @@ let private kpi (id: string) (label: string) (value: float) (fmt: CellFormat) (t
     { Defaults.metric with
         Label = lit label
         Value = Binding.Static(Some value)
-        Format = fmt
-        Tone = tone }
+        Format = fmt }
+  |> Node.withTone tone
 
 let private detailCard (id: string) (heading: string) (body: string) : Node<unit> =
   Fuaran.card
@@ -86,68 +86,59 @@ let private detailCard (id: string) (heading: string) (body: string) : Node<unit
 let private baseTree: Node<unit> =
   Fuaran.box
     "nv-root"
-    { Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 12)
-      Role = BoxRole.Dashboard
-      KeepTogether = false
-      BreakBefore = false
-      Heading = None
-      Children =
-        [ Fuaran.heading
-            "nv-title"
-            { Defaults.heading with
-                Level = 3
-                Text = lit "Release readiness — build 4120" }
-          Fuaran.markdown
-            "nv-intro"
-            "Cut from `main` this morning. Sign-off needs coverage above 80% and no open blockers."
-          Fuaran.box
-            "nv-kpis"
-            { Layout = LayoutMode.Grid(3, None, Some 10)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ kpi "nv-kpi-coverage" "Coverage" 0.842 (CellFormat.Percent(Some 1, None)) ToneVariant.Success
-                  kpi "nv-kpi-open" "Open blockers" 2.0 CellFormat.None ToneVariant.Warning
-                  kpi "nv-kpi-latency" "p95 latency (ms)" 184.0 CellFormat.None ToneVariant.Default ] }
-          Fuaran.callout
-            "nv-risk"
-            { Defaults.callout with
-                Tone = ToneVariant.Warning
-                Heading = Some(lit "Two blockers still open")
-                Body = lit "Both sit in the importer. Neither is a regression; both are new-feature gaps." }
-          Fuaran.box
-            "nv-detail"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ detailCard "nv-card-tests" "Tests" "1,284 passing · 0 failing · 3 skipped."
-                  detailCard "nv-card-docs" "Docs" "Changelog written. Migration note still a stub." ] }
-          Fuaran.box
-            "nv-facts"
-            { Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
-              Role = BoxRole.Group
-              KeepTogether = false
-              BreakBefore = false
-              Heading = None
-              Children =
-                [ Fuaran.fact "nv-fact-branch" "Branch" "release/4120"
-                  Fuaran.fact "nv-fact-window" "Window" "Thu 14:00–16:00 UTC" ] }
-          Fuaran.progress
-            "nv-progress"
-            { Defaults.progress with
-                Fraction = Binding.Static(Some 0.72)
-                Label = Some(lit "Sign-off checklist")
-                Tone = ToneVariant.Brand }
-          Fuaran.button
-            "nv-cta"
-            { Defaults.button with
-                Label = lit "Request sign-off"
-                Variant = ButtonVariant.Primary } ] }
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 12)
+        Role = BoxRole.Section
+        Children =
+          [ Fuaran.heading
+              "nv-title"
+              { Defaults.heading with
+                  Level = 3
+                  Text = lit "Release readiness — build 4120" }
+            Fuaran.markdown
+              "nv-intro"
+              "Cut from `main` this morning. Sign-off needs coverage above 80% and no open blockers."
+            Fuaran.box
+              "nv-kpis"
+              { Defaults.box with
+                  Layout = LayoutMode.Grid(3, None, Some 10)
+                  Role = BoxRole.Group
+                  Children =
+                    [ kpi "nv-kpi-coverage" "Coverage" 0.842 (CellFormat.Percent(Some 1, None)) ToneVariant.Success
+                      kpi "nv-kpi-open" "Open blockers" 2.0 CellFormat.None ToneVariant.Warning
+                      kpi "nv-kpi-latency" "p95 latency (ms)" 184.0 CellFormat.None ToneVariant.Default ] }
+            Fuaran.callout
+              "nv-risk"
+              { Defaults.callout with
+                  Heading = Some(lit "Two blockers still open")
+                  Body = lit "Both sit in the importer. Neither is a regression; both are new-feature gaps." }
+            |> Node.withTone ToneVariant.Warning
+            Fuaran.box
+              "nv-detail"
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
+                  Role = BoxRole.Group
+                  Children =
+                    [ detailCard "nv-card-tests" "Tests" "1,284 passing · 0 failing · 3 skipped."
+                      detailCard "nv-card-docs" "Docs" "Changelog written. Migration note still a stub." ] }
+            Fuaran.box
+              "nv-facts"
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
+                  Role = BoxRole.Group
+                  Children =
+                    [ Fuaran.fact "nv-fact-branch" "Branch" "release/4120"
+                      Fuaran.fact "nv-fact-window" "Window" "Thu 14:00–16:00 UTC" ] }
+            Fuaran.progress
+              "nv-progress"
+              { Defaults.progress with
+                  Fraction = Binding.Static(Some 0.72)
+                  Label = Some(lit "Sign-off checklist") }
+            |> Node.withTone ToneVariant.Brand
+            Fuaran.primaryButton
+              "nv-cta"
+              { Defaults.button with
+                  Label = lit "Request sign-off" } ] }
 
 // ─── the cursor ──────────────────────────────────────────────────────────────
 //

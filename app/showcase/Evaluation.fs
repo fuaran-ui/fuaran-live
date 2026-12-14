@@ -286,8 +286,7 @@ let private headingNode (id: string) (level: int) (text: string) : Node<unit> =
   Fuaran.heading
     id
     { Level = level
-      Text = TextSource.Literal text
-      Variant = HeadingVariant.Standard }
+      Text = TextSource.Literal text }
 
 /// The graceful-degradation tile. `None` leaves the value slot UNBOUND, which
 /// the renderer draws as "—" — so a feed published before a metric existed
@@ -309,12 +308,12 @@ let private metricOptNode
            | Some v -> Binding.Static(Some v)
            | None -> Defaults.metric.Value)
         Format = fmt
-        Tone = tone
         Subtext =
           (if subtext = "" then
              None
            else
              Some(TextSource.Literal subtext)) }
+  |> Node.withTone tone
 
 let private metricNode
   (id: string)
@@ -505,9 +504,9 @@ let private dashboardTree (basis: CostBasis) (r: Results) : Node<unit> =
           Fuaran.callout
             "ev-cpc-note"
             { Defaults.callout with
-                Tone = ToneVariant.Info
                 Heading = Some(TextSource.Literal "How cost per correct is measured")
                 Body = TextSource.Literal r.CostPerCorrectNote }
+          |> Node.withTone ToneVariant.Info
         if r.CostPerCorrectCaveat <> "" then
           Fuaran.markdown "ev-cpc-caveat" (sprintf "_Caveat: %s._" r.CostPerCorrectCaveat) ]
 
@@ -576,9 +575,9 @@ let private dashboardTree (basis: CostBasis) (r: Results) : Node<unit> =
           Fuaran.callout
             "ev-se-note"
             { Defaults.callout with
-                Tone = ToneVariant.Info
                 Heading = Some(TextSource.Literal "How these are measured")
                 Body = TextSource.Literal se.Note }
+          |> Node.withTone ToneVariant.Info
           Fuaran.gridLayout
             "ev-se-arms"
             { Defaults.gridLayout<unit> with
@@ -624,9 +623,9 @@ let private dashboardTree (basis: CostBasis) (r: Results) : Node<unit> =
           Fuaran.callout
             "ev-rr-note"
             { Defaults.callout with
-                Tone = ToneVariant.Info
                 Heading = Some(TextSource.Literal "Read this before the numbers")
                 Body = TextSource.Literal rr.Note }
+          |> Node.withTone ToneVariant.Info
           condGrid
           headingNode "ev-h-rr-fam" 3 "By model family"
           famGrid ]
@@ -644,9 +643,9 @@ let private awaitingNode (message: string) : Node<unit> =
           [ Fuaran.callout
               "ev-awaiting-callout"
               { Defaults.callout with
-                  Tone = ToneVariant.Subdued
                   Heading = Some(TextSource.Literal "Awaiting the first published run")
                   Body = TextSource.Literal message }
+            |> Node.withTone ToneVariant.Subdued
             Fuaran.markdown
               "ev-awaiting-what"
               "When the evaluation suite publishes its first run to this feed, the numbers appear here automatically – an overall pass rate, a head-to-head per-provider breakdown, and per-category scores, each read live from the published results. Until then this page shows no figures rather than placeholder ones: the site never fabricates a signal it hasn't earned." ] }
@@ -655,9 +654,9 @@ let private failedNode (reason: string) : Node<unit> =
   Fuaran.callout
     "ev-failed"
     { Defaults.callout with
-        Tone = ToneVariant.Subdued
         Heading = Some(TextSource.Literal "Results feed unavailable")
         Body = TextSource.Literal(sprintf "Showing this rather than fabricated numbers: %s." reason) }
+  |> Node.withTone ToneVariant.Subdued
 
 // ─── page (Feliz chrome around the Fuaran dashboard) ─────────────────────────
 

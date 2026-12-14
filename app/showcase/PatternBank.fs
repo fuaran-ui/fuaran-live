@@ -23,11 +23,10 @@ namespace Fuaran.Showcase
 
 module PatternBank =
 
-  open Feliz
+  open Fuaran.MVU
   open Fuaran.UI
   open Fuaran.UI.Types
-  open Fuaran.UI.Renderer
-  open Fuaran.UI.Renderer.Feliz
+  open Fuaran.UI.MVU
   open Fuaran.UI.OpStream.Abstractions
   open Fuaran.Live.PatternBankEngine
 
@@ -53,10 +52,6 @@ module PatternBank =
       "f1"
       "f2" ]
 
-
-  let private renderTree (n: Node<unit>) : ReactElement =
-    Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
-
   let private kinds =
     [ None, "Any"
       Some "Box", "Dashboard"
@@ -68,170 +63,168 @@ module PatternBank =
   let private groups =
     [ "text", "labels & copy"; "numbers", "numbers"; "data", "a data table" ]
 
-  [<ReactComponent>]
-  let private PatternBankView () : ReactElement =
-    let produce, setProduce = React.useState (None: string option)
-    let context, setContext = React.useState (Set.ofList [ "text"; "numbers" ])
-    let selected, setSelected = React.useState (None: string option)
-    let showWire, setShowWire = React.useState false
+  type private Model =
+    { Produce: string option
+      Context: Set<string>
+      Selected: string option }
 
-    let matches = findRunnable (query (groupHoles textAddrs context) produce) theBank
+  [<RequireQualifiedAccess>]
+  type private Msg =
+    | SetProduce of string option
+    | SetContext of group: string * on: bool
+    | Select of string
+    | NoOp
 
-    let toggleContext (g: string) : unit =
-      setContext (
-        if context.Contains g then
-          Set.remove g context
-        else
-          Set.add g context
-      )
+  let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+    { Produce = None
+      Context = Set.ofList [ "text"; "numbers" ]
+      Selected = None },
+    []
 
-    // ── the query panel ──────────────────────────────────────────────────
-    let producePills =
-      Html.div
-        [ prop.className "pb-pills"
-          prop.children
-            [ for (k, label) in kinds ->
-                Html.button
-                  [ prop.className (if produce = k then "pb-pill pb-pill-on" else "pb-pill")
-                    prop.text label
-                    prop.onClick (fun _ -> setProduce k) ] ] ]
+  let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+    match msg with
+    | Msg.SetProduce k -> { model with Produce = k }, []
+    | Msg.SetContext(g, true) ->
+      { model with
+          Context = Set.add g model.Context },
+      []
+    | Msg.SetContext(g, false) ->
+      { model with
+          Context = Set.remove g model.Context },
+      []
+    | Msg.Select id -> { model with Selected = Some id }, []
+    | Msg.NoOp -> model, []
 
-    let contextChips =
-      Html.div
-        [ prop.className "pb-chips"
-          prop.children
-            [ for (g, label) in groups ->
-                Html.button
-                  [ prop.className (
-                      if context.Contains g then
-                        "pb-chip pb-chip-on"
-                      else
-                        "pb-chip"
-                    )
-                    prop.text ((if context.Contains g then "✓ " else "") + label)
-                    prop.onClick (fun _ -> toggleContext g) ] ] ]
+  // ── the query panel ──────────────────────────────────────────────────────
+  let private kindKey (k: string option) : string = defaultArg k "any"
 
-    let queryPanel =
-      Html.div
-        [ prop.className "pb-query"
-          prop.children
-            [ Html.div
-                [ prop.className "pb-q-row"
-                  prop.children
-                    [ Html.span [ prop.className "pb-q-label"; prop.text "I want to produce" ]
-                      producePills ] ]
-              Html.div
-                [ prop.className "pb-q-row"
-                  prop.children
-                    [ Html.span [ prop.className "pb-q-label"; prop.text "and I can provide" ]
-                      contextChips ] ] ] ]
+  let private queryPanel (model: Model) : Node<Msg> =
+    let produce: FilterSpec<Msg> =
+      { Name = "produce"
+        Label = TextSource.Literal "I want to produce"
+        Kind =
+          FormFieldKind.segmentedChoiceControl (
+            Binding.Static(
+              Some
+                [ for k, label in kinds ->
+                    ({ Value = kindKey k
+                       Label = TextSource.Literal label }
+                    : SelectOption) ]
+            ),
+            Binding.Static(Some(kindKey model.Produce)),
+            fun v ->
+              let chosen = defaultArg v "any"
 
-    // ── the results ──────────────────────────────────────────────────────
-    let resultCard (p: Pattern<unit>) : ReactElement =
-      Html.button
-        [ prop.className (
-            if selected = Some p.Id then
-              "pb-result pb-result-on"
-            else
-              "pb-result"
-          )
-          prop.onClick (fun _ -> setSelected (Some p.Id))
-          prop.children
-            [ Html.div [ prop.className "pb-result-title"; prop.text p.Title ]
-              Html.div [ prop.className "pb-result-summary"; prop.text p.Summary ]
-              Html.div
-                [ prop.className "pb-result-needs"
-                  prop.text ("needs " + (holeNames p |> List.distinct |> String.concat ", ")) ] ] ]
+              kinds
+              |> List.tryFind (fun (k, _) -> kindKey k = chosen)
+              |> Option.map fst
+              |> Option.defaultValue None
+              |> Msg.SetProduce
+              |> Action.dispatch
+          ) }
 
-    let resultsPanel =
-      Html.div
-        [ prop.className "pb-results"
-          prop.children
-            [ Html.div
-                [ prop.className "pb-results-head"
-                  prop.children
-                    [ Html.span
-                        [ prop.className "pb-count"
-                          prop.text (sprintf "%d patterns match" (List.length matches)) ]
-                      Html.span [ prop.className "pb-latency"; prop.text "no model · no server · 0 ms" ] ] ]
-              (if List.isEmpty matches then
-                 Html.p
-                   [ prop.className "pb-empty"
-                     prop.text "Nothing matches – turn on more context above." ]
+    let provide (g: string, label: string) : FilterSpec<Msg> =
+      { Name = "provide-" + g
+        Label = TextSource.Literal("I can provide " + label)
+        Kind =
+          FormFieldKind.checkboxControl (
+            Binding.Static(Some(model.Context.Contains g)),
+            fun on -> Action.dispatch (Msg.SetContext(g, on))
+          ) }
+
+    Exhibit.panelTree
+      "pb-query"
+      "Describe the shape you want"
+      "The node kind you want to produce, and the holes you can fill."
+      [ Fuaran.filters "pb-query-controls" (produce :: List.map provide groups) ]
+
+  // ── the results ──────────────────────────────────────────────────────────
+  let private resultCard (model: Model) (p: Pattern<unit>) : Node<Msg> =
+    let chosen = model.Selected = Some p.Id
+
+    Fuaran.card
+      ("pb-result-" + p.Id)
+      { Defaults.card with
+          Heading = Some(TextSource.Literal p.Title)
+          Children =
+            [ Fuaran.markdown ("pb-result-summary-" + p.Id) p.Summary
+              Fuaran.markdown
+                ("pb-result-needs-" + p.Id)
+                ("needs " + (holeNames p |> List.distinct |> String.concat ", "))
+              |> Node.withRole StyleRole.Caption
+              (if chosen then
+                 Fuaran.primaryButton
                else
-                 Html.div
-                   [ prop.className "pb-results-grid"
-                     prop.children [ for p in matches -> resultCard p ] ]) ] ]
+                 Fuaran.secondaryButton)
+                ("pb-result-pick-" + p.Id)
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal(if chosen then "Instantiated below" else "Instantiate")
+                    OnClick = Action.dispatch (Msg.Select p.Id) } ] }
+    |> (if chosen then Node.withTone ToneVariant.Brand else id)
 
-    // ── the selected pattern preview ─────────────────────────────────────
-    let previewPanel =
-      match selected |> Option.bind (fun id -> tryPattern id theBank) with
-      | None ->
-        Html.p
-          [ prop.className "pb-preview-hint"
-            prop.text "Pick a match to instantiate it into a real Fuaran app." ]
-      | Some p ->
-        let tree = instantiate p Map.empty
-        let wire = CanonicalJson.encodeNode tree
+  let private resultsPanel (model: Model) (matches: Pattern<unit> list) : Node<Msg> =
+    Exhibit.panelTree
+      "pb-results"
+      (sprintf "%d patterns match" (List.length matches))
+      "no model · no server · 0 ms"
+      [ if List.isEmpty matches then
+          Fuaran.markdown "pb-empty" "Nothing matches – turn on more context above."
+        else
+          Fuaran.gridLayout
+            "pb-results-grid"
+            { Defaults.gridLayout<Msg> with
+                Cols = 3
+                Children = [ for p in matches -> resultCard model p ] } ]
 
-        Html.div
-          [ prop.className "pb-preview"
-            prop.children
-              [ Html.div
-                  [ prop.className "pb-preview-head"
-                    prop.children
-                      [ Html.span [ prop.className "pb-preview-title"; prop.text ("Instantiated: " + p.Title) ]
-                        Html.span
-                          [ prop.className "pb-preview-note"
-                            prop.text "a real Fuaran tree – render it, export it, keep building" ] ] ]
-                Html.div [ prop.className "pb-preview-render"; prop.children [ renderTree tree ] ]
-                Html.button
-                  [ prop.className "pb-wire-toggle"
-                    prop.text (if showWire then "Hide the wire" else "Show the wire")
-                    prop.onClick (fun _ -> setShowWire (not showWire)) ]
-                (if showWire then
-                   Html.pre [ prop.className "wire-json"; prop.children [ Html.code [ prop.text wire ] ] ]
-                 else
-                   Html.none) ] ]
+  // ── the selected pattern preview ─────────────────────────────────────────
+  let private previewPanel (model: Model) : Node<Msg> =
+    match model.Selected |> Option.bind (fun id -> tryPattern id theBank) with
+    | None ->
+      Fuaran.markdown "pb-preview-hint" "Pick a match to instantiate it into a real Fuaran app."
+      |> Node.withRole StyleRole.Caption
+    | Some p ->
+      let tree = instantiate p Map.empty
+      let wire = CanonicalJson.encodeNode tree
 
-    let liveNote =
-      Html.div
-        [ prop.className "pb-live-note"
-          prop.children
-            [ Html.strong [ prop.text "The fast path. " ]
-              Html.text "In the "
-              Html.a
-                [ prop.href "https://fuaran-ui.live"
-                  prop.target "_blank"
-                  prop.rel "noreferrer"
-                  prop.text "fuaran-live playground" ]
-              Html.text
-                ", this is what happens before you reach for a model: look up a known-good pattern by its structure, get a real app instantly, then edit or prompt from there." ] ]
+      Exhibit.panelTree
+        "pb-preview"
+        ("Instantiated: " + p.Title)
+        "a real Fuaran tree – render it, export it, keep building"
+        [ tree |> Node.mapMsg (fun () -> Msg.NoOp)
+          Exhibit.wireDrawerTree "pb-wire" "The wire" wire ]
 
-    let honesty =
-      Exhibit.honesty
-        "How honest is this?"
-        [ Html.li
-            [ prop.text
-                "The search is the real Fuaran.Core signature-search engine (findBySignature), compiled to JavaScript via Fable – the same engine that powers the shipped Fuaran.UI.FastPath package. It is deterministic and total: a pattern is matched by its structure (the node kind it produces + the holes it requires), never guessed, and it resolves in-memory with no model call and no network." ]
-          Html.li
-            [ prop.text
-                "Each match instantiates into a genuine Fuaran tree, rendered here through the real renderer; the wire JSON is the canonical encoding. Two patterns are compute-bound – their value is a real transform pipeline evaluated client-side, so even a data-driven figure needs no server." ]
-          Html.li
-            [ prop.text
-                "This is composition by lookup, the anti-generative half of AI-built UI: the pattern bank is what the machine consults first, and only when it misses does generation take over. The bank here is the site's own, one definition the playground's pattern bank shares." ]
-          Html.li
-            [ prop.children
-                [ Html.text "The interface is structured data a machine can search – the "
-                  Html.a [ prop.href "#/pillar/machine"; prop.text "machine-can-see-the-UI" ]
-                  Html.text " thesis, applied to composition itself." ] ] ]
+  let private liveNote: Node<Msg> =
+    Fuaran.markdown
+      "pb-live-note"
+      ("**The fast path.** In the ["
+       + "fuaran-live playground]("
+       + Fuaran.Showcase.Pillars.playgroundOrigin
+       + "), this is what happens before you reach for a model: look up a known-good pattern by its structure, get a real app instantly, then edit or prompt from there.")
+    |> Node.withSurface SurfaceRole.Sunken
 
-    Exhibit.frame
+  let private honestyNotes: string list =
+    [ "The search is the real Fuaran.Core signature-search engine (findBySignature), compiled to JavaScript via Fable – the same engine that powers the shipped Fuaran.UI.FastPath package. It is deterministic and total: a pattern is matched by its structure (the node kind it produces + the holes it requires), never guessed, and it resolves in-memory with no model call and no network."
+      "Each match instantiates into a genuine Fuaran tree, rendered here through the real renderer; the wire JSON is the canonical encoding. Two patterns are compute-bound – their value is a real transform pipeline evaluated client-side, so even a data-driven figure needs no server."
+      "This is composition by lookup, the anti-generative half of AI-built UI: the pattern bank is what the machine consults first, and only when it misses does generation take over. The bank here is the site's own, one definition the playground's pattern bank shares."
+      "The interface is structured data a machine can search – the [machine-can-see-the-UI](#/pillar/machine) thesis, applied to composition itself." ]
+
+  let private view (model: Model) : TreeView<Msg> =
+    let matches =
+      findRunnable (query (groupHoles textAddrs model.Context) model.Produce) theBank
+
+    Exhibit.frameTree
       "pb"
       "The Pattern Bank"
-      (Exhibit.lede
+      (Exhibit.ledeTree
+        "px-lede-pb"
         "Describe the shape you want – the bank finds a runnable pattern instantly. No model call, no server, zero latency. Composition by lookup, not by generation.")
-      [ queryPanel; resultsPanel; previewPanel; liveNote ]
-      honesty
+      [ queryPanel model; resultsPanel model matches; previewPanel model; liveNote ]
+      (Exhibit.honestyMarkdownTree "px-honesty-pb" "How honest is this?" honestyNotes)
+    |> TreeView.ofTree
 
-  let page: ReactElement = PatternBankView()
+  let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+    Component.plain init update (fun _ -> Map.empty) view
+
+  /// Lazy-linked child body erased at the module's concrete types.
+  let childBody: ChildBody<string, TreeView<obj>> =
+    ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

@@ -381,7 +381,7 @@ let pages: Page list =
       None
       false
       "Describe the shape you want and a known-good app pattern resolves instantly – a real structural search, no model call, no server, zero latency."
-      (legacy (fun () -> importValueDynamic PatternBank.page))
+      (child (ChildManifest.usingHost "pattern-bank" []) (fun () -> importValueDynamic PatternBank.childBody))
     page
       "typed-question"
       "The Typed Question"

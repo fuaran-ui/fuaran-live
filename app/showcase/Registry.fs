@@ -446,7 +446,7 @@ let pages: Page list =
       None
       false
       "Strict decoding refuses malformed LLM JSON by default (Recovery.Off); deliberate JsonDecode.repair fixes bounded bracket defects with named RepairIds, renders the recovered tree live, and refuses ambiguous or out-of-catalogue inputs by name."
-      (legacy (fun () -> importValueDynamic RepairBench.page))
+      (child (ChildManifest.usingHost "repair-bench" []) (fun () -> importValueDynamic RepairBench.childBody))
     page
       "egress-firewall"
       "The Egress Firewall"

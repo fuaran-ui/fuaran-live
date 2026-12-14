@@ -419,11 +419,7 @@ let private handleOwnEffect (eff: HostEffect) : Handled<HostMsg> =
             | None -> deliver "failed" (HostMsg.LegacyLoaded(key, Error("No loader for page: " + key)))) }
   | HostEffect.LoadConformance ->
     { Invocation = inv loadConformanceKind.Id None
-      Perform =
-        fun _ ->
-          Reply(fun deliver ->
-            for sub in Conformance.loadCmd HostMsg.ConformanceResult do
-              sub (deliver "ready")) }
+      Perform = fun _ -> Reply(fun deliver -> Conformance.load (HostMsg.ConformanceResult >> deliver "ready")) }
   | HostEffect.ApplyTheme dark ->
     { Invocation = inv applyThemeKind.Id (Some(if dark then "dark" else "light"))
       Perform = fun _ -> Signal(fun () -> ThemeMount.applyTheme dark (Brand.theme dark)) }

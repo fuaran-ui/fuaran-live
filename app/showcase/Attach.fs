@@ -36,12 +36,11 @@ module Fuaran.Showcase.Attach
 //  destination no host serves must fail loudly, not silently pretend to upload.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.OpStream.Abstractions
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -50,7 +49,7 @@ let private kPicked = "attach.picked"
 /// Record what the reader chose, as data. The handler receives the selection and
 /// returns an ACTION — so "the reader picked these" becomes a state write the
 /// page can read, with no callback escaping into host code.
-let private recordSelection (files: HostPrelude.FileSelection list) : Action<obj> =
+let private recordSelection (files: HostPrelude.FileSelection list) : Action<unit> =
   let describe (f: HostPrelude.FileSelection) =
     f.Name + " · " + string (f.Size / 1024L) + " KB · " + f.MimeType
 
@@ -64,10 +63,10 @@ let private upload
   (paste: bool)
   (capture: CaptureSource option)
   (destination: string option)
-  : Node<obj> =
+  : Node<unit> =
   Fuaran.fileUpload
     id
-    { Defaults.fileUpload<obj> with
+    { Defaults.fileUpload<unit> with
         Label = TextSource.Literal label
         Accept = accept
         Multiple = true
@@ -106,90 +105,96 @@ let private wireStreamed: string = CJson.encodeNode streamed
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private AttachView () : ReactElement =
-  StateStore.useStateKeys (Set.ofList [ kPicked ]) |> ignore
+let private control (id: string) (heading: string) (note: string) (node: Node<unit>) : Node<unit> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Heading = Some(TextSource.Literal heading)
+        Children = [ Fuaran.text (id + "-note") note |> Node.withRole StyleRole.Caption; node ] }
+  |> Node.withSurface SurfaceRole.Region
 
+let private pageTree: Node<unit> =
   let picked =
-    match StateStore.get kPicked with
-    | Some v -> unbox<string> v
-    | None -> ""
-
-  let control (heading: string) (note: string) (node: Node<obj>) =
-    Html.div
-      [ prop.className "at-card"
-        prop.children
-          [ Html.div [ prop.className "at-card-head"; prop.text heading ]
-            Html.p [ prop.className "at-card-note"; prop.text note ]
-            Exhibit.renderLive node ] ]
+    Fuaran.box
+      "at-picked"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+          Role = BoxRole.Group
+          Heading = Some(TextSource.Literal "What the document recorded")
+          Children =
+            [ Fuaran.textSpec
+                "at-picked-list"
+                { Text = TextSource.Bound(Binding.State(kPicked, Some "Nothing chosen yet.")) }
+              Fuaran.text
+                "at-picked-note"
+                "The selection handler returns an ACTION — a state write — so what the reader chose becomes data the document can read rather than a callback disappearing into host code. Nothing is read, uploaded or transmitted: only the name, size and type the browser reports."
+              |> Node.withRole StyleRole.Caption ] }
 
   let gesturesPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "at-gestures-panel"
       "Four declarations, four gestures"
       "Every control below is the same kind. What differs is which gestures the document says are allowed — and all four defaults are off, so the plainest document is the plain picker."
-      [ Html.div
-          [ prop.className "at-grid"
-            prop.children
-              [ control
-                  "everything at its default"
-                  "The picker the language always had. Its wire is byte-identical to what it was before any of this existed."
-                  plain
-                control
-                  "dropTarget + acceptPaste"
-                  "Drag a file onto it, or copy one and press paste while it has focus. Two independent slots — a document may turn on either alone."
-                  dropPaste
-                control
-                  "capture: Camera"
-                  "On a phone this opens the camera directly rather than the file browser. On a desktop it is an ordinary picker, because there is nothing to open — the declaration is a request, not a promise."
-                  camera
-                control
-                  "capture: Microphone"
-                  "The second and last case. There is no third and no none-case: an upload that names no device is asking for the picker, which is a different statement from asking for a device and being unable to say which."
-                  microphone ] ]
-        Html.div
-          [ prop.className "at-picked"
-            prop.children
-              [ Html.h4 [ prop.text "What the document recorded" ]
-                (if picked = "" then
-                   Html.p [ prop.className "at-picked-empty"; prop.text "Nothing chosen yet." ]
-                 else
-                   Html.pre [ prop.className "at-picked-list"; prop.text picked ])
-                Html.p
-                  [ prop.className "at-picked-note"
-                    prop.text
-                      "The selection handler returns an ACTION — a state write — so what the reader chose becomes data the document can read rather than a callback disappearing into host code. Nothing is read, uploaded or transmitted: only the name, size and type the browser reports." ] ] ] ]
+      [ Fuaran.box
+          "at-grid"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+              Role = BoxRole.Group
+              Children =
+                [ control
+                    "at-card-plain"
+                    "everything at its default"
+                    "The picker the language always had. Its wire is byte-identical to what it was before any of this existed."
+                    plain
+                  control
+                    "at-card-droppaste"
+                    "dropTarget + acceptPaste"
+                    "Drag a file onto it, or copy one and press paste while it has focus. Two independent slots — a document may turn on either alone."
+                    dropPaste
+                  control
+                    "at-card-camera"
+                    "capture: Camera"
+                    "On a phone this opens the camera directly rather than the file browser. On a desktop it is an ordinary picker, because there is nothing to open — the declaration is a request, not a promise."
+                    camera
+                  control
+                    "at-card-mic"
+                    "capture: Microphone"
+                    "The second and last case. There is no third and no none-case: an upload that names no device is asking for the picker, which is a different statement from asking for a device and being unable to say which."
+                    microphone ] }
+        picked ]
 
   let destinationPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "at-destination-panel"
       "A destination this host cannot serve — refused, with the reason"
       "This upload names a destination. A destination is a NAME; the bytes are moved by a sink the HOST registers, and this site has no host of any kind. Choose a file and watch it refuse rather than pretend."
       [ control
+          "at-card-streamed"
           "destination: claims-intake"
           "Reaching the streaming shell with no sink registered produces a named refusal. A document naming a destination nobody serves has to fail loudly — a silent success would be the one genuinely dangerous outcome."
           streamed ]
 
-  let point (text: string) = Html.li [ prop.text text ]
-
   let designPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "at-design-panel"
       "Why four slots and not one flag"
       ""
-      [ Html.ul
-          [ prop.className "px-points"
-            prop.children
-              [ point
-                  "A drop target and a paste target are different permissions over different surfaces, and plenty of real forms want one without the other. One \"modern upload\" flag would have made them inseparable forever."
-                point
-                  "Paste is the other half of the clipboard boundary. An ACTION may never read the clipboard — that is keylogger-adjacent — but a CONTROL may accept a paste, because a paste is user-initiated by construction. The asymmetry is the rule, not an inconsistency."
-                point
-                  "Capture names a device, and the request is honest about being a request: on a surface with no camera it is an ordinary picker, because a declaration that silently failed would be worse than one that gracefully does nothing."
-                point
-                  "Destination is a name and never a URL. The document says where the file belongs; the host decides whether it serves that name, what endpoint it means, and what credentials it uses — none of which belongs in a tree that may have been written by a model." ] ]
-        Exhibit.wireDrawer "The plain picker — every default, so nothing but the essentials" wirePlain
-        Exhibit.wireDrawer "Drop and paste — two keys more" wireDropPaste
-        Exhibit.wireDrawer "The streamed one — a destination NAME, not an endpoint" wireStreamed ]
+      [ Exhibit.pointsTree
+          "at-points"
+          [ "A drop target and a paste target are different permissions over different surfaces, and plenty of real forms want one without the other. One \"modern upload\" flag would have made them inseparable forever."
+            "Paste is the other half of the clipboard boundary. An ACTION may never read the clipboard — that is keylogger-adjacent — but a CONTROL may accept a paste, because a paste is user-initiated by construction. The asymmetry is the rule, not an inconsistency."
+            "Capture names a device, and the request is honest about being a request: on a surface with no camera it is an ordinary picker, because a declaration that silently failed would be worse than one that gracefully does nothing."
+            "Destination is a name and never a URL. The document says where the file belongs; the host decides whether it serves that name, what endpoint it means, and what credentials it uses — none of which belongs in a tree that may have been written by a model." ]
+        Exhibit.wireDrawerTree
+          "at-wire-plain"
+          "The plain picker — every default, so nothing but the essentials"
+          wirePlain
+        Exhibit.wireDrawerTree "at-wire-droppaste" "Drop and paste — two keys more" wireDropPaste
+        Exhibit.wireDrawerTree "at-wire-streamed" "The streamed one — a destination NAME, not an endpoint" wireStreamed ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "attach"
     "The Attachment"
     "The same file control, four times, differing only in which gestures the document allows — plus one that names a destination this host does not serve, and says so instead of pretending."
@@ -205,4 +210,9 @@ let private AttachView () : ReactElement =
       Exhibit.Claim.Limit
         "There is no working upload anywhere on this site, and there cannot be: it is static files with no server, and a sink is something a host registers. The refusal above is the whole of what a hostless page can honestly show of that half." ]
 
-let page: ReactElement = AttachView()
+let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<unit>> =
+  Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () -> TreeView.ofTree pageTree)
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

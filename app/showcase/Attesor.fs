@@ -29,11 +29,10 @@ module Fuaran.Showcase.Attesor
 // ============================================================================
 
 open Fable.Core
-open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -91,98 +90,143 @@ let private exemplarWire: string = CJson.encodeNode exemplar
 let private languageTargets: (Projection.Target * string) list =
   Projection.targets |> List.filter (fun (t, _) -> t <> Projection.Target.Json)
 
-[<ReactComponent>]
-let private AttesorView () : ReactElement =
-  let input, setInput = React.useState (prettyJson exemplarWire)
-  // The last GOOD canonical wire + its decoded tree – a reject never clears it.
-  let goodWire, setGoodWire = React.useState exemplarWire
-  let goodTree, setGoodTree = React.useState exemplar
-  let decodeErr, setDecodeErr = React.useState ""
-  let target, setTarget = React.useState Projection.Target.FSharp
+type private Model =
+  {
+    Input: string
+    /// The last GOOD canonical wire + its decoded tree – a reject never clears it.
+    GoodWire: string
+    GoodTree: Node<obj>
+    DecodeErr: string
+    Target: Projection.Target
+  }
 
-  let tryAdopt (text: string) : unit =
-    setInput text
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Edit of string
+  | Reset
+  | SelectTarget of string option
+  | NoOp
 
-    match Decode.decodeNodeObj text with
-    | Error e -> setDecodeErr (sprintf "%s at %s – %s (last good wire kept below)" e.Code e.Path e.Message)
-    | Ok node ->
-      setDecodeErr ""
-      setGoodTree node
-      // Re-encode canonically: lenient-accepted shorthand normalises, so the
-      // projections always walk canonical bytes.
-      setGoodWire (CJson.encodeNode node)
+let private adopt (text: string) (model: Model) : Model =
+  match Decode.decodeNodeObj text with
+  | Error e ->
+    { model with
+        Input = text
+        DecodeErr = sprintf "%s at %s – %s (last good wire kept below)" e.Code e.Path e.Message }
+  | Ok node ->
+    // Re-encode canonically: lenient-accepted shorthand normalises, so the
+    // projections always walk canonical bytes.
+    { model with
+        Input = text
+        DecodeErr = ""
+        GoodTree = node
+        GoodWire = CJson.encodeNode node }
 
-  let reset () = tryAdopt (prettyJson exemplarWire)
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  { Input = prettyJson exemplarWire
+    GoodWire = exemplarWire
+    GoodTree = exemplar
+    DecodeErr = ""
+    Target = Projection.Target.FSharp },
+  []
 
+let private targetKey (t: Projection.Target) : string =
+  languageTargets |> List.findIndex (fun (x, _) -> x = t) |> string
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.Edit text -> adopt text model, []
+  | Msg.Reset -> adopt (prettyJson exemplarWire) model, []
+  | Msg.SelectTarget(Some key) ->
+    match languageTargets |> List.tryFind (fun (t, _) -> targetKey t = key) with
+    | Some(t, _) -> { model with Target = t }, []
+    | None -> model, []
+  | Msg.SelectTarget None
+  | Msg.NoOp -> model, []
+
+let private honestyNotes =
+  [ "The projector is the playground's real multi-language source projector walking the canonical bytes above – pure string generation, and it never crashes: an unknown shape falls through a generic path rather than throwing."
+    "Fidelity is per-leg: the TypeScript projection is a verified byte-round-trip (the generated source is executed in the conformance harness and asserted to rebuild identical bytes); the other legs are idiomatic projections – how the tree would look written in each language – not certified compilers."
+    "Pasted wire is decoded by the real decoder – lenient-accepted shorthand normalises to canonical bytes before projection, and a reject keeps the last good wire, never a blank page." ]
+
+let private view (model: Model) : TreeView<Msg> =
   let wireEditor =
-    Html.div
-      [ prop.className "at-wire-box"
-        prop.children
-          [ Html.div
-              [ prop.className "at-wire-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className "at-wire-tag"
-                        prop.text "The wire – canonical JSON (edit or paste your own)" ]
-                    Html.button
-                      [ prop.className "at-reset-btn"
-                        prop.text "Reset the exemplar"
-                        prop.onClick (fun _ -> reset ()) ] ] ]
-            Html.textarea
-              [ prop.className "at-wire"
-                prop.value input
-                prop.rows 16
-                prop.onChange (fun (v: string) -> tryAdopt v) ]
-            (if decodeErr <> "" then
-               Html.div [ prop.className "at-err"; prop.children [ Html.code [ prop.text decodeErr ] ] ]
-             else
-               Html.none) ] ]
+    Exhibit.panelTree
+      "at-wire-box"
+      "The wire – canonical JSON (edit or paste your own)"
+      ""
+      [ yield
+          Fuaran.filters
+            "at-wire-edit"
+            [ { Name = "wire"
+                Label = TextSource.Literal "Canonical wire JSON"
+                Kind = FormFieldKind.textAreaControl (Binding.Static(Some model.Input), 16, Msg.Edit >> Action.dispatch) } ]
+        yield
+          Fuaran.secondaryButton
+            "at-reset-btn"
+            { Defaults.button<Msg> with
+                Label = TextSource.Literal "Reset the exemplar"
+                OnClick = Action.dispatch Msg.Reset }
+        if model.DecodeErr <> "" then
+          yield
+            Fuaran.callout
+              "at-err"
+              { Defaults.callout with
+                  Body = TextSource.Literal model.DecodeErr }
+            |> Node.withTone ToneVariant.Critical ]
 
   let preview =
-    Html.div
-      [ prop.className "at-preview"
-        prop.children
-          [ Html.span
-              [ prop.className "at-pane-tag"
-                prop.text "what this wire IS – the rendered app" ]
-            Html.div
-              [ prop.className "at-preview-app"
-                prop.children [ Exhibit.renderStatic goodTree ] ] ] ]
+    Exhibit.panelTree
+      "at-preview"
+      "what this wire IS – the rendered app"
+      ""
+      [ model.GoodTree |> Node.mapMsg (fun _ -> Msg.NoOp) ]
 
-  let tabs =
-    Html.div
-      [ prop.className "at-tabs"
-        prop.children
-          [ for t, label in languageTargets ->
-              Html.button
-                [ prop.className (if target = t then "at-tab at-tab-on" else "at-tab")
-                  prop.text label
-                  prop.onClick (fun _ -> setTarget t) ] ] ]
+  let targetOptions =
+    languageTargets
+    |> List.map (fun (t, label) ->
+      ({ Value = targetKey t
+         Label = TextSource.Literal label }
+      : SelectOption))
 
   let projection =
-    Html.pre
-      [ prop.className "at-code"
-        prop.children [ Html.code [ prop.text (Projection.projectTo target goodWire) ] ] ]
+    Exhibit.panelTree
+      "at-projection"
+      "Read it back"
+      ""
+      [ Fuaran.filters
+          "at-tabs"
+          [ { Name = "language"
+              Label = TextSource.Literal "Host language"
+              Kind =
+                FormFieldKind.segmentedChoiceControl (
+                  Binding.Static(Some targetOptions),
+                  Binding.Static(Some(targetKey model.Target)),
+                  Msg.SelectTarget >> Action.dispatch
+                ) } ]
+        Fuaran.codeBlockSpec
+          "at-code"
+          { Defaults.codeBlock with
+              Code = Projection.projectTo model.Target model.GoodWire
+              Language = "text"
+              Copyable = true } ]
 
-  let honesty =
-    Exhibit.honesty
-      "How honest is this?"
-      [ Html.li
-          [ prop.text
-              "The projector is the playground's real multi-language source projector walking the canonical bytes above – pure string generation, and it never crashes: an unknown shape falls through a generic path rather than throwing." ]
-        Html.li
-          [ prop.text
-              "Fidelity is per-leg: the TypeScript projection is a verified byte-round-trip (the generated source is executed in the conformance harness and asserted to rebuild identical bytes); the other legs are idiomatic projections – how the tree would look written in each language – not certified compilers." ]
-        Html.li
-          [ prop.text
-              "Pasted wire is decoded by the real decoder – lenient-accepted shorthand normalises to canonical bytes before projection, and a reject keeps the last good wire, never a blank page." ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "at"
     "Attesor – read the wire back, in nine languages"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-at"
       "Rosetta shows nine languages converging on one wire. Attesor runs the arrow the other way: paste a wire, and read it back as idiomatic source in every host language – plus the app it renders, because the wire is the app. This is portability made concrete: write a UI once, in any of the nine languages, and it ports to every other – the wire is the common form every host can read back as its own code.")
-    [ wireEditor; preview; tabs; projection ]
-    honesty
+    [ wireEditor; preview; projection ]
+    (Exhibit.honestyTree "px-honesty-at" "How honest is this?" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = AttesorView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

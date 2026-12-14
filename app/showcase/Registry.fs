@@ -74,6 +74,9 @@ let private child
 // Pure-metadata manifests registered eagerly so pilot module chunks remain
 // 100% dynamically loaded (never pulled into the landing bundle).
 let private briefingManifest: ChildManifest = ChildManifest.usingHost "briefing" []
+let private handoverManifest: ChildManifest = ChildManifest.usingHost "handover" []
+let private attesorManifest: ChildManifest = ChildManifest.usingHost "attesor" []
+let private attachManifest: ChildManifest = ChildManifest.usingHost "attach" []
 
 let private geometryManifest: ChildManifest =
   { Id = "geometry"
@@ -247,7 +250,7 @@ let pages: Page list =
       None
       false
       "The reverse of Rosetta: paste one wire and read it back as idiomatic source in all nine host languages – plus the app it renders. See also: Rosetta, the forward direction."
-      (legacy (fun () -> importValueDynamic Attesor.page))
+      (child attesorManifest (fun () -> importValueDynamic Attesor.childBody))
     page
       "versioning"
       "The Versioning Envelope"
@@ -483,7 +486,7 @@ let pages: Page list =
       gControls
       false
       "Edit a field, press copy, and get what you are LOOKING at — because the payload is a binding that resolves when you press it. Beside it, the literal that hands you yesterday's value."
-      (legacy (fun () -> importValueDynamic Handover.page))
+      (child handoverManifest (fun () -> importValueDynamic Handover.childBody))
     page
       "attach"
       "The Attachment"
@@ -491,7 +494,7 @@ let pages: Page list =
       gControls
       false
       "One file control four ways — drop, paste, camera, microphone — each an independent declaration, all off by default. Plus one that names a destination this host cannot serve, and refuses rather than pretends."
-      (legacy (fun () -> importValueDynamic Attach.page))
+      (child attachManifest (fun () -> importValueDynamic Attach.childBody))
     page
       "intake"
       "The Intake Form"

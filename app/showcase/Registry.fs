@@ -461,7 +461,7 @@ let pages: Page list =
       None
       false
       "Switch Fuaran's ambient default-deny EgressPolicy live and watch undeclared origins and mailto: links rewrite to about:blank#fuaran-egress-refused with host-only markers, while javascript: and protocol-relative payloads fail the scheme floor under every policy."
-      (legacy (fun () -> importValueDynamic EgressFirewall.page))
+      (child (ChildManifest.usingHost "egress-firewall" []) (fun () -> importValueDynamic EgressFirewall.childBody))
 
     // ── 4. Intent, not implementation (13) ───────────────────────────────────
     page

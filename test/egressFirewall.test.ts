@@ -254,7 +254,7 @@ describe('The Egress Firewall – pure Fuaran-UI, canonical wire, and zero-egres
     const pageSrc = readFileSync(join(repoRoot, 'app/showcase/EgressFirewall.fs'), 'utf8');
     expect(pageSrc).not.toMatch(/\bHtml\.(button|table|ul|ol|p|span|div)\b/);
     expect(pageSrc).not.toMatch(/\bHtml\./);
-    expect(pageSrc).toContain('Render.renderWithSourcesAndEgress');
+    expect(pageSrc).toContain('Sanitize.sanitizeUrlForEgress');
     expect(pageSrc).toContain('Sanitize.denyNonLocalEgress');
     expect(pageSrc).toContain('Md.toHtmlWithEgress');
   });

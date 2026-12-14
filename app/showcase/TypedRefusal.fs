@@ -20,13 +20,12 @@ module Fuaran.Showcase.TypedRefusal
 //  nothing is refused, because nothing negative can be proved.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -151,145 +150,163 @@ let private gradeText (g: PreEmitValidate.BindingGrade) : string =
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private TypedRefusalView () : ReactElement =
-  let b, setB = React.useState initial
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetX of string
+  | SetY of string
+  | SetMargin of bool
+  | SetByRegion of bool
+  | SetSource of Source
+  | NoOp
+
+let private init (_flags: string) : ChartBinding * Step<Msg, NoEffect> list = initial, []
+
+let private update (msg: Msg) (b: ChartBinding) : ChartBinding * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.SetX v -> { b with XField = v }, []
+  | Msg.SetY v -> { b with YField = v }, []
+  | Msg.SetMargin v -> { b with Margin = v }, []
+  | Msg.SetByRegion v -> { b with ByRegion = v }, []
+  | Msg.SetSource s -> { b with Source = s }, []
+  | Msg.NoOp -> b, []
+
+let private sourceKey (s: Source) : string =
+  match s with
+  | Source.Inline -> "inline"
+  | Source.Named -> "named"
+
+let private options (pairs: (string * string) list) : SelectOption list =
+  pairs
+  |> List.map (fun (value, label) ->
+    ({ Value = value
+       Label = TextSource.Literal label }
+    : SelectOption))
+
+let private controlsPanel (b: ChartBinding) : Node<Msg> =
+  let fieldOptions = options [ for f in fieldChoices -> f, f ]
+
+  let picker (name: string) (label: string) (value: string) (msg: string -> Msg) : FilterSpec<Msg> =
+    { Name = name
+      Label = TextSource.Literal label
+      Kind =
+        FormFieldKind.choiceControl (
+          Binding.Static(Some fieldOptions),
+          Binding.Static(Some value),
+          Option.defaultValue value >> msg >> Action.dispatch
+        ) }
+
+  let toggle (name: string) (label: string) (on: bool) (msg: bool -> Msg) : FilterSpec<Msg> =
+    { Name = name
+      Label = TextSource.Literal label
+      Kind = FormFieldKind.checkboxControl (Binding.Static(Some on), msg >> Action.dispatch) }
+
+  let source: FilterSpec<Msg> =
+    { Name = "source"
+      Label = TextSource.Literal "Source"
+      Kind =
+        FormFieldKind.segmentedChoiceControl (
+          Binding.Static(Some(options [ "inline", "the inline table"; "named", "a table the host resolves by name" ])),
+          Binding.Static(Some(sourceKey b.Source)),
+          fun v -> Action.dispatch (Msg.SetSource(if v = Some "named" then Source.Named else Source.Inline))
+        ) }
+
+  Exhibit.panelTree
+    "tr-controls-panel"
+    "Edit the binding"
+    "Pick the fields the chart plots, and change the pipeline under them. Try plotting margin before it is derived, a month while the group-by has removed it, a region as the value, or the misspelling."
+    [ Fuaran.filters
+        "tr-controls"
+        [ picker "x-field" "x field" b.XField Msg.SetX
+          picker "value-field" "value field" b.YField Msg.SetY
+          toggle "margin" "Derive margin = revenue × 0.3" b.Margin Msg.SetMargin
+          toggle "by-region" "Group by region" b.ByRegion Msg.SetByRegion
+          source ] ]
+
+let private note (id: string) (text: string) : Node<Msg> =
+  Fuaran.callout
+    id
+    { Defaults.callout with
+        Body = TextSource.Literal text }
+  |> Node.withTone ToneVariant.Info
+
+let private schemaTree (c: PreEmitValidate.BindingCheck) : Node<Msg> =
+  if List.isEmpty c.Produced then
+    Fuaran.markdown "tr-schema-none" "No columns can be read off this source before it runs."
+    |> Node.withRole StyleRole.Caption
+  else
+    Fuaran.markdown
+      "tr-schema"
+      (c.Produced
+       |> List.map (fun col -> sprintf "- `%s` %s" col.Name (defaultArg col.Type "type decided by the data"))
+       |> String.concat "\n")
+
+let private findingText (d: PreEmitValidate.BindingDiagnostic) : string =
+  sprintf "- **%s** at `%s`  \n  %s" d.Code d.Path d.Message
+
+let private stageTree (b: ChartBinding) (tree: Node<obj>) : Node<Msg> list =
+  match checkOf b with
+  | None -> [ note "tr-verdict" "The report returned nothing for this chart." ]
+  | Some c ->
+    let refused = refusals c
+
+    [ yield Fuaran.markdown "tr-grade" (sprintf "**Grade** %s" (gradeText c.Grade))
+      match c.Grade, refused with
+      | PreEmitValidate.BindingGrade.Checked, [] when b.Source = Source.Inline ->
+        yield
+          Fuaran.box
+            "tr-chart-box"
+            { Defaults.box<Msg> with
+                Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+                Role = BoxRole.Group
+                Children = [ tree |> Node.mapMsg (fun _ -> Msg.NoOp) ] }
+      | PreEmitValidate.BindingGrade.Checked, [] ->
+        // A group-by fixes the column set whatever the named table holds,
+        // so the names are judged; the ROWS still need a host.
+        yield
+          note
+            "tr-unchecked"
+            "Every name checks: the group-by fixes which columns come out, whatever the named table holds, so the report can judge the binding without seeing a row. The rows themselves would come from the host. This page has none, so it draws no chart rather than invent one."
+      | PreEmitValidate.BindingGrade.Checked, findings ->
+        yield
+          Fuaran.callout
+            "tr-refusal"
+            { Defaults.callout with
+                Heading = Some(TextSource.Literal "Refused: this chart names a column its pipeline cannot produce")
+                Body =
+                  TextSource.Literal "Each finding names the slot by its path in the wire, beside the column it wanted." }
+          |> Node.withTone ToneVariant.Critical
+
+        yield Fuaran.markdown "tr-findings" (findings |> List.map findingText |> String.concat "\n")
+      | PreEmitValidate.BindingGrade.Unchecked _, _ ->
+        yield
+          note
+            "tr-unchecked"
+            "Nothing is refused, because nothing can be proved wrong: the columns depend on a table only the host can see. This page has no such host, so it renders nothing here rather than a chart it would have to invent rows for."
+      yield
+        Fuaran.heading
+          "tr-produced-heading"
+          { Defaults.heading with
+              Level = 4
+              Text = TextSource.Literal "What the source produces" }
+      yield schemaTree c ]
+
+let private view (b: ChartBinding) : TreeView<Msg> =
   let tree = chartNode b
   let wire = CJson.encodeNode tree
-  let check = checkOf b
-
-  let fieldPicker (label: string) (value: string) (set: string -> unit) =
-    Html.label
-      [ prop.className "tr-field"
-        prop.children
-          [ Html.span [ prop.text label ]
-            Html.select
-              [ prop.value value
-                prop.onChange (fun (v: string) -> set v)
-                prop.children [ for f in fieldChoices -> Html.option [ prop.value f; prop.text f ] ] ] ] ]
-
-  let toggle (label: string) (on: bool) (set: bool -> unit) =
-    Html.label
-      [ prop.className "tr-toggle"
-        prop.children
-          [ Html.input
-              [ prop.type' "checkbox"
-                prop.isChecked on
-                prop.onChange (fun (v: bool) -> set v) ]
-            Html.span [ prop.text label ] ] ]
-
-  let sourceButton (s: Source) (label: string) =
-    Html.button
-      [ prop.className (
-          if b.Source = s then
-            "tr-source tr-source-on"
-          else
-            "tr-source"
-        )
-        prop.text label
-        prop.onClick (fun _ -> setB { b with Source = s }) ]
-
-  let controlsPanel =
-    Exhibit.panel
-      "Edit the binding"
-      "Pick the fields the chart plots, and change the pipeline under them. Try plotting margin before it is derived, a month while the group-by has removed it, a region as the value, or the misspelling."
-      [ Html.div
-          [ prop.className "tr-controls"
-            prop.children
-              [ fieldPicker "x field" b.XField (fun v -> setB { b with XField = v })
-                fieldPicker "value field" b.YField (fun v -> setB { b with YField = v })
-                toggle "Derive margin = revenue × 0.3" b.Margin (fun v -> setB { b with Margin = v })
-                toggle "Group by region" b.ByRegion (fun v -> setB { b with ByRegion = v }) ] ]
-        Html.div
-          [ prop.className "tr-sources"
-            prop.children
-              [ sourceButton Source.Inline "Source: the inline table"
-                sourceButton Source.Named "Source: a table the host resolves by name" ] ] ]
-
-  let schemaList (c: PreEmitValidate.BindingCheck) =
-    if List.isEmpty c.Produced then
-      Html.p
-        [ prop.className "tr-schema-none"
-          prop.text "No columns can be read off this source before it runs." ]
-    else
-      Html.ul
-        [ prop.className "tr-schema"
-          prop.children
-            [ for col in c.Produced ->
-                Html.li
-                  [ Html.code [ prop.text col.Name ]
-                    Html.span
-                      [ prop.className "tr-type"
-                        prop.text (defaultArg col.Type "type decided by the data") ] ] ] ]
-
-  let finding (d: PreEmitValidate.BindingDiagnostic) =
-    Html.li
-      [ prop.className "tr-finding"
-        prop.children
-          [ Html.div
-              [ prop.className "tr-finding-head"
-                prop.children
-                  [ Html.span [ prop.className "tr-code"; prop.text d.Code ]
-                    Html.code [ prop.className "tr-path"; prop.text d.Path ] ] ]
-            Html.p [ prop.className "tr-message"; prop.text d.Message ] ] ]
-
-  let stage =
-    match check with
-    | None ->
-      Html.p
-        [ prop.className "tr-verdict"
-          prop.text "The report returned nothing for this chart." ]
-    | Some c ->
-      let refused = refusals c
-
-      Html.div
-        [ prop.className "tr-stage"
-          prop.children
-            [ Html.p
-                [ prop.className "tr-grade"
-                  prop.children
-                    [ Html.strong [ prop.text "Grade " ]
-                      Html.span [ prop.text (gradeText c.Grade) ] ] ]
-              match c.Grade, refused with
-              | PreEmitValidate.BindingGrade.Checked, [] when b.Source = Source.Inline ->
-                Html.div
-                  [ prop.className "tr-chart"
-                    prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
-              | PreEmitValidate.BindingGrade.Checked, [] ->
-                // A group-by fixes the column set whatever the named table holds,
-                // so the names are judged; the ROWS still need a host.
-                Html.p
-                  [ prop.className "tr-unchecked"
-                    prop.text
-                      "Every name checks: the group-by fixes which columns come out, whatever the named table holds, so the report can judge the binding without seeing a row. The rows themselves would come from the host. This page has none, so it draws no chart rather than invent one." ]
-              | PreEmitValidate.BindingGrade.Checked, findings ->
-                Html.div
-                  [ prop.className "tr-refusal"
-                    prop.role "alert"
-                    prop.children
-                      [ Html.h4 [ prop.text "Refused: this chart names a column its pipeline cannot produce" ]
-                        Html.ul [ prop.className "tr-findings"; prop.children (List.map finding findings) ] ] ]
-              | PreEmitValidate.BindingGrade.Unchecked _, _ ->
-                Html.p
-                  [ prop.className "tr-unchecked"
-                    prop.text
-                      "Nothing is refused, because nothing can be proved wrong: the columns depend on a table only the host can see. This page has no such host, so it renders nothing here rather than a chart it would have to invent rows for." ]
-              Html.div
-                [ prop.className "tr-produced"
-                  prop.children [ Html.h4 [ prop.text "What the source produces" ]; schemaList c ] ] ] ]
 
   let verdictPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "tr-verdict-panel"
       "Before anything renders"
       "The report runs over the chart's tree, which is the same tree the wire drawer shows. A finding names the slot by its path in that wire, beside the schema the pipeline really yields."
-      [ stage
-        Exhibit.wireDrawer "The chart's wire: the binding the report judged" wire ]
+      (stageTree b tree
+       @ [ Exhibit.wireDrawerTree "tr-wire" "The chart's wire: the binding the report judged" wire ])
 
-  Exhibit.shell
+  Exhibit.shellTree
     "typed-refusal"
     "The Typed Refusal"
     "Break a chart's binding and get a refusal that names the slot, the code and the columns that do exist, instead of a blank chart."
-    [ controlsPanel; verdictPanel ]
+    [ controlsPanel b; verdictPanel ]
     [ Exhibit.Claim.Verified
         "The grade, the codes, the messages, the paths and the produced schema all come from the shipped binding-check report, run in your browser over the chart in the wire drawer."
       Exhibit.Claim.Verified
@@ -298,5 +315,11 @@ let private TypedRefusalView () : ReactElement =
         "Refusing to render on a finding is this page's choice of host behaviour. The report itself refuses nothing; a host decides what to do with it, and this one draws the report."
       Exhibit.Claim.Limit
         "A source whose columns are only known once it runs (a named table nothing narrows, a live store, a pivot) is reported unchecked and never refused. The report does not guess." ]
+  |> TreeView.ofTree
 
-let page: ReactElement = TypedRefusalView()
+let private componentSpec: Component<string, ChartBinding, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) view
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

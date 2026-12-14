@@ -609,7 +609,7 @@ let pages: Page list =
       None
       false
       "Break a chart's binding and get a refusal naming the slot, the code and the columns that do exist, instead of a blank chart."
-      (legacy (fun () -> importValueDynamic TypedRefusal.page))
+      (child (ChildManifest.usingHost "typed-refusal" []) (fun () -> importValueDynamic TypedRefusal.childBody))
     page
       "pandas"
       "The Pandas Dashboard"

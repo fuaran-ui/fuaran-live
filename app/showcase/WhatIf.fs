@@ -20,10 +20,10 @@ module Fuaran.Showcase.WhatIf
 //  touched. Nothing here needs a server – a plan is a value.
 // ============================================================================
 
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 open Fuaran.UI.Ops.Types
 
 module Diff = Fuaran.UI.OpStream.Replay.TreeOpDiff
@@ -158,235 +158,258 @@ type private Column =
     Assumptions: Assumptions
     Conflict: string option }
 
-[<ReactComponent>]
-let private WhatIfView () : ReactElement =
-  let baseline, setBaseline = React.useState baseline0
-  let active, setActive = React.useState ([]: string list)
-  let composed, setComposed = React.useState false
-  let openOps, setOpenOps = React.useState (None: string option)
+type private Model =
+  { Baseline: Assumptions
+    Active: string list
+    Composed: bool
+    OpenOps: string option }
 
-  let baseD = compute baseline
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Toggle of string
+  | ToggleCompose
+  | ToggleOps of string
+  | Adopt of string
+  | NoOp
 
-  let toggle (k: string) : unit =
-    setComposed false
+/// The columns to show: baseline, each active scenario, and the composite of
+/// the first two active scenarios when the visitor asks to combine them.
+let private columnsOf (model: Model) : Column list =
+  let baseline = model.Baseline
 
-    if List.contains k active then
-      setActive (active |> List.filter (fun x -> x <> k))
-    elif List.length active >= 3 then
-      () // three scenarios + baseline is the cap
-    else
-      setActive (active @ [ k ])
+  let scenCols =
+    model.Active
+    |> List.choose (fun k ->
+      scenarioByKey k
+      |> Option.map (fun s ->
+        { Key = k
+          Title = s.Label
+          Assumptions = s.Apply baseline
+          Conflict = None }))
 
-  // The columns to show: baseline, each active scenario, and the composite of
-  // the first two active scenarios when the visitor asks to combine them.
-  let columns: Column list =
-    let scenCols =
-      active
-      |> List.choose (fun k ->
-        scenarioByKey k
-        |> Option.map (fun s ->
-          { Key = k
-            Title = s.Label
-            Assumptions = s.Apply baseline
-            Conflict = None }))
-
-    let compositeCol =
-      match composed, active with
-      | true, a :: b :: _ ->
-        match scenarioByKey a, scenarioByKey b with
-        | Some sa, Some sb ->
-          if sa.Field = sb.Field then
-            Some
-              { Key = "composite"
-                Title = sprintf "%s + %s" sa.Label sb.Label
-                Assumptions = baseline
-                Conflict =
-                  Some(
-                    sprintf
-                      "both change %s – the branches conflict; you cannot hold two %s values at once."
-                      sa.Field
-                      sa.Field
-                  ) }
-          else
-            Some
-              { Key = "composite"
-                Title = sprintf "Composite · %s + %s" sa.Label sb.Label
-                Assumptions = sb.Apply(sa.Apply baseline)
-                Conflict = None }
-        | _ -> None
+  let compositeCol =
+    match model.Composed, model.Active with
+    | true, a :: b :: _ ->
+      match scenarioByKey a, scenarioByKey b with
+      | Some sa, Some sb ->
+        if sa.Field = sb.Field then
+          Some
+            { Key = "composite"
+              Title = sprintf "%s + %s" sa.Label sb.Label
+              Assumptions = baseline
+              Conflict =
+                Some(
+                  sprintf
+                    "both change %s – the branches conflict; you cannot hold two %s values at once."
+                    sa.Field
+                    sa.Field
+                ) }
+        else
+          Some
+            { Key = "composite"
+              Title = sprintf "Composite · %s + %s" sa.Label sb.Label
+              Assumptions = sb.Apply(sa.Apply baseline)
+              Conflict = None }
       | _ -> None
+    | _ -> None
 
-    { Key = "base"
-      Title = "Baseline"
-      Assumptions = baseline
-      Conflict = None }
-    :: scenCols
-    @ (compositeCol |> Option.toList)
+  { Key = "base"
+    Title = "Baseline"
+    Assumptions = baseline
+    Conflict = None }
+  :: scenCols
+  @ (compositeCol |> Option.toList)
+
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  { Baseline = baseline0
+    Active = []
+    Composed = false
+    OpenOps = None },
+  []
+
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.Toggle k ->
+    let model = { model with Composed = false }
+
+    if List.contains k model.Active then
+      { model with
+          Active = model.Active |> List.filter (fun x -> x <> k) },
+      []
+    elif List.length model.Active >= 3 then
+      model, [] // three scenarios + baseline is the cap
+    else
+      { model with
+          Active = model.Active @ [ k ] },
+      []
+  | Msg.ToggleCompose ->
+    { model with
+        Composed = not model.Composed },
+    []
+  | Msg.ToggleOps k ->
+    { model with
+        OpenOps = (if model.OpenOps = Some k then None else Some k) },
+    []
+  | Msg.Adopt k ->
+    match columnsOf model |> List.tryFind (fun c -> c.Key = k) with
+    | Some c ->
+      { Baseline = c.Assumptions
+        Active = []
+        Composed = false
+        OpenOps = None },
+      []
+    | None -> model, []
+  | Msg.NoOp -> model, []
+
+let private hbox (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private button (id: string) (primary: bool) (label: string) (disabled: bool) (msg: Msg) : Node<Msg> =
+  let spec =
+    { Defaults.button<Msg> with
+        Label = TextSource.Literal label
+        OnClick = Action.dispatch msg
+        Disabled = (if disabled then Some(Binding.Static(Some true)) else None) }
+
+  if primary then
+    Fuaran.primaryButton id spec
+  else
+    Fuaran.secondaryButton id spec
+
+let private honestyNotes =
+  [ "Each column is the same artefact on its own branch – a counterfactual rendered live, side by side. A scenario is a small op-set (open the branch ops), yet its consequences recompute everywhere. Nothing here is a copied spreadsheet."
+    "Combine two universes that touch different assumptions and they compose into a fourth column; two that touch the same assumption genuinely conflict – you cannot hold two prices at once – and the page says so rather than faking a merge."
+    "Adopt a column and it becomes the new baseline; every scenario then re-branches from there. Planning with an audit trail by construction – which what-if you asked, which ops it carried, when you adopted it."
+    "This is the mirror of the Time Machine: not where the app has been, but where it could go. The [app-is-a-value](#/pillar/value) thesis, at the planning layer – no server, a plan is a value." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  let baseD = compute model.Baseline
+  let active = model.Active
 
   let chipBar =
-    Html.div
-      [ prop.className "wi-chips"
-        prop.children
-          [ Html.span [ prop.className "wi-chips-label"; prop.text "Ask a what-if:" ]
-            for s in scenarios do
-              Html.button
-                [ prop.className (
-                    if List.contains s.Key active then
-                      "wi-chip wi-chip-on"
-                    else
-                      "wi-chip"
-                  )
-                  prop.disabled (not (List.contains s.Key active) && List.length active >= 3)
-                  prop.text s.Label
-                  prop.onClick (fun _ -> toggle s.Key) ] ] ]
+    hbox
+      "wi-chips"
+      [ yield Fuaran.text "wi-chips-label" "Ask a what-if:" |> Node.withRole StyleRole.Caption
+        for s in scenarios do
+          let on = List.contains s.Key active
+          yield button ("wi-chip-" + s.Key) on s.Label (not on && List.length active >= 3) (Msg.Toggle s.Key) ]
 
   let combineRow =
     if List.length active >= 2 then
-      Html.div
-        [ prop.className "wi-combine"
-          prop.children
-            [ Html.button
-                [ prop.className "wi-combine-btn"
-                  prop.text (
-                    if composed then
-                      "Un-combine"
-                    else
-                      sprintf "Combine the first two universes →"
-                  )
-                  prop.onClick (fun _ -> setComposed (not composed)) ] ] ]
+      [ button
+          "wi-combine-btn"
+          false
+          (if model.Composed then
+             "Un-combine"
+           else
+             "Combine the first two universes →")
+          false
+          Msg.ToggleCompose ]
     else
-      Html.none
+      []
 
-  let deltaBadge (delta: float) : ReactElement =
-    Html.span
-      [ prop.className (
-          if delta >= 0.0 then
-            "wi-delta wi-delta-up"
-          else
-            "wi-delta wi-delta-down"
-        )
-        prop.text (sprintf "%s%s rev" (if delta >= 0.0 then "+" else "") (fmtM delta)) ]
+  let deltaBadge (key: string) (delta: float) : Node<Msg> =
+    Fuaran.badge
+      ("wi-delta-" + key)
+      { Label = TextSource.Literal(sprintf "%s%s rev" (if delta >= 0.0 then "+" else "") (fmtM delta)) }
+    |> Node.withTone (
+      if delta >= 0.0 then
+        ToneVariant.Success
+      else
+        ToneVariant.Critical
+    )
 
-  let colHead (c: Column) (isBase: bool) (delta: float) : ReactElement =
-    Html.div
-      [ prop.className "wi-col-head"
-        prop.children
-          [ Html.span [ prop.className "wi-col-title"; prop.text c.Title ]
-            (if isBase then Html.none else deltaBadge delta) ] ]
+  let opsDrawer (c: Column) : Node<Msg> =
+    let ops = scenarioOps model.Baseline c.Assumptions
 
-  let colActions (c: Column) : ReactElement =
-    Html.div
-      [ prop.className "wi-col-actions"
-        prop.children
-          [ Html.button
-              [ prop.className "wi-op-btn"
-                prop.text (
-                  if openOps = Some c.Key then
-                    "Hide the branch ops"
-                  else
-                    "Show the branch ops"
-                )
-                prop.onClick (fun _ -> setOpenOps (if openOps = Some c.Key then None else Some c.Key)) ]
-            Html.button
-              [ prop.className "wi-adopt-btn"
-                prop.text "Adopt as the plan"
-                prop.onClick (fun _ ->
-                  setBaseline c.Assumptions
-                  setActive []
-                  setComposed false
-                  setOpenOps None) ] ] ]
+    Fuaran.box
+      ("wi-ops-" + c.Key)
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
+          Role = BoxRole.Group
+          Heading =
+            Some(TextSource.Literal(sprintf "this scenario is %d ops – small cause, large effect" (List.length ops)))
+          Children =
+            [ Fuaran.markdown
+                ("wi-ops-list-" + c.Key)
+                (ops |> List.map (fun op -> "- `" + opSummary op + "`") |> String.concat "\n") ] }
+    |> Node.withSurface SurfaceRole.Sunken
 
-  let opsDrawer (c: Column) : ReactElement =
-    let ops = scenarioOps baseline c.Assumptions
-
-    Html.div
-      [ prop.className "wi-ops"
-        prop.children
-          [ Html.div
-              [ prop.className "wi-ops-head"
-                prop.text (sprintf "this scenario is %d ops – small cause, large effect" (List.length ops)) ]
-            Html.ul
-              [ prop.className "wi-ops-list"
-                prop.children
-                  [ for op in ops ->
-                      Html.li
-                        [ prop.className "wi-op"
-                          prop.children [ Html.code [ prop.text (opSummary op) ] ] ] ] ] ] ]
-
-  let columnCard (c: Column) : ReactElement =
+  let columnCard (c: Column) : Node<Msg> =
     let d = compute c.Assumptions
     let delta = d.Revenue - baseD.Revenue
     let isBase = c.Key = "base"
 
     let body =
       match c.Conflict with
-      | Some msg -> Html.div [ prop.className "wi-conflict"; prop.text ("⛔ " + msg) ]
+      | Some msg ->
+        [ Fuaran.callout
+            ("wi-conflict-" + c.Key)
+            { Defaults.callout with
+                Body = TextSource.Literal("⛔ " + msg) }
+          |> Node.withTone ToneVariant.Critical ]
       | None ->
-        Html.div
-          [ prop.className "wi-col-body"
-            prop.children
-              [ Html.div
-                  [ prop.className "wi-plan"
-                    prop.children [ Exhibit.renderStatic (planTree ("c-" + c.Key + "-") c.Assumptions) ] ]
-                (if isBase then Html.none else colActions c) ] ]
+        [ yield planTree ("c-" + c.Key + "-") c.Assumptions |> Node.mapMsg (fun () -> Msg.NoOp)
+          if not isBase then
+            yield
+              hbox
+                ("wi-col-actions-" + c.Key)
+                [ button
+                    ("wi-op-btn-" + c.Key)
+                    false
+                    (if model.OpenOps = Some c.Key then
+                       "Hide the branch ops"
+                     else
+                       "Show the branch ops")
+                    false
+                    (Msg.ToggleOps c.Key)
+                  button ("wi-adopt-btn-" + c.Key) true "Adopt as the plan" false (Msg.Adopt c.Key) ]
+          if model.OpenOps = Some c.Key then
+            yield opsDrawer c ]
 
-    let ops =
-      match c.Conflict, openOps = Some c.Key with
-      | None, true -> opsDrawer c
-      | _ -> Html.none
+    Fuaran.card
+      ("wi-col-" + c.Key)
+      { Defaults.card with
+          Heading = Some(TextSource.Literal c.Title)
+          Children = (if isBase then [] else [ deltaBadge c.Key delta ]) @ body }
+    |> Node.withTone (
+      if c.Key = "composite" then
+        ToneVariant.Brand
+      else
+        ToneVariant.Subdued
+    )
 
-    Html.div
-      [ prop.className (
-          if c.Key = "composite" then
-            "wi-col wi-col-composite"
-          else
-            "wi-col"
-        )
-        prop.key c.Key
-        prop.children [ colHead c isBase delta; body; ops ] ]
-
-  let board =
-    Html.div
-      [ prop.className "wi-board"
-        prop.children [ for c in columns -> columnCard c ] ]
+  let board = hbox "wi-board" (columnsOf model |> List.map columnCard)
 
   let formula =
-    Html.details
-      [ prop.className "wi-formula"
-        prop.children
-          [ Html.summary [ prop.text "The formulas (for the engineer reading over the CFO's shoulder)" ]
-            Html.pre
-              [ prop.className "wi-formula-body"
-                prop.children
-                  [ Html.code
-                      [ prop.text
-                          "revenue      = price × units × (1 + fx/100)\ngross_profit = revenue − opex\nmargin       = gross_profit / revenue\n\nA scenario changes ONE assumption; every derived value recomputes.\nThe branch ops are the tree-diff from baseline to the scenario tree." ] ] ] ] ]
+    Fuaran.disclosure
+      "wi-formula"
+      { Defaults.disclosure<Msg> with
+          Heading = TextSource.Literal "The formulas (for the engineer reading over the CFO's shoulder)"
+          Children =
+            [ Fuaran.codeBlock
+                "wi-formula-body"
+                "text"
+                "revenue      = price × units × (1 + fx/100)\ngross_profit = revenue − opex\nmargin       = gross_profit / revenue\n\nA scenario changes ONE assumption; every derived value recomputes.\nThe branch ops are the tree-diff from baseline to the scenario tree." ] }
 
-  let honesty =
-    Exhibit.honesty
-      "Scenario planning is version control in a business suit"
-      [ Html.li
-          [ prop.text
-              "Each column is the same artefact on its own branch – a counterfactual rendered live, side by side. A scenario is a small op-set (open the branch ops), yet its consequences recompute everywhere. Nothing here is a copied spreadsheet." ]
-        Html.li
-          [ prop.text
-              "Combine two universes that touch different assumptions and they compose into a fourth column; two that touch the same assumption genuinely conflict – you cannot hold two prices at once – and the page says so rather than faking a merge." ]
-        Html.li
-          [ prop.text
-              "Adopt a column and it becomes the new baseline; every scenario then re-branches from there. Planning with an audit trail by construction – which what-if you asked, which ops it carried, when you adopted it." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "This is the mirror of the Time Machine: not where the app has been, but where it could go. The "
-                Html.a [ prop.href "#/pillar/value"; prop.text "app-is-a-value" ]
-                Html.text " thesis, at the planning layer – no server, a plan is a value." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "wi"
     "The What-If Machine"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-wi"
       "Ask “what if we cut price 10%, or grow units 15%?” – and parallel universes of your plan open side by side, each a real live app on its own branch. Pick the future you like; it becomes the plan.")
-    [ chipBar; combineRow; board; formula ]
-    honesty
+    ([ chipBar ] @ combineRow @ [ board; formula ])
+    (Exhibit.honestyMarkdownTree "px-honesty-wi" "Scenario planning is version control in a business suit" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = WhatIfView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) view
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

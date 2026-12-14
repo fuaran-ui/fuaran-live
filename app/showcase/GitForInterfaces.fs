@@ -28,11 +28,11 @@ module Fuaran.Showcase.GitForInterfaces
 //  re-creation.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Dag.Merge
 
@@ -161,26 +161,22 @@ let private conflictMerged (r: Resolution) : Result<Reconciled<unit>, ReconcileF
 
 /// What the derivation recorded: the agreements and interleaves the fold
 /// admitted, and the script (the only thing the merge stores).
-let private derivationNote (r: Reconciled<unit>) : ReactElement =
-  Html.div
-    [ prop.className "gi-derivation"
-      prop.children
-        [ Html.p
-            [ prop.text (
-                sprintf
-                  "Derived by the fold: %d agreed edit(s) applied once, %d parent(s) interleaved, %d op(s) re-asserted. The merge records a script of %d op(s); the tree is derived."
-                  r.Agreements
-                  r.Interleaves
-                  r.Reasserted
-                  (List.length r.Script)
-              ) ]
-          Html.pre
-            [ prop.className "gi-script"
-              prop.text (
-                match r.Script with
-                | [] -> "script: [] (the fold needed no decision)"
-                | ops -> "script: " + String.concat "; " (ops |> List.map CJson.encodeOp)
-              ) ] ] ]
+let private derivationNote (id: string) (r: Reconciled<unit>) : Node<unit> list =
+  [ Fuaran.text
+      (id + "-derivation")
+      (sprintf
+        "Derived by the fold: %d agreed edit(s) applied once, %d parent(s) interleaved, %d op(s) re-asserted. The merge records a script of %d op(s); the tree is derived."
+        r.Agreements
+        r.Interleaves
+        r.Reasserted
+        (List.length r.Script))
+    |> Node.withRole StyleRole.Caption
+    Fuaran.codeBlock
+      (id + "-script")
+      "text"
+      (match r.Script with
+       | [] -> "script: [] (the fold needed no decision)"
+       | ops -> "script: " + String.concat "; " (ops |> List.map CJson.encodeOp)) ]
 
 // ─── View helpers ────────────────────────────────────────────────────────────
 
@@ -189,32 +185,51 @@ type private Scenario =
   | Clean
   | Conflict
 
-/// `accent` is "" (neutral) or "a" / "b" – tints the tile to match the branch's
-/// colour in the DAG diagram (slightly lighter than the diagram node fill).
-let private appPaneAccented (accent: string) (title: string) (badge: string option) (tree: Node<unit>) : ReactElement =
-  Html.div
-    [ prop.className (
-        match accent with
-        | "" -> "gi-pane"
-        | a -> "gi-pane gi-pane-" + a
-      )
-      prop.children
-        [ Html.div
-            [ prop.className "gi-pane-head"
-              prop.children
-                [ Html.span [ prop.className "gi-pane-title"; prop.text title ]
-                  (match badge with
-                   | Some b -> Html.span [ prop.className "gi-pane-badge"; prop.text b ]
-                   | None -> Html.none) ] ]
-          Html.div [ prop.className "gi-pane-app"; prop.children [ Exhibit.renderStatic tree ] ] ] ]
+/// `accent` is "" (neutral) or "a" / "b" – tones the tile to match the
+/// branch's colour in the DAG diagram.
+let private appPaneAccented
+  (id: string)
+  (accent: string)
+  (title: string)
+  (badge: string option)
+  (tree: Node<unit>)
+  : Node<unit> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Heading = Some(TextSource.Literal title)
+        Children =
+          [ match badge with
+            | Some b -> Fuaran.badge (id + "-badge") { Label = TextSource.Literal b }
+            | None -> ()
+            tree ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
+  |> Node.withTone (
+    match accent with
+    | "a" -> ToneVariant.Brand
+    | "b" -> ToneVariant.Warning
+    | _ -> ToneVariant.Default
+  )
 
-let private mergedPane (title: string) (badge: string) (result: Result<Reconciled<unit>, ReconcileFault<unit>>) =
+let private mergedPane
+  (id: string)
+  (title: string)
+  (badge: string)
+  (result: Result<Reconciled<unit>, ReconcileFault<unit>>)
+  : Node<unit> list =
   match result with
-  | Ok r -> Html.div [ derivationNote r; appPaneAccented "" title (Some badge) r.Tree ]
+  | Ok r ->
+    derivationNote id r
+    @ [ appPaneAccented (id + "-pane") "" title (Some badge) r.Tree ]
   | Error f ->
-    Html.div
-      [ prop.className "gi-result-banner gi-result-conflict"
-        prop.text (sprintf "%A" f) ]
+    [ Fuaran.callout
+        (id + "-fault")
+        { Defaults.callout with
+            Body = TextSource.Literal(sprintf "%A" f) }
+      |> Node.withTone ToneVariant.Critical ]
 
 /// The bottom node's three states: waiting for the combine, contested (the
 /// engine returned a conflict the visitor has not resolved yet), or landed.
@@ -225,316 +240,314 @@ type private DagState =
   | Merged
 
 // The one diamond – base forks to A and B, which merge back. The bottom node
-// tracks DagState: dashed "?" while pending, a red dashed "!" with a
-// "conflict" caption while contested, a green "✓" with a "merged" caption
-// once landed. Edges are branch-coloured (A blue, B red) with arrowheads
-// showing the direction of history; the two merge edges stay dashed only
-// while pending. Arrowhead triangles are precomputed for the fixed geometry
-// (Feliz's typed SVG API has no marker-ref attributes).
-let private dagDiamond (state: DagState) : ReactElement =
+// tracks DagState: a translucent "?" while pending, a critical "!" with a
+// "conflict" caption while contested, a success "✓" with a "merged" caption
+// once landed. Edges are branch-toned (A brand, B warning) with arrowheads
+// showing the direction of history; the two merge edges stay translucent only
+// while pending. Drawn as a Fuaran `Drawing` node over theme tokens.
+
+let private pt (x: float) (y: float) : DrawPoint = { X = x; Y = y }
+
+let private paint (fill: string option) (stroke: string option) (strokeWidth: float option) (opacity: float option) =
+  let bind v =
+    v |> Option.map (fun x -> Binding.Static(Some x))
+
+  { Defaults.drawStyle with
+      Fill = bind fill
+      Stroke = bind stroke
+      StrokeWidth = bind strokeWidth
+      Opacity = bind opacity }
+
+let private dagDiamond (state: DagState) : Node<unit> =
   let merged = state <> DagState.Pending
+  let colourA = "var(--fuaran-tone-brand-fg)"
+  let colourB = "var(--fuaran-tone-warning-fg)"
+  let pendingOpacity (pending: bool) = if pending then Some 0.4 else None
 
-  let edgeCls (branch: string) (pending: bool) =
-    "gi-dag-edge gi-dag-edge-"
-    + branch
-    + (if pending then " gi-dag-pending" else "")
+  let edge (colour: string) (pending: bool) (x1, y1, x2, y2) (arrow: (float * float) list) =
+    [ Shape.Line(x1, y1, x2, y2, paint None (Some colour) (Some 2.5) (pendingOpacity pending))
+      Shape.Polygon(arrow |> List.map (fun (x, y) -> pt x y), paint (Some colour) None None (pendingOpacity pending)) ]
 
-  let arrowCls (branch: string) (pending: bool) =
-    "gi-dag-arrow-" + branch + (if pending then " gi-dag-pending" else "")
+  let node (x: float) (y: float) (tone: string) =
+    Shape.Circle(
+      x,
+      y,
+      14.0,
+      paint
+        (Some(sprintf "var(--fuaran-tone-%s-bg)" tone))
+        (Some(sprintf "var(--fuaran-tone-%s-fg)" tone))
+        (Some 2.0)
+        None
+    )
 
-  Svg.svg
-    [ svg.viewBox (0, 0, 220, 182)
-      svg.className "gi-dag"
-      svg.children
-        [ // base → A (blue, solid)
-          Svg.line
-            [ svg.x1 99
-              svg.y1 31
-              svg.x2 53
-              svg.y2 71
-              svg.className (edgeCls "a" false) ]
-          Svg.polygon
-            [ svg.points [ 47.0, 76.0; 51.0, 68.4; 55.2, 73.2 ]
-              svg.className (arrowCls "a" false) ]
-          // base → B (red, solid)
-          Svg.line
-            [ svg.x1 121
-              svg.y1 31
-              svg.x2 167
-              svg.y2 71
-              svg.className (edgeCls "b" false) ]
-          Svg.polygon
-            [ svg.points [ 173.0, 76.0; 169.0, 68.4; 164.8, 73.2 ]
-              svg.className (arrowCls "b" false) ]
-          // A → merge (blue, dashed until the merge lands)
-          Svg.line
-            [ svg.x1 47
-              svg.y1 94
-              svg.x2 93
-              svg.y2 134
-              svg.className (edgeCls "a" (not merged)) ]
-          Svg.polygon
-            [ svg.points [ 99.0, 139.0; 90.8, 136.2; 95.0, 131.4 ]
-              svg.className (arrowCls "a" (not merged)) ]
-          // B → merge (red, dashed until the merge lands)
-          Svg.line
-            [ svg.x1 173
-              svg.y1 94
-              svg.x2 127
-              svg.y2 134
-              svg.className (edgeCls "b" (not merged)) ]
-          Svg.polygon
-            [ svg.points [ 121.0, 139.0; 129.2, 136.2; 125.0, 131.4 ]
-              svg.className (arrowCls "b" (not merged)) ]
-          // nodes
-          Svg.circle [ svg.cx 110; svg.cy 22; svg.r 14; svg.className "gi-dag-node" ]
-          Svg.circle [ svg.cx 36; svg.cy 85; svg.r 14; svg.className "gi-dag-node gi-dag-a" ]
-          Svg.circle [ svg.cx 184; svg.cy 85; svg.r 14; svg.className "gi-dag-node gi-dag-b" ]
-          Svg.circle
-            [ svg.cx 110
-              svg.cy 148
-              svg.r 14
-              svg.className (
-                match state with
-                | DagState.Pending -> "gi-dag-node gi-dag-pending-node"
-                | DagState.Clash -> "gi-dag-node gi-dag-clash"
-                | DagState.Merged -> "gi-dag-node gi-dag-on"
-              ) ]
-          // labels
-          Svg.text
-            [ svg.x 110
-              svg.y 26
-              svg.textAnchor.middle
-              svg.className "gi-dag-label"
-              svg.text "base" ]
-          Svg.text
-            [ svg.x 36
-              svg.y 89
-              svg.textAnchor.middle
-              svg.className "gi-dag-label"
-              svg.text "A" ]
-          Svg.text
-            [ svg.x 184
-              svg.y 89
-              svg.textAnchor.middle
-              svg.className "gi-dag-label"
-              svg.text "B" ]
-          Svg.text
-            [ svg.x 110
-              svg.y 152
-              svg.textAnchor.middle
-              svg.className (
-                match state with
-                | DagState.Pending -> "gi-dag-label"
-                | DagState.Clash -> "gi-dag-label gi-dag-bang"
-                | DagState.Merged -> "gi-dag-label gi-dag-check"
-              )
-              svg.text (
-                match state with
-                | DagState.Pending -> "?"
-                | DagState.Clash -> "!"
-                | DagState.Merged -> "✓"
-              ) ]
-          (match state with
-           | DagState.Pending -> Html.none
-           | DagState.Clash ->
-             Svg.text
-               [ svg.x 110
-                 svg.y 176
-                 svg.textAnchor.middle
-                 svg.className "gi-dag-label gi-dag-bang"
-                 svg.text "conflict" ]
-           | DagState.Merged ->
-             Svg.text
-               [ svg.x 110
-                 svg.y 176
-                 svg.textAnchor.middle
-                 svg.className "gi-dag-label"
-                 svg.text "merged" ]) ] ]
+  let label (x: float) (y: float) (text: string) (colour: string) =
+    Shape.Label(
+      x,
+      y,
+      TextSource.Literal text,
+      { paint (Some colour) None None None with
+          FontSize = Some 11.0
+          TextAnchor = Some TextAnchor.Middle }
+    )
+
+  let ink = "var(--fuaran-tone-default-fg)"
+
+  let mergeTone, mergeMark, caption =
+    match state with
+    | DagState.Pending -> "default", "?", None
+    | DagState.Clash -> "critical", "!", Some "conflict"
+    | DagState.Merged -> "success", "✓", Some "merged"
+
+  let shapes =
+    edge colourA false (99.0, 31.0, 53.0, 71.0) [ 47.0, 76.0; 51.0, 68.4; 55.2, 73.2 ]
+    @ edge colourB false (121.0, 31.0, 167.0, 71.0) [ 173.0, 76.0; 169.0, 68.4; 164.8, 73.2 ]
+    @ edge colourA (not merged) (47.0, 94.0, 93.0, 134.0) [ 99.0, 139.0; 90.8, 136.2; 95.0, 131.4 ]
+    @ edge colourB (not merged) (173.0, 94.0, 127.0, 134.0) [ 121.0, 139.0; 129.2, 136.2; 125.0, 131.4 ]
+    @ [ node 110.0 22.0 "default"
+        node 36.0 85.0 "brand"
+        node 184.0 85.0 "warning"
+        node 110.0 148.0 mergeTone
+        label 110.0 26.0 "base" ink
+        label 36.0 89.0 "A" ink
+        label 184.0 89.0 "B" ink
+        label 110.0 152.0 mergeMark (sprintf "var(--fuaran-tone-%s-fg)" mergeTone) ]
+    @ (match caption with
+       | Some c -> [ label 110.0 176.0 c (sprintf "var(--fuaran-tone-%s-fg)" mergeTone) ]
+       | None -> [])
+
+  Fuaran.drawingSpec
+    "gi-dag"
+    { Defaults.drawing with
+        ViewBox =
+          { MinX = 0.0
+            MinY = 0.0
+            Width = 220.0
+            Height = 182.0 }
+        Shapes = shapes
+        Title = Some(TextSource.Literal "The merge DAG: base forks to A and B, which merge back")
+        Description =
+          Some(
+            TextSource.Literal(
+              match state with
+              | DagState.Pending -> "The merge is pending."
+              | DagState.Clash -> "The merge is contested: a conflict awaits your decision."
+              | DagState.Merged -> "The merge has landed."
+            )
+          ) }
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private GitForInterfacesView () : ReactElement =
-  let scenario, setScenario = React.useState Scenario.Clean
-  let merged, setMerged = React.useState false
-  let resolution, setResolution = React.useState (None: Resolution option)
+type private Model =
+  { Scenario: Scenario
+    Merged: bool
+    Resolution: Resolution option }
 
-  let switch (s: Scenario) : unit =
-    setScenario s
-    setMerged false
-    setResolution None
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Switch of Scenario
+  | Combine
+  | Resolve of Resolution
+  | NoOp
 
-  // Real detection: Core's report named g-title and the policy refused the pair.
-  let titleConflict =
-    conflicts |> List.exists (fun c -> c.Conflict.Address = "g-title")
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  { Scenario = Scenario.Clean
+    Merged = false
+    Resolution = None },
+  []
 
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.Switch s ->
+    { Scenario = s
+      Merged = false
+      Resolution = None },
+    []
+  | Msg.Combine -> { model with Merged = true }, []
+  | Msg.Resolve r -> { model with Resolution = Some r }, []
+  | Msg.NoOp -> model, []
+
+// Real detection: Core's report named g-title and the policy refused the pair.
+let private titleConflict =
+  conflicts |> List.exists (fun c -> c.Conflict.Address = "g-title")
+
+let private live (n: Node<unit>) : Node<Msg> = n |> Node.mapMsg (fun () -> Msg.NoOp)
+
+let private hbox (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
+        Role = BoxRole.Group
+        Children = children }
+
+let private vbox (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Group
+        Children = children }
+
+let private choice (id: string) (on: bool) (label: string) (disabled: bool) (msg: Msg) : Node<Msg> =
+  let spec =
+    { Defaults.button<Msg> with
+        Label = TextSource.Literal label
+        OnClick = Action.dispatch msg
+        Disabled = (if disabled then Some(Binding.Static(Some true)) else None) }
+
+  if on then
+    Fuaran.primaryButton id spec
+  else
+    Fuaran.secondaryButton id spec
+
+let private banner (id: string) (tone: ToneVariant) (text: string) : Node<Msg> =
+  Fuaran.callout
+    id
+    { Defaults.callout with
+        Body = TextSource.Literal text }
+  |> Node.withTone tone
+
+let private honestyNotes =
+  [ "Both rounds run the shipped reconciliation policy from the language tier over Core's conflict report – the very same function the server-side host runs, compiled into this page. Nothing about the merge is staged."
+    "Round 1 derives a clean merge because the branches changed different cells; the fold composes them into one tree and the merge records an empty script. Round 2 is refused because both assistants rewrote the same title – Core's report names the pair, and the refusal carries its address, shape and class. Two edits that are byte-identical would instead be an agreement and apply once."
+    "Human-primacy is the closing beat: your edit lives in the common ancestor both assistants forked from, so dropping the contended edits keeps it while the disjoint work merges around it. Handing the cell to an assistant names that side, and the merge re-asserts its edit as script. Your version survived two assistants."
+    "Nothing here exists in a React app – there is no value to branch. This is the version-control face of the [app-is-a-value](#/pillar/value) story." ]
+
+let private view (model: Model) : TreeView<Msg> =
   let aTree, bTree =
-    match scenario with
+    match model.Scenario with
     | Scenario.Clean -> cleanATree, cleanBTree
     | Scenario.Conflict -> conflictATree, conflictBTree
 
   let scenarioTabs =
-    Html.div
-      [ prop.className "gi-tabs"
-        prop.children
-          [ Html.button
-              [ prop.className (
-                  if scenario = Scenario.Clean then
-                    "gi-tab gi-tab-on"
-                  else
-                    "gi-tab"
-                )
-                prop.text "Round 1 · clean merge"
-                prop.onClick (fun _ -> switch Scenario.Clean) ]
-            Html.button
-              [ prop.className (
-                  if scenario = Scenario.Conflict then
-                    "gi-tab gi-tab-on"
-                  else
-                    "gi-tab"
-                )
-                prop.text "Round 2 · a conflict"
-                prop.onClick (fun _ -> switch Scenario.Conflict) ] ] ]
+    hbox
+      "gi-tabs"
+      [ choice
+          "gi-tab-clean"
+          (model.Scenario = Scenario.Clean)
+          "Round 1 · clean merge"
+          false
+          (Msg.Switch Scenario.Clean)
+        choice
+          "gi-tab-conflict"
+          (model.Scenario = Scenario.Conflict)
+          "Round 2 · a conflict"
+          false
+          (Msg.Switch Scenario.Conflict) ]
 
   let branchRow =
-    Html.div
-      [ prop.className "gi-branch-row"
-        prop.children
-          [ appPaneAccented "a" "Agent A · make it executive" (Some "branch A") aTree
-            appPaneAccented "" "Base · your app" None baseTree
-            appPaneAccented "b" "Agent B · add analytics" (Some "branch B") bTree ] ]
+    hbox
+      "gi-branch-row"
+      [ live (appPaneAccented "gi-pane-a" "a" "Agent A · make it executive" (Some "branch A") aTree)
+        live (appPaneAccented "gi-pane-base" "" "Base · your app" None baseTree)
+        live (appPaneAccented "gi-pane-b" "b" "Agent B · add analytics" (Some "branch B") bTree) ]
 
   let mergeControls =
-    Html.div
-      [ prop.className "gi-merge-controls"
-        prop.children
-          [ Html.button
-              [ prop.className "gi-merge-btn"
-                prop.disabled merged
-                prop.text "Combine the two branches"
-                prop.onClick (fun _ -> setMerged true) ]
-            dagDiamond (
-              if not merged then
-                DagState.Pending
-              elif scenario = Scenario.Conflict && titleConflict && resolution = None then
-                DagState.Clash
-              else
-                DagState.Merged
-            ) ] ]
+    hbox
+      "gi-merge-controls"
+      [ choice "gi-merge-btn" true "Combine the two branches" model.Merged Msg.Combine
+        live (
+          dagDiamond (
+            if not model.Merged then
+              DagState.Pending
+            elif model.Scenario = Scenario.Conflict && titleConflict && model.Resolution = None then
+              DagState.Clash
+            else
+              DagState.Merged
+          )
+        ) ]
 
   let cleanResult =
     match cleanMerge with
     | Ok _ ->
-      Html.div
-        [ prop.className "gi-result"
-          prop.children
-            [ Html.div
-                [ prop.className "gi-result-banner gi-result-ok"
-                  prop.text
-                    "The merge derived a clean result – the branches touched different cells, so Core's report named nothing to decide and the fold composed them with nothing to resolve." ]
-              mergedPane "Merged · B's analytics inside A's tightening" "derived" cleanMerge ] ]
+      vbox
+        "gi-result"
+        (banner
+          "gi-result-banner"
+          ToneVariant.Success
+          "The merge derived a clean result – the branches touched different cells, so Core's report named nothing to decide and the fold composed them with nothing to resolve."
+         :: (mergedPane "gi-clean" "Merged · B's analytics inside A's tightening" "derived" cleanMerge
+             |> List.map live))
     | Error _ ->
-      Html.div
-        [ prop.className "gi-result"
-          prop.children
-            [ Html.div
-                [ prop.className "gi-result-banner gi-result-conflict"
-                  prop.text "Unexpected refusal on the clean round." ] ] ]
+      vbox "gi-result" [ banner "gi-result-banner" ToneVariant.Critical "Unexpected refusal on the clean round." ]
 
   let conflictResult =
-    let chosen = defaultArg resolution Resolution.Yours
+    let chosen = defaultArg model.Resolution Resolution.Yours
 
-    Html.div
-      [ prop.className "gi-result"
-        prop.children
-          [ Html.div
-              [ prop.className "gi-result-banner gi-result-conflict"
-                prop.text (
-                  if titleConflict then
-                    "⚠ Merge refused — both assistants rewrote the same title. Core's conflict report names that collision, a slot clash on the title's text, and the policy classes it a conflict rather than guessing; the disjoint changes still derive around it once you settle it."
-                  else
-                    "No conflict detected."
-                ) ]
-            // The contended cell(s), straight from the refusal – real data, not
-            // page prose – and the envelope the cross-host refusal hash covers.
+    vbox
+      "gi-result"
+      [ yield
+          banner
+            "gi-result-banner"
+            ToneVariant.Critical
             (if titleConflict then
-               Html.div
-                 [ prop.className "gi-conflict-cells"
-                   prop.children
-                     [ for c in conflicts do
-                         yield
-                           Html.span
-                             [ prop.className "gi-conflict-chip"
-                               prop.text (sprintf "refused · %s · %A · %A" c.Conflict.Address c.Conflict.Shape c.Class) ]
-                       yield
-                         Html.pre
-                           [ prop.className "gi-script"
-                             prop.text ("envelope: " + DagReconcile.encodeEnvelope conflicts) ] ] ]
+               "⚠ Merge refused — both assistants rewrote the same title. Core's conflict report names that collision, a slot clash on the title's text, and the policy classes it a conflict rather than guessing; the disjoint changes still derive around it once you settle it."
              else
-               Html.none)
-            Html.div
-              [ prop.className "gi-resolve"
-                prop.children
-                  [ Html.span [ prop.className "gi-resolve-label"; prop.text "Whose title wins?" ]
-                    Html.div
-                      [ prop.className "gi-resolve-opts"
-                        prop.children
-                          [ for r, label in
-                              [ Resolution.Yours, "Keep yours · “Q3 board review”"
-                                Resolution.AgentA, "Take Agent A · “Executive summary”"
-                                Resolution.AgentB, "Take Agent B · “Analytics review”" ] ->
-                              Html.button
-                                [ prop.className (
-                                    if chosen = r then
-                                      "gi-resolve-opt gi-resolve-on"
-                                    else
-                                      "gi-resolve-opt"
-                                  )
-                                  prop.text label
-                                  prop.onClick (fun _ -> setResolution (Some r)) ] ] ]
-                    (if resolution = None then
-                       Html.p
-                         [ prop.className "gi-primacy-note"
-                           prop.text
-                             "Human-primacy is the default: keeping yours drops both assistants' title edits and re-derives the merge, so your version (it lives in the common ancestor both assistants forked from) survives unless you hand the cell over." ]
-                     else
-                       Html.none) ] ]
-            mergedPane "Merged · conflict resolved" "resolved" (conflictMerged chosen) ] ]
+               "No conflict detected.")
+        // The contended cell(s), straight from the refusal – real data, not
+        // page prose – and the envelope the cross-host refusal hash covers.
+        if titleConflict then
+          yield
+            vbox
+              "gi-conflict-cells"
+              [ yield!
+                  conflicts
+                  |> List.mapi (fun i c ->
+                    Fuaran.badge
+                      (sprintf "gi-conflict-chip-%d" i)
+                      { Label =
+                          TextSource.Literal(
+                            sprintf "refused · %s · %A · %A" c.Conflict.Address c.Conflict.Shape c.Class
+                          ) }
+                    |> Node.withTone ToneVariant.Critical)
+                yield Fuaran.codeBlock "gi-envelope" "json" ("envelope: " + DagReconcile.encodeEnvelope conflicts) ]
+        yield
+          Fuaran.box
+            "gi-resolve"
+            { Defaults.box with
+                Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+                Role = BoxRole.Group
+                Heading = Some(TextSource.Literal "Whose title wins?")
+                Children =
+                  [ yield
+                      hbox
+                        "gi-resolve-opts"
+                        [ for r, key, label in
+                            [ Resolution.Yours, "yours", "Keep yours · “Q3 board review”"
+                              Resolution.AgentA, "a", "Take Agent A · “Executive summary”"
+                              Resolution.AgentB, "b", "Take Agent B · “Analytics review”" ] ->
+                            choice ("gi-resolve-" + key) (chosen = r) label false (Msg.Resolve r) ]
+                    if model.Resolution = None then
+                      yield
+                        Fuaran.text
+                          "gi-primacy-note"
+                          "Human-primacy is the default: keeping yours drops both assistants' title edits and re-derives the merge, so your version (it lives in the common ancestor both assistants forked from) survives unless you hand the cell over."
+                        |> Node.withRole StyleRole.Caption ] }
+        yield!
+          mergedPane "gi-conflict" "Merged · conflict resolved" "resolved" (conflictMerged chosen)
+          |> List.map live ]
 
   let resultBlock =
-    if not merged then
-      Html.none
+    if not model.Merged then
+      []
     else
-      match scenario with
-      | Scenario.Clean -> cleanResult
-      | Scenario.Conflict -> conflictResult
+      match model.Scenario with
+      | Scenario.Clean -> [ cleanResult ]
+      | Scenario.Conflict -> [ conflictResult ]
 
-  let honesty =
-    Exhibit.honesty
-      "A real merge, not a mock-up"
-      [ Html.li
-          [ prop.text
-              "Both rounds run the shipped reconciliation policy from the language tier over Core's conflict report – the very same function the server-side host runs, compiled into this page. Nothing about the merge is staged." ]
-        Html.li
-          [ prop.text
-              "Round 1 derives a clean merge because the branches changed different cells; the fold composes them into one tree and the merge records an empty script. Round 2 is refused because both assistants rewrote the same title – Core's report names the pair, and the refusal carries its address, shape and class. Two edits that are byte-identical would instead be an agreement and apply once." ]
-        Html.li
-          [ prop.text
-              "Human-primacy is the closing beat: your edit lives in the common ancestor both assistants forked from, so dropping the contended edits keeps it while the disjoint work merges around it. Handing the cell to an assistant names that side, and the merge re-asserts its edit as script. Your version survived two assistants." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "Nothing here exists in a React app – there is no value to branch. This is the version-control face of the "
-                Html.a [ prop.href "#/pillar/value"; prop.text "app-is-a-value" ]
-                Html.text " story." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "gi"
     "Git for Interfaces"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-gi"
       "Two assistants worked on the same app in parallel, on separate branches. Combine their work – a real merge, derived as a fold, lands both changes, and when they collide, you decide, with your own edit winning by default.")
-    [ scenarioTabs; branchRow; mergeControls; resultBlock ]
-    honesty
+    ([ scenarioTabs; branchRow; mergeControls ] @ resultBlock)
+    (Exhibit.honestyMarkdownTree "px-honesty-gi" "A real merge, not a mock-up" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = GitForInterfacesView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) view
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

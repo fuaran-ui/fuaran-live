@@ -18,14 +18,11 @@ module Fuaran.Showcase.GrepApps
 //  bank; here the tree-walk predicates are self-contained and honest.
 // ============================================================================
 
-open Fable.Core
-open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 
 // ─── Corpus authoring helpers ────────────────────────────────────────────────
 
@@ -286,27 +283,66 @@ let private chips: Chip list =
       Predicate = "$..[ role == \"Section\" && children.length >= 3 ]"
       Match = dashboardWide } ]
 
-// ─── DOM glow for matched nodes ───────────────────────────────────────────────
+// ─── Highlight for matched nodes ─────────────────────────────────────────────
+//
+// The match is structural, so the highlight is too: every matched node is
+// restyled in the tree itself (loud emphasis, outline appearance) before it is
+// rendered, rather than painted onto the DOM afterwards.
 
-[<Emit("(function(ids){document.querySelectorAll('.gy-hit').forEach(function(e){e.classList.remove('gy-hit')});ids.forEach(function(id){var e=document.querySelector('[data-fuaran-node-id=\"'+id+'\"]');if(e)e.classList.add('gy-hit')})})($0)")>]
-let private applyGlow (ids: string[]) : unit = jsNative
+let rec private highlight (ids: Set<string>) (n: Node<unit>) : Node<unit> =
+  let n =
+    match n.Kind with
+    | NodeKind.Box s ->
+      { n with
+          Kind =
+            NodeKind.Box
+              { s with
+                  Children = s.Children |> List.map (highlight ids) } }
+    | _ -> n
+
+  if Set.contains n.Id ids then
+    n |> Node.withEmphasis Emphasis.Loud |> Node.withAppearance Appearance.Outline
+  else
+    n
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-let private renderTree (n: Node<unit>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
+type private Model = { Active: Set<string>; Term: string }
 
-[<ReactComponent>]
-let private GrepAppsView () : ReactElement =
-  let active, setActive = React.useState (Set.empty: Set<string>)
-  let term, setTerm = React.useState ""
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Toggle of string
+  | SetTerm of string
+  | NoOp
 
-  let activeChips = chips |> List.filter (fun c -> Set.contains c.Key active)
-  let termTrim = term.Trim().ToLower()
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list = { Active = Set.empty; Term = "" }, []
+
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.Toggle k ->
+    { model with
+        Active =
+          (if Set.contains k model.Active then
+             Set.remove k model.Active
+           else
+             Set.add k model.Active) },
+    []
+  | Msg.SetTerm t -> { model with Term = t }, []
+  | Msg.NoOp -> model, []
+
+let private honestyNotes =
+  [ "Every result is a real app tree rendered live and small – not a screenshot. Matched nodes are outlined inside each result, because the query matched structure, not a metadata tag."
+    "Each chip compiles to a real structural predicate over the canonical wire format, evaluated in-memory across the corpus – you cannot do this to a folder of React components, because they are not data. Your UI has a schema, so it has a query language."
+    "Honest scope: this is a curated in-memory corpus and a tree-walk predicate engine – the plan's v1, no store required. In production the same retrieval rides the shipped signature-searchable pattern bank; the demo's predicates are self-contained."
+    "A corpus of apps is a database – structural search is the marketplace, the pattern bank, and coverage ledgers wearing a friendly face. The [app-is-a-value](#/pillar/value) thesis, at corpus scale." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  let activeChips = chips |> List.filter (fun c -> Set.contains c.Key model.Active)
+  let termTrim = model.Term.Trim().ToLower()
 
   // An app matches when EVERY active chip matches AND (if a term is set) some
   // node's text contains it. Matched ids = union of all matching node ids.
-  let matchApp (app: App) : (bool * string list) =
+  let matchApp (app: App) : bool * string list =
     let chipHits = activeChips |> List.map (fun c -> c.Match app)
     let chipsOk = chipHits |> List.forall (fun ids -> not (List.isEmpty ids))
 
@@ -322,124 +358,91 @@ let private GrepAppsView () : ReactElement =
     let allIds = (List.concat chipHits) @ termIds |> List.distinct
     (chipsOk && termOk, allIds)
 
-  let results = corpus |> List.map (fun app -> app, matchApp app)
-  let shown = results |> List.filter (fun (_, (ok, _)) -> ok)
-
-  // Re-apply the glow whenever the query changes (after the thumbnails render).
-  React.useEffect (
-    (fun () ->
-      let ids = shown |> List.collect (fun (_, (_, ids)) -> ids) |> List.toArray
-
-      applyGlow ids),
-    [| box (String.concat "," (Set.toList active)); box term |]
-  )
-
-  let toggle (k: string) : unit =
-    setActive (
-      if Set.contains k active then
-        Set.remove k active
-      else
-        Set.add k active
-    )
+  let shown =
+    corpus
+    |> List.map (fun app -> app, matchApp app)
+    |> List.filter (fun (_, (ok, _)) -> ok)
 
   let chipBar =
-    Html.div
-      [ prop.className "gy-chips"
-        prop.children
-          [ for c in chips ->
-              Html.button
-                [ prop.className (
-                    if Set.contains c.Key active then
-                      "gy-chip gy-chip-on"
-                    else
-                      "gy-chip"
-                  )
-                  prop.text c.Label
-                  prop.onClick (fun _ -> toggle c.Key) ] ] ]
+    Fuaran.box
+      "gy-chips"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+          Role = BoxRole.Group
+          Children =
+            [ for c in chips ->
+                let spec =
+                  { Defaults.button<Msg> with
+                      Label = TextSource.Literal c.Label
+                      OnClick = Action.dispatch (Msg.Toggle c.Key) }
+
+                if Set.contains c.Key model.Active then
+                  Fuaran.primaryButton ("gy-chip-" + c.Key) spec
+                else
+                  Fuaran.secondaryButton ("gy-chip-" + c.Key) spec ] }
 
   let termField =
-    Html.div
-      [ prop.className "gy-term"
-        prop.children
-          [ Html.span [ prop.className "gy-term-tag"; prop.text "bound-to:" ]
-            Html.input
-              [ prop.className "gy-term-input"
-                prop.placeholder "revenue, region, churn…"
-                prop.value term
-                prop.onChange (fun (v: string) -> setTerm v) ] ] ]
+    Fuaran.filters
+      "gy-term"
+      [ { Name = "term"
+          Label = TextSource.Literal "bound-to:"
+          Kind = FormFieldKind.textControl (Binding.Static(Some model.Term), Msg.SetTerm >> Action.dispatch) } ]
 
   let reveal =
     if List.isEmpty activeChips && termTrim = "" then
-      Html.none
+      []
     else
-      Html.div
-        [ prop.className "gy-reveal"
-          prop.children
-            [ Html.div
-                [ prop.className "gy-reveal-head"
-                  prop.text "The query compiled to these structural predicates over the wire" ]
-              Html.ul
-                [ prop.className "gy-preds"
-                  prop.children
-                    [ for c in activeChips do
-                        Html.li
-                          [ prop.className "gy-pred"
-                            prop.children [ Html.code [ prop.text c.Predicate ] ] ]
-                      if termTrim <> "" then
-                        Html.li
-                          [ prop.className "gy-pred"
-                            prop.children [ Html.code [ prop.text (sprintf "$..* [ text ~ \"%s\" ]" termTrim) ] ] ] ] ] ] ]
+      let preds =
+        [ for c in activeChips do
+            yield c.Predicate
+          if termTrim <> "" then
+            yield sprintf "$..* [ text ~ \"%s\" ]" termTrim ]
+
+      [ Fuaran.box
+          "gy-reveal"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
+              Role = BoxRole.Group
+              Heading = Some(TextSource.Literal "The query compiled to these structural predicates over the wire")
+              Children = [ Fuaran.codeBlock "gy-preds" "text" (String.concat "\n" preds) ] }
+        |> Node.withSurface SurfaceRole.Sunken ]
 
   let countLine =
-    Html.div
-      [ prop.className "gy-count"
-        prop.text (
-          sprintf
-            "%d of %d apps match – the results below are the live apps, matched nodes highlighted"
-            (List.length shown)
-            (List.length corpus)
-        ) ]
+    Fuaran.text
+      "gy-count"
+      (sprintf
+        "%d of %d apps match – the results below are the live apps, matched nodes highlighted"
+        (List.length shown)
+        (List.length corpus))
+    |> Node.withRole StyleRole.Caption
 
   let wall =
-    Html.div
-      [ prop.className "gy-wall"
-        prop.children
-          [ for (app, (_, _)) in shown ->
-              Html.div
-                [ prop.className "gy-thumb"
-                  prop.key app.Id
-                  prop.children
-                    [ Html.div [ prop.className "gy-thumb-name"; prop.text app.Name ]
-                      Html.div
-                        [ prop.className "gy-thumb-frame"
-                          prop.children
-                            [ Html.div [ prop.className "gy-thumb-scale"; prop.children [ renderTree app.Tree ] ] ] ] ] ] ] ]
+    Fuaran.box
+      "gy-wall"
+      { Defaults.box with
+          Layout = LayoutMode.Grid(3, None, Some 12)
+          Role = BoxRole.Group
+          Children =
+            [ for (app, (_, ids)) in shown ->
+                Fuaran.card
+                  ("gy-thumb-" + app.Id)
+                  { Defaults.card with
+                      Heading = Some(TextSource.Literal app.Name)
+                      Children = [ highlight (Set.ofList ids) app.Tree |> Node.mapMsg (fun () -> Msg.NoOp) ] } ] }
 
-  let honesty =
-    Exhibit.honesty
-      "The results are the apps"
-      [ Html.li
-          [ prop.text
-              "Every result is a real app tree rendered live and small – not a screenshot. Hover the query and matched nodes glow inside each result, because the query matched structure, not a metadata tag." ]
-        Html.li
-          [ prop.text
-              "Each chip compiles to a real structural predicate over the canonical wire format, evaluated in-memory across the corpus – you cannot do this to a folder of React components, because they are not data. Your UI has a schema, so it has a query language." ]
-        Html.li
-          [ prop.text
-              "Honest scope: this is a curated in-memory corpus and a tree-walk predicate engine – the plan's v1, no store required. In production the same retrieval rides the shipped signature-searchable pattern bank; the demo's predicates are self-contained." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "A corpus of apps is a database – structural search is the marketplace, the pattern bank, and coverage ledgers wearing a friendly face. The "
-                Html.a [ prop.href "#/pillar/value"; prop.text "app-is-a-value" ]
-                Html.text " thesis, at corpus scale." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "gy"
     "Grep Your Apps"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-gy"
       "Query a database of applications – “find every app with a data grid, or a Critical alert, or bound to revenue” – and the search results ARE the running apps.")
-    [ chipBar; termField; reveal; countLine; wall ]
-    honesty
+    ([ chipBar; termField ] @ reveal @ [ countLine; wall ])
+    (Exhibit.honestyMarkdownTree "px-honesty-gy" "The results are the apps" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = GrepAppsView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) view
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

@@ -9,7 +9,6 @@ module Fuaran.Showcase.Testing.TimeMachineProbes
 //  runs.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types

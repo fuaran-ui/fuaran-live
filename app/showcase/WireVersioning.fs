@@ -20,10 +20,10 @@ module Fuaran.Showcase.WireVersioning
 //  computed `classify` / `bump` (additive → minor, breaking → major). No fakery.
 // ============================================================================
 
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 
 // ─── the real versioning engine (Fuaran.Core.Wire.Versioning) ────────────────
 
@@ -243,142 +243,123 @@ let private widgetNode (i: int) (w: Engine.Widget) : Node<unit> =
           Body = TextSource.Literal s }
     |> Node.withTone ToneVariant.Success
 
-let private slotView (i: int) (slot: Engine.Slot) : ReactElement =
+let private slotView (prefix: string) (i: int) (slot: Engine.Slot) : Node<unit> =
   match slot with
-  | Engine.Known w -> Exhibit.renderStatic (widgetNode i w)
+  | Engine.Known w -> widgetNode i w |> fun n -> { n with Id = prefix + n.Id }
   | Engine.Preserved(kind, bytes) ->
-    Html.div
-      [ prop.className "wv-preserved"
-        prop.children
-          [ Html.div
-              [ prop.className "wv-preserved-head"
-                prop.children
-                  [ Html.span [ prop.className "wv-preserved-mark"; prop.text "⬚" ]
-                    Html.span
-                      [ prop.className "wv-preserved-kind"
-                        prop.text (sprintf "%s – a kind from core@1.2" kind) ] ] ]
-            Html.p
-              [ prop.className "wv-preserved-note"
-                prop.text "This host can't render it, so it holds the bytes verbatim rather than dropping them:" ]
-            Html.pre
-              [ prop.className "wv-preserved-bytes"
-                prop.children [ Html.code [ prop.text bytes ] ] ] ] ]
+    Fuaran.box
+      (sprintf "%swv-preserved-%d" prefix i)
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
+          Role = BoxRole.Group
+          Heading = Some(TextSource.Literal(sprintf "⬚ %s – a kind from core@1.2" kind))
+          Children =
+            [ Fuaran.text
+                (sprintf "%swv-preserved-note-%d" prefix i)
+                "This host can't render it, so it holds the bytes verbatim rather than dropping them:"
+              |> Node.withRole StyleRole.Caption
+              Fuaran.codeBlock (sprintf "%swv-preserved-bytes-%d" prefix i) "json" bytes ] }
+    |> Node.withSurface SurfaceRole.Sunken
 
-let private negBadge (n: Engine.Negotiation) : ReactElement =
-  let cls, label =
+let private negBadge (id: string) (n: Engine.Negotiation) : Node<unit> =
+  let tone, label =
     match n with
-    | Engine.Current -> "wv-badge wv-badge-current", "Current – decodes fully"
-    | Engine.Behind -> "wv-badge wv-badge-behind", "Behind – tolerated"
-    | Engine.Foreign -> "wv-badge wv-badge-foreign", "Foreign – refused"
+    | Engine.Current -> ToneVariant.Success, "Current – decodes fully"
+    | Engine.Behind -> ToneVariant.Warning, "Behind – tolerated"
+    | Engine.Foreign -> ToneVariant.Critical, "Foreign – refused"
 
-  Html.span [ prop.className cls; prop.text label ]
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
 
-let private hostCard (consumerText: string) : ReactElement =
+let private hostCard (consumerText: string) : Node<unit> =
   let hv = Engine.hostView consumerText
+  let prefix = "wv-" + consumerText.Replace("@", "-").Replace(".", "-") + "-"
 
   let body =
     match hv.Negotiation with
     | Engine.Foreign ->
-      Html.div
-        [ prop.className "wv-refusal"
-          prop.children [ Html.p [ prop.text hv.Reason ] ] ]
+      [ Fuaran.callout
+          (prefix + "refusal")
+          { Defaults.callout with
+              Body = TextSource.Literal hv.Reason }
+        |> Node.withTone ToneVariant.Critical ]
     | _ ->
-      Html.div
-        [ prop.className "wv-host-app"
-          prop.children
-            [ yield! hv.Slots |> List.mapi slotView
-              if hv.Negotiation = Engine.Behind then
-                Html.p
-                  [ prop.className (
-                      if hv.RoundTripsExact then
-                        "wv-roundtrip wv-roundtrip-ok"
-                      else
-                        "wv-roundtrip wv-roundtrip-bad"
-                    )
-                    prop.text (
-                      if hv.RoundTripsExact then
-                        "✓ the whole artefact round-trips byte-for-byte – the preserved kind is not lost"
-                      else
-                        "✗ round-trip mismatch"
-                    ) ] ] ]
+      [ yield! hv.Slots |> List.mapi (slotView prefix)
+        if hv.Negotiation = Engine.Behind then
+          yield
+            Fuaran.text
+              (prefix + "roundtrip")
+              (if hv.RoundTripsExact then
+                 "✓ the whole artefact round-trips byte-for-byte – the preserved kind is not lost"
+               else
+                 "✗ round-trip mismatch")
+            |> Node.withTone (
+              if hv.RoundTripsExact then
+                ToneVariant.Success
+              else
+                ToneVariant.Critical
+            ) ]
 
-  Html.div
-    [ prop.className "wv-host"
-      prop.children
-        [ Html.div
-            [ prop.className "wv-host-head"
-              prop.children
-                [ Html.span [ prop.className "wv-host-profile"; prop.text consumerText ]
-                  negBadge hv.Negotiation ] ]
-          body ] ]
+  Fuaran.card
+    (prefix + "host")
+    { Defaults.card with
+        Heading = Some(TextSource.Literal consumerText)
+        Children = negBadge (prefix + "badge") hv.Negotiation :: body }
 
-let private view () : ReactElement =
+let private honestyNotes =
+  [ "Every outcome runs the real Fuaran.Core.Wire.Versioning substrate in your browser: the canonical $profile/$payload envelope above, negotiate, decodeTolerant / reencode, and classify / bump. Nothing is scripted."
+    "The core@1.0 host genuinely does not know the LiveTicker kind, so it preserves those bytes verbatim – and the byte-for-byte round-trip check proves the artefact survives intact through a host that can't render all of it."
+    "The core@2.0 refusal is the negotiate result, not a caught error: a different major is declared incompatible before any decode, so the host never mis-interprets bytes it wasn't built for."
+    "Same substrate as [Rosetta](#/demo/rosetta) – there the design outlives the language; here it outlives the schema version." ]
+
+let private pageTree: Node<unit> =
   let additiveClass, additiveResult = Engine.additiveStory
   let breakingClass, breakingResult = Engine.breakingStory
 
-  let honesty =
-    Exhibit.honesty
-      "How honest is this?"
-      [ Html.li
-          [ prop.text
-              "Every outcome runs the real Fuaran.Core.Wire.Versioning substrate in your browser: the canonical $profile/$payload envelope above, negotiate, decodeTolerant / reencode, and classify / bump. Nothing is scripted." ]
-        Html.li
-          [ prop.text
-              "The core@1.0 host genuinely does not know the LiveTicker kind, so it preserves those bytes verbatim – and the byte-for-byte round-trip check proves the artefact survives intact through a host that can't render all of it." ]
-        Html.li
-          [ prop.text
-              "The core@2.0 refusal is the negotiate result, not a caught error: a different major is declared incompatible before any decode, so the host never mis-interprets bytes it wasn't built for." ]
-        Html.li
-          [ prop.children
-              [ Html.text "Same substrate as "
-                Html.a [ prop.href "#/demo/rosetta"; prop.text "Rosetta" ]
-                Html.text " – there the design outlives the language; here it outlives the schema version." ] ] ]
+  let artefact =
+    Exhibit.panelTree
+      "wv-artefact"
+      "The artefact on the wire"
+      (sprintf "$profile: %s" Engine.authoredText)
+      [ Fuaran.codeBlock "wv-artefact-bytes" "json" Engine.envelopeBytes ]
 
-  Exhibit.frame
+  let hosts =
+    Exhibit.panelTree
+      "wv-hosts"
+      "Three versions read it"
+      ""
+      [ Fuaran.box
+          "wv-host-row"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+              Role = BoxRole.Group
+              Children = [ hostCard "core@1.2"; hostCard "core@1.0"; hostCard "core@2.0" ] } ]
+
+  let evolution =
+    Exhibit.panelTree
+      "wv-evolution"
+      "Why those version numbers?"
+      "\"Is this change breaking?\" is computed from the schema delta, not a reviewer's opinion – no removed kinds is additive, any removal is breaking."
+      [ Fuaran.markdown
+          "wv-evolution-list"
+          (sprintf
+            "- **Add LiveTicker:** %s → %s\n- **Remove Metric:** %s → %s"
+            additiveClass
+            additiveResult
+            breakingClass
+            breakingResult) ]
+
+  Exhibit.frameTree
     "wv"
     "The Versioning Envelope"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-wv"
       "One artefact, stamped with the schema that authored it, put on the wire once. Three hosts – each speaking a different version – read the same bytes. The one behind gracefully degrades and preserves what it can't render; a breaking version is refused outright, never silently mis-read. This is how a design outlives not just any framework, but schema change itself.")
-    [ // the one artefact
-      Html.div
-        [ prop.className "wv-artefact"
-          prop.children
-            [ Html.div
-                [ prop.className "wv-artefact-head"
-                  prop.children
-                    [ Html.span [ prop.className "wv-artefact-tag"; prop.text "The artefact on the wire" ]
-                      Html.span
-                        [ prop.className "wv-artefact-profile"
-                          prop.text (sprintf "$profile: %s" Engine.authoredText) ] ] ]
-              Html.pre
-                [ prop.className "wv-artefact-bytes"
-                  prop.children [ Html.code [ prop.text Engine.envelopeBytes ] ] ] ] ]
+    [ artefact; hosts; evolution ]
+    (Exhibit.honestyMarkdownTree "px-honesty-wv" "How honest is this?" honestyNotes)
 
-      // three hosts
-      Html.h2 [ prop.className "wv-section-title"; prop.text "Three versions read it" ]
-      Html.div
-        [ prop.className "wv-hosts"
-          prop.children [ hostCard "core@1.2"; hostCard "core@1.0"; hostCard "core@2.0" ] ]
+let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<unit>> =
+  Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () -> TreeView.ofTree pageTree)
 
-      // computed version story
-      Html.div
-        [ prop.className "wv-evolution"
-          prop.children
-            [ Html.h3 [ prop.text "Why those version numbers?" ]
-              Html.p
-                [ prop.className "wv-evolution-note"
-                  prop.text
-                    "\"Is this change breaking?\" is computed from the schema delta, not a reviewer's opinion – no removed kinds is additive, any removal is breaking." ]
-              Html.ul
-                [ prop.children
-                    [ Html.li
-                        [ prop.children
-                            [ Html.strong [ prop.text "Add LiveTicker: " ]
-                              Html.text (sprintf "%s → %s" additiveClass additiveResult) ] ]
-                      Html.li
-                        [ prop.children
-                            [ Html.strong [ prop.text "Remove Metric: " ]
-                              Html.text (sprintf "%s → %s" breakingClass breakingResult) ] ] ] ] ] ] ]
-    honesty
-
-let page: ReactElement = view ()
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

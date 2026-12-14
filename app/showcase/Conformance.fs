@@ -14,7 +14,6 @@ module Fuaran.Showcase.Conformance
 // ============================================================================
 
 open Fable.Core
-open Elmish
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.Live.Interop
@@ -65,12 +64,12 @@ let private parseReport (raw: string) : PanelState =
         Total = getInt "total"
         Ok = getBool "ok" }
 
-/// Load the conformance report as an Elmish command. A missing report is not an
-/// error – it is the honest "no gate has run for this deploy yet" grey state.
-let loadCmd (onResult: PanelState -> 'Msg) : Cmd<'Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    fetchText reportUrl (parseReport >> onResult >> dispatch) (fun _ ->
-      dispatch (onResult (PanelState.Stale "no conformance report has been published for this deploy yet"))))
+/// Load the conformance report and hand the resulting state to `onResult` exactly
+/// once. A missing report is not an error – it is the honest "no gate has run for
+/// this deploy yet" grey state.
+let load (onResult: PanelState -> unit) : unit =
+  fetchText reportUrl (parseReport >> onResult) (fun _ ->
+    onResult (PanelState.Stale "no conformance report has been published for this deploy yet"))
 
 let private shortSha (c: string) : string =
   if c = "" then "unknown" else c.Substring(0, min 7 c.Length)

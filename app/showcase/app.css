@@ -1309,8 +1309,8 @@ body.rcv {
 }
 
 /* ============================================================================
-   The Blind Surveyor – layout hooks by attribute.
-   The page draws a pure tree; the rig width arrives as a scoped token and the
+   The Blind Surveyor and Unit-Test Your UI – layout hooks by attribute.
+   Both pages draw pure trees; the rig width arrives as a scoped token and the
    measured elements are marked by data attributes, which these rules size.
    ========================================================================= */
 
@@ -1349,13 +1349,10 @@ body.rcv {
   justify-content: center;
 }
 
-/* ============================================================================
-   Unit-Test Your UI (ut-) – assertions against the living UI.
-   ========================================================================= */
-
-/* The offscreen phone-width probe – the layout observer measures this copy, so
-   the geometric assertion is a real 375px reading, never a screenshot. */
-.ut-probe {
+/* Unit-Test Your UI's offscreen phone-width probe – the layout observer
+   measures this copy, so the geometric assertion is a real 375px reading,
+   never a screenshot. */
+[data-ut-probe] {
   position: absolute;
   left: -10000px;
   top: 0;
@@ -1363,296 +1360,13 @@ body.rcv {
   overflow-x: hidden;
   box-sizing: border-box;
 }
-.ut-probe *,
-.ut-probe .fuaran-layout-grid {
+[data-ut-probe] *,
+[data-ut-probe] .fuaran-layout-grid {
   box-sizing: border-box;
   min-width: 0;
 }
-.ut-probe .fuaran-layout-grid {
+[data-ut-probe] .fuaran-layout-grid {
   overflow-x: hidden;
-}
-
-.ut-split {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-@media (min-width: 820px) {
-  .ut-split {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-.ut-app-col,
-.ut-suite-col {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.ut-col-title {
-  margin: 0;
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-
-.ut-stage {
-  box-sizing: border-box;
-  min-width: 0;
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 1rem;
-  background: var(--fuaran-color-elevated, #fff);
-}
-.ut-stage * {
-  box-sizing: border-box;
-}
-
-/* Assertion suite. */
-.ut-suite {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1.1rem;
-  background: var(--fuaran-color-elevated, #fff);
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.ut-suite-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.ut-dot {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 50%;
-  flex: 0 0 auto;
-}
-.ut-dot-ok {
-  background: var(--fuaran-color-success, #2f9e5f);
-}
-.ut-dot-bad {
-  background: var(--fuaran-color-critical, #c8452f);
-}
-.ut-suite-title {
-  font-weight: 700;
-  font-size: 0.95rem;
-}
-.ut-latency {
-  margin-left: auto;
-  font-size: 0.78rem;
-  font-family: var(--ds-font-mono);
-  padding: 0.1rem 0.45rem;
-  border-radius: 0.35rem;
-}
-.ut-latency-ok {
-  background: #e7f5ec;
-  color: #226844;
-}
-.ut-latency-slow {
-  background: #fbe8e5;
-  color: #a5341f;
-}
-.ut-assert-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-.ut-assert {
-  border-top: 1px solid var(--fuaran-color-border, #e2e2e8);
-  padding-top: 0.4rem;
-  font-size: 0.84rem;
-}
-.ut-assert-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.4rem;
-}
-.ut-assert-mark {
-  font-weight: 800;
-  width: 1rem;
-  flex: 0 0 auto;
-}
-.ut-assert-ok .ut-assert-mark {
-  color: var(--fuaran-color-success, #2f9e5f);
-}
-.ut-assert-bad .ut-assert-mark {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.ut-assert-name {
-  font-family: var(--ds-font-mono);
-}
-.ut-assert-detail {
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ut-assert-bad .ut-assert-detail {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.ut-assert-hint {
-  margin: 0.2rem 0 0 1.4rem;
-  font-size: 0.8rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  font-style: italic;
-}
-
-/* Composer / editor. */
-.ut-editor {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.8rem 1rem;
-  background: var(--fuaran-color-elevated, #fff);
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.ut-editor-label {
-  font-weight: 600;
-  font-size: 0.85rem;
-}
-.ut-editor-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-.ut-select {
-  min-height: 2.75rem;
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-  border-radius: 0.45rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-  color: inherit;
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0 0.5rem;
-}
-.ut-add-btn {
-  min-height: 2.75rem;
-  border: var(--ds-border);
-  border-radius: 0.45rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-  color: var(--fuaran-color-text, #1c1c22);
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0 0.8rem;
-}
-.ut-add-ghost {
-  background: var(--fuaran-color-elevated, #fff);
-  font-weight: 500;
-}
-
-/* Theme flip. */
-.ut-theme-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-}
-.ut-theme-btn {
-  min-height: 2.75rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-  color: var(--fuaran-color-text, #1c1c22);
-  font-size: 0.88rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.ut-theme-note {
-  font-size: 0.82rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  flex: 1 1 12rem;
-}
-
-/* Break-it toggles. */
-.ut-break-block {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.ut-break-label {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ut-breaks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.ut-break {
-  min-height: 2.75rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: var(--fuaran-color-text, #1c1c22);
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.8rem;
-}
-.ut-break-on {
-  border-color: var(--fuaran-color-critical, #c8452f);
-  color: var(--fuaran-color-critical, #c8452f);
-  font-weight: 600;
-}
-
-/* Screenshot-diff mock. */
-.ut-mock {
-  border: 1px dashed var(--fuaran-color-border, #cfcfd8);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1.1rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.ut-mock-tag {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ut-mock-body {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  flex-wrap: wrap;
-}
-.ut-mock-swatch {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.4rem;
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-}
-.ut-mock-a {
-  background: #eef2ff;
-}
-.ut-mock-b {
-  background: #3a2d5c;
-}
-.ut-mock-arrow {
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ut-mock-verdict {
-  font-family: var(--ds-font-mono);
-  font-size: 0.8rem;
-  color: var(--fuaran-color-critical, #c8452f);
-  font-weight: 700;
-}
-.ut-mock-caption {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
 }
 
 /* ============================================================================

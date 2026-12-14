@@ -157,6 +157,9 @@ let private blindSurveyorManifest: ChildManifest =
 let private bouncerManifest: ChildManifest =
   pageManifest "bouncer" [ pageKind "bouncer/read-sandbox" Shape.Call false [ "read" ] ]
 
+let private unitTestManifest: ChildManifest =
+  pageManifest "unit-test" [ pageKind "unit-test/run-suite" Shape.Call true [ "ran" ] ]
+
 /// Evaluation is a shell destination, not a gallery page, so its manifest is
 /// registered beside the gallery's (`childManifests`) rather than in `pages`.
 let private evaluationManifest: ChildManifest =
@@ -371,7 +374,7 @@ let pages: Page list =
       None
       false
       "Assertions run against the living UI in microseconds; restyle the whole app and they stay green – they test structure, not pixels."
-      (legacy (fun () -> importValueDynamic UnitTest.page))
+      (child unitTestManifest (fun () -> importValueDynamic UnitTest.childBody))
     page
       "bouncer"
       "The Bouncer"

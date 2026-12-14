@@ -393,9 +393,10 @@ let private view (model: Model) : TreeView<Msg> =
       []
     else
       let preds =
-        [ for c in activeChips -> c.Predicate
+        [ for c in activeChips do
+            yield c.Predicate
           if termTrim <> "" then
-            sprintf "$..* [ text ~ \"%s\" ]" termTrim ]
+            yield sprintf "$..* [ text ~ \"%s\" ]" termTrim ]
 
       [ Fuaran.box
           "gy-reveal"

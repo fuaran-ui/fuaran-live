@@ -34,6 +34,7 @@
     "parity": "pnpm run fable:app && pnpm run build:dual && playwright test -c gates/parity/playwright.config.ts",
     "build:measure": "pnpm run fable:app && cross-env VITE_MEASURE=1 vite build",
     "measure": "pnpm run build:measure && playwright test -c gates/measure/playwright.config.ts",
+    "smoke:showcase": "pnpm run build:showcase && playwright test -c gates/smoke/playwright.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

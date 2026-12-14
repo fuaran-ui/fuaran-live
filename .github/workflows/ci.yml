@@ -222,3 +222,13 @@ jobs:
 
       - name: Render-latency harness (capture + probe)
         run: pnpm run measure
+
+      # Phase 3184 — the showcase page-load gate. Builds the showcase artifact
+      # (dist-showcase/) and mounts EVERY registered route in a real browser,
+      # each on a fresh page: no uncaught exception, a heading and real text in
+      # <main>, never the not-found page. Nothing else in CI mounts a showcase
+      # page, so a page that throws on mount was green everywhere before this.
+      # The route list is derived from the page registry and cross-checked
+      # against the running gallery; see gates/smoke/showcase.spec.ts.
+      - name: Showcase page-load gate
+        run: pnpm run smoke:showcase

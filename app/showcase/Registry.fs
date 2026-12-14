@@ -148,6 +148,9 @@ let private goSessionsManifest: ChildManifest =
       pageKind "go-sessions/byos" Shape.Call true [ "answer" ]
       pageKind "go-sessions/autoplay" Shape.Stream true [ "tick" ] ]
 
+let private typedQuestionManifest: ChildManifest =
+  pageManifest "typed-question" [ pageKind "typed-question/clock" Shape.Stream true [ "tick" ] ]
+
 /// Evaluation is a shell destination, not a gallery page, so its manifest is
 /// registered beside the gallery's (`childManifests`) rather than in `pages`.
 let private evaluationManifest: ChildManifest =
@@ -386,7 +389,7 @@ let pages: Page list =
       None
       false
       "An agent asks you a question as a live form – and gets back a typed, contract-checked answer, never prose. Try to cheat the contract; every trick is refused, with the reason."
-      (legacy (fun () -> importValueDynamic TypedQuestion.page))
+      (child typedQuestionManifest (fun () -> importValueDynamic TypedQuestion.childBody))
     page
       "hand-on-the-wheel"
       "Hand on the Wheel"

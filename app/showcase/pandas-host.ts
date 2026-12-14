@@ -49,14 +49,14 @@
 import { loadPackages, runIsolated } from './pyodide';
 
 /** The published `fuaran-ui` release this page authors against. */
-export const FUARAN_UI_VERSION = '0.8.0';
+export const FUARAN_UI_VERSION = '0.13.0';
 
 /** The vendored wheel's filename, under `public/pandas/`. */
 export const FUARAN_UI_WHEEL = `fuaran_ui-${FUARAN_UI_VERSION}-py3-none-any.whl`;
 
 /** The sha256 PyPI publishes for that wheel — the pin the vendored bytes are held to. */
 export const FUARAN_UI_WHEEL_SHA256 =
-  '54affc1573f7b3dc23e38981413af05120076b844573ed79d04517bc6c8cefc9';
+  '091141ddd400a72676d9376d97bd45392ecd41347e1be8b3bf86b2b7b77638ad';
 
 /**
  * The host bootstrap, executed once after the package is installed.

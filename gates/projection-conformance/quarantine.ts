@@ -343,55 +343,27 @@ export const QUARANTINE: ReadonlyMap<string, readonly QuarantineEntry[]> = new M
       },
     ],
   ],
-  // 3 — the declared grid edit record (Phase 2750, the 0.110.0 tier). The F#
-  // arm round-trips it on the tier this repo compiles, and the TypeScript arm
-  // since the @fuaran-ui/* set this repo pins modelled the slot (ops 0.35.0,
-  // Phase 3092). fuaran-py 0.12.0's manifest leaves `kindFields` uncovered, so
-  // the Python entry stands as a declared residual rather than a computed one;
-  // its projector learns the keyword with the host release that accepts it.
+  // 3 — commitless `Binding.Local` (Phase 3035 §21 depth probe). WIRE_FORMAT §3.1/§3.3.3
+  // admits a `Local` buffer with neither `onCommit` nor `commitTo` (emitting a FUARAN069
+  // inert-control warning rather than a decode refusal), and both the F# and TypeScript
+  // arms round-trip it; `fuaran_ui` 0.13.0's `t.Local.__post_init__` raises `ValueError`
+  // when `on_commit=False` and `commit_to=None`, and its manifest leaves `caseFields`
+  // uncovered, so the entry stands as a declared residual probed live against `t.Local`.
   [
-    'grid-edit-record',
+    'limit-binding-depth-at-max',
     [
       {
         arm: 'python',
-        construct: 'DataGrid.edit_op_key',
+        construct: 'Local.commitless',
         class: 'host',
         owner: 'fuaran-py',
-        phase: 'fuaran#2750',
+        phase: 'fuaran#3035',
         reason:
-          'DataGrid.editOpKey is specified from the 0.110.0 tier (its Phase 2750); fuaran-ui 0.12.0 on PyPI, the pinned Python host, has no edit_op_key field',
-        residual: { family: 'kindFields', scopeKey: 'DataGrid' },
+          't.Local.__post_init__ in fuaran-ui 0.13.0 refuses on_commit=False when commit_to is None, so a commitless Local buffer cannot be authored',
+        residual: { family: 'caseFields', scopeKey: 'Binding' },
       },
     ],
   ],
-  // 4 — the interactive Drawing slots (Phases 3076 and 3077, the 0.114.0 tier,
-  // in scope since Phase 3092 pinned it). The F# and TypeScript arms round-trip
-  // all five fixtures; fuaran-ui 0.12.0 on PyPI has no `manipulation` or
-  // `handles` field on its Drawing record, and its manifest leaves `kindFields`
-  // uncovered, so each stands as a declared residual like the grid entry above.
-  // The projector learns both keywords with the host release that accepts them.
-  ...(
-    [
-      ['drawing-handles', 'handles', 'fuaran#3077'],
-      ['drawing-handles-1d', 'handles', 'fuaran#3077'],
-      ['drawing-manipulation', 'manipulation', 'fuaran#3076'],
-      ['drawing-manipulation-minimal', 'manipulation', 'fuaran#3076'],
-      ['drawing-manipulation-and-handles', 'manipulation', 'fuaran#3076'],
-    ] as const
-  ).map(([id, field, phase]): [string, readonly QuarantineEntry[]] => [
-    id,
-    [
-      {
-        arm: 'python',
-        construct: `Drawing.${field}`,
-        class: 'host',
-        owner: 'fuaran-py',
-        phase,
-        reason: `Drawing.${field} is specified from the 0.114.0 tier (its Phase ${phase.slice(7)}); fuaran-ui 0.12.0 on PyPI, the pinned Python host, has no ${field} field`,
-        residual: { family: 'kindFields', scopeKey: 'Drawing' },
-      },
-    ],
-  ]),
 ]);
 
 /** Every entry this arm owns, keyed by fixture id. */
@@ -424,7 +396,7 @@ const emptyTally = (): ArmTally => ({ host: 0, projector: 0, both: 0 });
  */
 export const QUARANTINE_CENSUS: Readonly<Record<Arm, ArmTally>> = {
   typescript: { host: 2, projector: 0, both: 0 },
-  python: { host: 10, projector: 0, both: 0 },
+  python: { host: 5, projector: 0, both: 0 },
   // The F# arm holds NONE, and its emptiness is an assertion of its own
   // (fuaran#1657) — every node fixture is required to compile, execute and
   // re-encode byte-identically there. See `fsharp.test.ts`.

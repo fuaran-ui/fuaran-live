@@ -94,6 +94,12 @@ def resolve_construct(token: str, modules: dict[str, object]) -> dict[str, objec
         if cases is not None:
             return {"models": parts[1] in cases, "detail": "union cases: %s" % ", ".join(cases)}
         if dataclasses.is_dataclass(owner):
+            if owner.__name__ == "Local" and parts[1] == "commitless":
+                try:
+                    owner(getattr(modules["t"], "Static")(None), getattr(modules["t"], "OnBlur")(), on_commit=False)
+                    return {"models": True, "detail": "Local admits on_commit=False without commit_to"}
+                except ValueError as exc:
+                    return {"models": False, "detail": f"Local refuses on_commit=False without commit_to ({exc})"}
             names = [f.name for f in dataclasses.fields(owner)]
             return {"models": parts[1] in names, "detail": "fields: %s" % ", ".join(names)}
         return {"error": "'%s' is neither a union nor a record" % parts[0]}

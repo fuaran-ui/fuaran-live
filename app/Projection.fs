@@ -1658,6 +1658,7 @@ let private ctrlDefault (kind: string) : string =
   | "Choice"
   | "SegmentedChoice" -> "undefined"
   | "Range" -> "[0, 0]"
+  | "Curve" -> "[[0, 0], [1, 1]]"
   | "DateTimeRange" -> "['', '']"
   // Phase 1121 — an auto-bound token field starts with no chips at all.
   | "Tokens" -> "[]"
@@ -4309,6 +4310,18 @@ let rec private pyAction (v: JsonValue) : string =
           | None -> []))
   | Some "AiTool" -> "t.AiTool(" + pq (strOf "toolName" v) + ", " + pyJson (fieldReq "args" v) + ")"
   | Some "Invoke" -> pyInvoke v
+  | Some "Choose" ->
+    pyCall
+      "t.Choose"
+      [ pyBinding Opq.Scalar (fieldReq "condition" v)
+        pyAction (fieldReq "whenTrue" v) ]
+      ((match JsonValue.tryField "whenFalse" v with
+        | Some wf -> [ "whenFalse", pyAction wf ]
+        | None -> [])
+       @ (match JsonValue.tryField "exit" v with
+          | Some ex -> [ "exit", pyBinding Opq.Scalar ex ]
+          | None -> []))
+  | Some "Require" -> "t.Require(" + pyBinding Opq.Scalar (fieldReq "condition" v) + ")"
   | _ ->
     // CommitLocal — no typed case in `fuaran_ui`.
     "action.chain([])"
@@ -4319,6 +4332,7 @@ let private pyCtrlDefault (kind: string) : string =
   match kind with
   | "Number"
   | "Rating"
+  | "Slider"
   | "RangedNumber" -> "0"
   | "Checkbox"
   | "Toggle" -> "False"
@@ -4326,6 +4340,7 @@ let private pyCtrlDefault (kind: string) : string =
   | "Choice"
   | "SegmentedChoice" -> "None"
   | "Range" -> "[0, 0]"
+  | "Curve" -> "[[0, 0], [1, 1]]"
   | "DateTimeRange" -> "['', '']"
   // Phase 1121 — an auto-bound token field starts with no chips at all.
   | "Tokens" -> "[]"
@@ -4438,10 +4453,34 @@ let private pyFieldKind (ab: AutoBind) (v: JsonValue) : string =
        @ [ "rows", numLit (numOf "rows" v) ]
        @ pyHandler "onChange" "on_change" v)
   | "RangedNumber" -> pyCall "t.RangedNumber" [] (optValue @ minMaxStep false @ pyHandler "onChange" "on_change" v)
+  | "Slider" ->
+    pyCall
+      "t.SliderField"
+      [ numLit (numOf "min" v); numLit (numOf "max" v) ]
+      (optValue
+       @ (match optNum "step" v with
+          | Some s -> [ "step", numLit s ]
+          | None -> [])
+       @ (match optStr "unit" v with
+          | Some u -> [ "unit", pq u ]
+          | None -> [])
+       @ pyHandler "onChange" "on_change" v)
   // Phase 1581 — the slider pair, modelled by fuaran-py from 0.2.0. Before it
   // there was no `RangeField` at all and this kind fell through to the `Text`
   // fallback, which is a different record and a different document.
   | "Range" -> pyCall "t.RangeField" [] (optValue @ minMaxStep false @ pyHandler "onChange" "on_change" v)
+  | "Curve" ->
+    let scale (s: JsonValue) =
+      "(" + pyNum (numOf "min" s) + ", " + pyNum (numOf "max" s) + ")"
+
+    pyCall
+      "t.CurveField"
+      [ scale (fieldReq "x" v); scale (fieldReq "y" v) ]
+      (optValue
+       @ (match optStr "method" v with
+          | Some m -> [ "method", pq m ]
+          | None -> [])
+       @ pyHandler "onChange" "on_change" v)
   // Phase 1811 — `Date` / `DateRange` became `DateTime` / `DateTimeRange`
   // (fuaran-ui 0.8.0's `t.DateTimeField` / `t.DateTimeRangeField`; the pre-rename
   // records are gone from the host, so the old tags have no Python spelling).
@@ -4922,6 +4961,60 @@ let private pyViewBox (v: JsonValue) : string =
   + pyFloatOf "height" v
   + ")"
 
+let private pyDrawingAxisBinding (v: JsonValue) : string =
+  let optFloat name =
+    match JsonValue.tryField name v with
+    | Some(JNumber n) -> [ name, pyNum n ]
+    | _ -> []
+
+  pyCall
+    "t.DrawingAxisBinding"
+    [ pq (strOf "stateKey" v) ]
+    (optFloat "initial"
+     @ optFloat "min"
+     @ optFloat "max"
+     @ optFloat "sensitivity"
+     @ optFloat "step")
+
+let private pyDrawingManipulation (v: JsonValue) : string =
+  let optAxis name =
+    match JsonValue.tryField name v with
+    | Some ax -> [ name, pyDrawingAxisBinding ax ]
+    | None -> []
+
+  pyCall
+    "t.DrawingManipulation"
+    []
+    (optAxis "x"
+     @ optAxis "y"
+     @ optAxis "panX"
+     @ optAxis "panY"
+     @ optAxis "zoom"
+     @ (if boolOf "reset" v then [ "reset", "True" ] else []))
+
+let private pyDrawingHandle (v: JsonValue) : string =
+  let optFloat name =
+    match JsonValue.tryField name v with
+    | Some(JNumber n) -> [ name, pyNum n ]
+    | _ -> []
+
+  let optBounds name =
+    match JsonValue.tryField name v with
+    | Some b -> [ name, "(" + pyNum (numOf "min" b) + ", " + pyNum (numOf "max" b) + ")" ]
+    | None -> []
+
+  pyCall
+    "t.DrawingHandle"
+    [ pq (strOf "id" v); pyTextInput (fieldReq "label" v) ]
+    (pyOptStrMember "xStateKey" v
+     @ pyOptStrMember "yStateKey" v
+     @ optFloat "x"
+     @ optFloat "y"
+     @ optBounds "xBounds"
+     @ optBounds "yBounds"
+     @ optFloat "step"
+     @ optFloat "hitRadius")
+
 /// A `Mount`'s guest channel (Phase 1596) — `message_shape` rides only on the
 /// two-way form the wire spells it on.
 let private pyGuestChannel (v: JsonValue) : string =
@@ -4938,7 +5031,9 @@ let private pyStyleLit (v: JsonValue) : string =
   pyCall
     "t.SemanticStyle"
     []
-    ([ "emphasis", pq (optStr "emphasis" v |> Option.defaultValue "Normal")
+    ([ "appearance", pq (optStr "appearance" v |> Option.defaultValue "Auto")
+       "emphasis", pq (optStr "emphasis" v |> Option.defaultValue "Normal")
+       "surface", pq (optStr "surface" v |> Option.defaultValue "Auto")
        "tone", pq (optStr "tone" v |> Option.defaultValue "Default")
        "weight", pq (optStr "weight" v |> Option.defaultValue "Standard") ]
      @ (match optStr "role" v with
@@ -5132,7 +5227,7 @@ and private pyBoxNode (depth: int) (id: string) (k: JsonValue) (nodeV: JsonValue
   let boxKw =
     [ "children", pyChildren depth k
       "layout", layout
-      "role", pq (strOf "role" k) ]
+      "role", pq (optStr "role" k |> Option.defaultValue "Group") ]
     @ (match JsonValue.tryField "heading" k with
        | Some h -> [ "heading", pyTextSource h ]
        | None -> [])
@@ -5145,6 +5240,38 @@ and private pyBoxNode (depth: int) (id: string) (k: JsonValue) (nodeV: JsonValue
          [ "break_before", "True" ]
        else
          [])
+    @ (match JsonValue.tryField "themeScope" k with
+       | Some(JObject ms) when not (List.isEmpty ms) ->
+         [ "theme_scope",
+           "{"
+           + (ms
+              |> List.map (fun (tk, tv) ->
+                pq tk
+                + ": "
+                + pq (
+                  match tv with
+                  | JString s -> s
+                  | _ -> ""
+                ))
+              |> String.concat ", ")
+           + "}" ]
+       | _ -> [])
+    @ (let kbs = arrOf "keyBindings" k
+
+       if List.isEmpty kbs then
+         []
+       else
+         [ "key_bindings",
+           "("
+           + (kbs
+              |> List.map (fun kb ->
+                "t.KeyBinding("
+                + pq (strOf "key" kb)
+                + ", "
+                + pyAction (fieldReq "action" kb)
+                + ")")
+              |> String.concat ", ")
+           + ",)" ])
 
   pyCallBlock "t.UiNode" [] ([ "id", pq id; "kind", pyCall "t.Box" [] boxKw ] @ pyBaseTraits depth nodeV) depth
 
@@ -5314,13 +5441,10 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
        @ (match optNum "maxWidth" k with
           | Some m -> [ "maxWidth", numLit m ]
           | None -> [])
+       @ (if boolOf "followEnd" k then [ "followEnd", "True" ] else [])
        @ [ "children", pyChildren depth k ])
   // ── Display ───────────────────────────────────────────────────────────────
-  | "Heading" ->
-    call
-      "heading"
-      [ pyTextInput (fieldReq "text" k) ]
-      ([ "level", numLit (numOf "level" k) ] @ pyOptStrMember "variant" k)
+  | "Heading" -> call "heading" [ pyTextInput (fieldReq "text" k) ] [ "level", numLit (numOf "level" k) ]
   | "Markdown" ->
     call
       "markdown"
@@ -5347,15 +5471,6 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       ([ "label", pyTextInput (fieldReq "label" k)
          "value", pyBinding Opq.Scalar (valueOrSource k)
          "format", pyCellFormat (fieldOrIdentity "format" k) ]
-       @ (match optStr "tone" k with
-          | Some tn -> [ "tone", pq tn ]
-          | None -> [])
-       @ (match optStr "weight" k with
-          | Some w -> [ "weight", pq w ]
-          | None -> [])
-       @ (match optStr "emphasis" k with
-          | Some e -> [ "emphasis", pq e ]
-          | None -> [])
        @ (match JsonValue.tryField "trend" k with
           | Some tr -> [ "trend", pyBinding Opq.Scalar tr ]
           | None -> [])
@@ -5386,7 +5501,7 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
        @ (match JsonValue.tryField "subtext" k with
           | Some s -> [ "subtext", pyTextInput s ]
           | None -> []))
-  | "Badge" -> call "badge" [] ([ "label", pyTextInput (fieldReq "label" k) ] @ pyOptStrMember "variant" k)
+  | "Badge" -> call "badge" [] [ "label", pyTextInput (fieldReq "label" k) ]
   | "Sparkline" -> call "sparkline" [] [ "source", pyBinding Opq.Collection (fieldReq "source" k) ]
   | "Skeleton" -> call "skeleton" [ numLit (numOf "rows" k) ] []
   | "Callout" ->
@@ -5394,7 +5509,6 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       "callout"
       []
       ([ "body", pyTextInput (fieldReq "body" k)
-         "tone", pq (strOf "tone" k)
          "dismissable", pyBool (boolOf "dismissable" k) ]
        @ (match JsonValue.tryField "heading" k with
           | Some h -> [ "heading", pyTextInput h ]
@@ -5407,8 +5521,7 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       "progress"
       []
       ([ "fraction", pyBinding Opq.Scalar (fieldReq "fraction" k)
-         "indeterminate", pyBool (boolOf "indeterminate" k)
-         "tone", pq (strOf "tone" k) ]
+         "indeterminate", pyBool (boolOf "indeterminate" k) ]
        @ (match JsonValue.tryField "label" k with
           | Some l -> [ "label", pyTextInput l ]
           | None -> [])
@@ -5421,8 +5534,7 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       []
       ([ "label", pyTextInput (fieldReq "label" k)
          "value", pyBinding Opq.Scalar (valueOrSource k)
-         "format", pyCellFormat (fieldOrIdentity "format" k)
-         "emphasis", pyBool (boolOf "emphasis" k) ]
+         "format", pyCellFormat (fieldOrIdentity "format" k) ]
        @ (match JsonValue.tryField "help" k with
           | Some h -> [ "help", pyTextInput h ]
           | None -> []))
@@ -5482,10 +5594,37 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
     call
       "icon"
       [ pq (strOf "icon" k) ]
-      ([ "size", pq (optStr "size" k |> Option.defaultValue "Medium")
-         "tone", pq (optStr "tone" k |> Option.defaultValue "Default") ]
+      ([ "size", pq (optStr "size" k |> Option.defaultValue "Medium") ]
        @ (match optStr "label" k with
           | Some l -> [ "label", pq l ]
+          | None -> []))
+  | "Embed" ->
+    call
+      "embed"
+      []
+      ([ "title", pyTextInput (fieldReq "title" k) ]
+       @ (match JsonValue.tryField "src" k with
+          | Some s -> [ "src", pyBinding Opq.Scalar s ]
+          | None -> [])
+       @ (match optStr "srcDoc" k with
+          | Some sd -> [ "srcDoc", pq sd ]
+          | None -> [])
+       @ (match optStr "aspectRatio" k with
+          | Some a -> [ "aspectRatio", pq a ]
+          | None -> [])
+       @ (let ps = arrOf "permissions" k
+
+          if List.isEmpty ps then
+            []
+          else
+            [ "permissions", pyList (ps |> List.map pyStrItem) ]))
+  | "Divider" ->
+    call
+      "divider"
+      []
+      (pyOptStrMember "orientation" k
+       @ (match JsonValue.tryField "label" k with
+          | Some l -> [ "label", pyTextInput l ]
           | None -> []))
   | "Media" ->
     let inner = fieldReq "kind" k
@@ -5533,7 +5672,6 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       "toast"
       []
       [ "message", pyTextInput (fieldReq "message" k)
-        "tone", pq (strOf "tone" k)
         "open", pyBinding Opq.Scalar (fieldReq "open" k)
         "dismissable",
         (match JsonValue.tryField "dismissable" k with
@@ -5549,21 +5687,13 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
         "highlightLines", pyList (arrOf "highlightLines" k |> List.map numItem)
         "copyable", pyBool (boolOr true "copyable" k) ]
   | "Math" -> call "math" [ pq (strOf "source" k) ] [ "display", pq (strOf "display" k) ]
-  // Phase 1596 — `Fact`, modelled by fuaran-py from 0.3.0. `tone` and
-  // `emphasis` carry record defaults the wire omits at, so each is emitted only
-  // where the wire states it rather than restated from the default.
+  // Phase 1596 — `Fact`, modelled by fuaran-py from 0.3.0.
   | "Fact" ->
     call
       "fact"
       []
       ([ "label", pyTextInput (fieldReq "label" k)
          "value", pyTextInput (fieldReq "value" k) ]
-       @ (match optStr "tone" k with
-          | Some tone -> [ "tone", pq tone ]
-          | None -> [])
-       @ (match JsonValue.tryField "emphasis" k with
-          | Some(JBool b) -> [ "emphasis", pyBool b ]
-          | _ -> [])
        @ (match JsonValue.tryField "help" k with
           | Some h -> [ "help", pyTextInput h ]
           | None -> [])
@@ -5580,7 +5710,6 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
       []
       ([ "label", pyTextInput (fieldReq "label" k)
          "onClick", pyAction (fieldReq "onClick" k) ]
-       @ pyOptStrMember "variant" k
        @ (match optStr "icon" k with
           | Some i -> [ "icon", pq i ]
           | None -> [])
@@ -5882,6 +6011,13 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
           @ (match optStr "editStateKey" k with
              | Some ek -> [ "editStateKey", pq ek ]
              | None -> [])
+          @ (match optStr "editOpKey" k with
+             | Some eok -> [ "editOpKey", pq eok ]
+             | None -> [])
+          @ (if (JsonValue.tryField "onRowClick" k).IsSome then
+               [ "onRowClick", "True" ]
+             else
+               [])
           @ (if boolOf "reorderable" k then
                [ "reorderable", "True" ]
              else
@@ -5919,7 +6055,13 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
           | None -> [])
        @ (match JsonValue.tryField "description" k with
           | Some d -> [ "description", pyTextInput d ]
-          | None -> []))
+          | None -> [])
+       @ (match JsonValue.tryField "manipulation" k with
+          | Some m -> [ "manipulation", pyDrawingManipulation m ]
+          | None -> [])
+       @ (match arrOf "handles" k with
+          | [] -> []
+          | hs -> [ "handles", pyList (hs |> List.map pyDrawingHandle) ]))
   // ── Custom / ErrorBoundary / Fragments ────────────────────────────────────
   | "Custom" ->
     call

@@ -110,6 +110,20 @@ let private rosettaManifest: ChildManifest =
         rosettaCallKind "rosetta/compute-go" ]
     Uses = [] }
 
+/// One first-party effect kind a page child declares in its manifest.
+let private pageKind (id: string) (shape: Shape) (clock: bool) (replies: string list) : EffectKind =
+  { Id = id
+    Shape = shape
+    Classes = Set.empty
+    Determinism = (if clock then Set.singleton Clock else Set.empty)
+    Answers = FirstParty
+    Replies = replies }
+
+let private pageManifest (id: string) (kinds: EffectKind list) : ChildManifest = { Id = id; Kinds = kinds; Uses = [] }
+
+let private sendManifest: ChildManifest =
+  pageManifest "send-me" [ pageKind "send/read-document" Shape.Call false [ "read" ] ]
+
 let private teleportManifest: ChildManifest =
   { Id = "teleport"
     Kinds =
@@ -274,7 +288,7 @@ let pages: Page list =
       None
       false
       "One artefact, three ways: a crawlable document, an email-safe digest, and the live app – zero forks."
-      (legacy (fun () -> importValueDynamic Send.page))
+      (child sendManifest (fun () -> importValueDynamic Send.childBody))
     page
       "relay"
       "The Relay"

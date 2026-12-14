@@ -212,6 +212,22 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
   |> Node.withSurface SurfaceRole.Region
   |> Node.withAppearance Appearance.Outline
 
+/// A self-contained HTML document a page projects (an email digest), shown as
+/// the bytes its recipient receives. The renderer's inline-document `Embed`
+/// would isolate and draw it, but under this site's Trusted Types policy the
+/// renderer's plain-string `srcdoc` is refused and the whole page unmounts, so
+/// the document is shown as source until the renderer mints it through its
+/// policy. Its one place, so both pages move back to the `Embed` together.
+let inlineDocumentTree (id: string) (title: string) (html: string) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.markdown (id + "-note") title |> Node.withRole StyleRole.Caption
+            Fuaran.codeBlock (id + "-source") "html" (html.Replace("><", ">\n<")) ] }
+
 /// Pure `Fuaran.UI` exhibit frame (`BoxRole.Section`, never `BoxRole.Main`).
 let frameTree
   (slug: string)

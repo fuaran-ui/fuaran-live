@@ -154,6 +154,9 @@ let private typedQuestionManifest: ChildManifest =
 let private blindSurveyorManifest: ChildManifest =
   pageManifest "blind-surveyor" [ pageKind "blind-surveyor/measure" Shape.Call false [ "measured" ] ]
 
+let private bouncerManifest: ChildManifest =
+  pageManifest "bouncer" [ pageKind "bouncer/read-sandbox" Shape.Call false [ "read" ] ]
+
 /// Evaluation is a shell destination, not a gallery page, so its manifest is
 /// registered beside the gallery's (`childManifests`) rather than in `pages`.
 let private evaluationManifest: ChildManifest =
@@ -376,7 +379,7 @@ let pages: Page list =
       None
       false
       "Try to make the interface do something malicious; watch every attempt bounce off the structural gate, with the reason shown."
-      (legacy (fun () -> importValueDynamic Bouncer.page))
+      (child bouncerManifest (fun () -> importValueDynamic Bouncer.childBody))
     page
       "pattern-bank"
       "The Pattern Bank"

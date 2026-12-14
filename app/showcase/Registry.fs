@@ -397,7 +397,7 @@ let pages: Page list =
       None
       false
       "A module declares which of its fields an agent may set – by name, each with a typed space – and the agent turns the knobs directly, never guessing at pixels. Out-of-range and undeclared names bounce, with the reason."
-      (legacy (fun () -> importValueDynamic HandOnTheWheel.page))
+      (child (ChildManifest.usingHost "hand-on-the-wheel" []) (fun () -> importValueDynamic HandOnTheWheel.childBody))
     page
       "navigator"
       "The Navigator"

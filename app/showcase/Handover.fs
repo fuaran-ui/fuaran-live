@@ -50,9 +50,35 @@ let private option (value: string) : SelectOption =
   { Value = value
     Label = TextSource.Literal value }
 
-/// The shift-handover card. Every field is editable and every field is bound,
-/// which is what makes the copy buttons beside them worth anything.
-let private card: Node<unit> =
+type private Model =
+  { Incident: string
+    Owner: string
+    Note: string }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetIncident of string
+  | SetOwner of string
+  | SetNote of string
+  | NoOp
+
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  { Incident = initialIncident
+    Owner = initialOwner
+    Note = initialNote },
+  []
+
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.SetIncident v -> { model with Incident = v }, []
+  | Msg.SetOwner v -> { model with Owner = v }, []
+  | Msg.SetNote v -> { model with Note = v }, []
+  | Msg.NoOp -> model, []
+
+/// The shift-handover card. Every field is editable and every field's value is
+/// the model's, which the view furnishes under the State keys the copy buttons
+/// beside them name — which is what makes those buttons worth anything.
+let private card (model: Model) : Node<Msg> =
   Fuaran.form
     "hv-form"
     { Defaults.form with
@@ -61,7 +87,7 @@ let private card: Node<unit> =
         Fields =
           [ { Id = "hv-incident"
               Label = TextSource.Literal "Incident reference"
-              Kind = FormFieldKind.textDeclarative (Binding.State(kIncident, Some initialIncident))
+              Kind = FormFieldKind.textControl (Binding.Static(Some model.Incident), Msg.SetIncident >> Action.dispatch)
               Required = true
               Help = Some(TextSource.Literal "Edit it, then press the copy button beside it.")
               Rule = None
@@ -78,18 +104,29 @@ let private card: Node<unit> =
               Affordance = None }
             { Id = "hv-owner"
               Label = TextSource.Literal "Handing over to"
-              Kind = FormFieldKind.textDeclarative (Binding.State(kOwner, Some initialOwner))
+              Kind = FormFieldKind.textControl (Binding.Static(Some model.Owner), Msg.SetOwner >> Action.dispatch)
               Required = true
               Help = None
               Rule = None
               Affordance = None }
             { Id = "hv-note"
               Label = TextSource.Literal "What the next shift needs to know"
-              Kind = FormFieldKind.textAreaDeclarative (Binding.State(kNote, Some initialNote)) 4
+              Kind = FormFieldKind.textAreaControl (Binding.Static(Some model.Note), 4, Msg.SetNote >> Action.dispatch)
               Required = false
               Help = None
               Rule = None
               Affordance = None } ] }
+
+/// The State keys the bound readers name, furnished from the model as plain
+/// strings. A furnished value wins over a declared default, so the copy buttons
+/// and the read-out resolve what the reader has typed.
+let private sourcesOf (model: Model) : BindingSources =
+  { BindingSources.empty with
+      State =
+        Map.ofList
+          [ kIncident, box model.Incident
+            kOwner, box model.Owner
+            kNote, box model.Note ] }
 
 /// A copy button whose payload is BOUND. It carries no text of its own: what it
 /// puts on the clipboard is whatever the key holds at the moment it is pressed
@@ -158,7 +195,7 @@ let private readOut (id: string) (label: string) (value: TextSource) : Node<unit
         Label = TextSource.Literal label
         Value = value }
 
-let private pageTree: Node<unit> =
+let private pageTree (model: Model) : Node<Msg> =
   let liveRow =
     Fuaran.box
       "hv-live"
@@ -177,7 +214,9 @@ let private pageTree: Node<unit> =
       "hv-card-panel"
       "Edit a field, then copy it"
       "Change the incident reference. Press the first copy button and paste somewhere: you get what you just typed. Press the last one and you get what the author typed, because that one carries a literal — which is the whole difference this release made."
-      [ card; copyRow; liveRow ]
+      [ card model
+        Node.mapMsg (fun () -> Msg.NoOp) copyRow
+        Node.mapMsg (fun () -> Msg.NoOp) liveRow ]
 
   let designPanel =
     Exhibit.panelTree
@@ -212,8 +251,8 @@ let private pageTree: Node<unit> =
       Exhibit.Claim.Limit
         "Your browser may ask permission the first time, or refuse in a context that has not been interacted with. That is the platform's gate rather than the language's, and this page does not try to route around it." ]
 
-let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<unit>> =
-  Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () -> TreeView.ofTree pageTree)
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun model -> TreeView.create (sourcesOf model) (pageTree model))
 
 /// Lazy-linked child body erased at the module's concrete types.
 let childBody: ChildBody<string, TreeView<obj>> =

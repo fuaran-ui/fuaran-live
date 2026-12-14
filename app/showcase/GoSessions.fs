@@ -29,15 +29,19 @@ module Fuaran.Showcase.GoSessions
 //  Boundary: the server's public framing is "a Go session surface of the Fuaran
 //  UI wire format, over the Rust reference core" – never "conformant host". No
 //  private sibling / product name appears here or in the recorded artefact.
+//
+//  The view is a pure tree. The recording's fetch and every BYOS request are
+//  commands, the replay's auto-advance is a timer resource that runs only while
+//  playing, and each answer arrives as a message and lives in the model.
 // ============================================================================
 
+open System
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.Live.Interop
 
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -241,215 +245,18 @@ let private invalidOp =
 [<Literal>]
 let defaultBaseUrl = "http://localhost:14050"
 
-// ─── rendering: decode the resolved wire + fold in $state, draw via the renderer ─
-
-/// Draw a resolved-projection wire tree through the renderer, folding the given
-/// `$state` values into the binding sources. A decode failure surfaces honestly.
-let private renderResolved (resolvedJson: string) (states: Map<string, obj>) : ReactElement =
-  match Decode.decodeNodeObj resolvedJson with
-  | Error e ->
-    Html.div
-      [ prop.className "gs-decode-error"
-        prop.children
-          [ Exhibit.renderStatic (
-              Fuaran.callout
-                "gs-decode-err"
-                { Defaults.callout with
-                    Heading = Some(TextSource.Literal "The wire did not decode")
-                    Body = TextSource.Literal e.Message }
-              |> Node.withTone ToneVariant.Critical
-            ) ] ]
-  | Ok node ->
-    let sources =
-      { BindingResolver.empty with
-          State = states }
-
-    Html.div
-      [ prop.className "gs-stage"
-        prop.children [ Render.renderWithSources sources ignore node |> Rendered.toReact ] ]
-
-// ─── mode toggle ──────────────────────────────────────────────────────────────
+// ─── the page model ───────────────────────────────────────────────────────────
 
 [<RequireQualifiedAccess>]
 type private Mode =
   | Replay
   | Byos
 
-// ─── recorded-replay state ────────────────────────────────────────────────────
-
 [<RequireQualifiedAccess>]
 type private ReplayLoad =
   | Loading
   | Loaded of obj // the parsed artefact
   | Missing of string
-
-[<Emit("setInterval($0,$1)")>]
-let private setInterval (cb: unit -> unit) (ms: int) : int = jsNative
-
-[<Emit("clearInterval($0)")>]
-let private clearInterval (id: int) : unit = jsNative
-
-let private recordedBadge: ReactElement =
-  Html.span
-    [ prop.className "gs-badge gs-badge-recorded"
-      prop.children
-        [ Html.span [ prop.className "gs-dot" ]
-          Html.text "Recorded – no server running" ] ]
-
-let private liveBadge: ReactElement =
-  Html.span
-    [ prop.className "gs-badge gs-badge-live"
-      prop.children
-        [ Html.span [ prop.className "gs-dot" ]
-          Html.text "Live – driving your local binary" ] ]
-
-[<ReactComponent>]
-let private ReplayView () : ReactElement =
-  let load, setLoad = React.useState ReplayLoad.Loading
-  let step, setStep = React.useState 0
-  let playing, setPlaying = React.useState false
-
-  React.useEffectOnce (fun () ->
-    fetchText
-      (sprintf "./replays/%s.json" replayId)
-      (fun text ->
-        match box (parseArtefact text) with
-        | null -> setLoad (ReplayLoad.Missing "the recording could not be parsed")
-        | art -> setLoad (ReplayLoad.Loaded art))
-      (fun err -> setLoad (ReplayLoad.Missing(sprintf "no recording available (%s)" err))))
-
-  // Hooks must be unconditional (Rules of Hooks), so `count`/`i` and the auto-play
-  // effect are computed at the top level, before the render match – never inside a
-  // match arm (which would add/remove a hook when `load` transitions and crash React).
-  let loadedArt =
-    match load with
-    | ReplayLoad.Loaded art -> Some art
-    | _ -> None
-
-  let count =
-    match loadedArt with
-    | Some art -> frameCount art
-    | None -> 0
-
-  let i = if count = 0 then 0 else (max 0 (min step (count - 1)))
-
-  // Auto-advance while playing. The effect re-arms on each frame change (i is a
-  // dependency), so the captured i is always current – no functional-updater setter
-  // is needed (Feliz useState setters take a value). Stop at the last frame.
-  React.useEffect (
-    (fun () ->
-      let timer =
-        if playing && count > 0 && i < count - 1 then
-          setInterval (fun () -> setStep (i + 1)) 1600
-        else
-          (if playing && i >= count - 1 then
-             setPlaying false
-
-           -1)
-
-      { new System.IDisposable with
-          member _.Dispose() =
-            if timer >= 0 then
-              clearInterval timer }),
-    [| box playing; box count; box i |]
-  )
-
-  match load with
-  | ReplayLoad.Loading -> Exhibit.renderStatic (Fuaran.markdown "gs-loading" "_Loading the recorded session…_")
-  | ReplayLoad.Missing reason ->
-    Exhibit.renderStatic (
-      Fuaran.callout
-        "gs-missing"
-        { Defaults.callout with
-            Heading = Some(TextSource.Literal "Replay unavailable")
-            Body = TextSource.Literal reason }
-      |> Node.withTone ToneVariant.Subdued
-    )
-  | ReplayLoad.Loaded art ->
-    if count = 0 then
-      Exhibit.renderStatic (Fuaran.markdown "gs-empty" "_The recording has no frames._")
-    else
-      let atReject = frameIsReject art i
-
-      let stateStrip =
-        Html.div
-          [ prop.className "gs-strip"
-            prop.children
-              [ recordedBadge
-                Html.span
-                  [ prop.className "gs-frame-counter"
-                    prop.text (sprintf "Frame %d of %d" (i + 1) count) ] ] ]
-
-      let narration =
-        Exhibit.renderStatic (
-          Fuaran.callout
-            "gs-narration"
-            { Defaults.callout with
-                Heading = Some(TextSource.Literal(sprintf "Step %d – %s" i (frameActionKind art i)))
-                Body = TextSource.Literal(frameLabel art i) }
-          |> Node.withTone (if atReject then ToneVariant.Critical else ToneVariant.Info)
-        )
-
-      let rejectBanner =
-        if atReject then
-          Exhibit.renderStatic (
-            Fuaran.callout
-              "gs-reject"
-              { Defaults.callout with
-                  Heading = Some(TextSource.Literal(sprintf "Validator reject – %s" (frameRejectCode art i)))
-                  Body =
-                    TextSource.Literal(
-                      sprintf
-                        "%s – the op never applied; the last good tree below is unchanged."
-                        (frameRejectMessage art i)
-                    ) }
-            |> Node.withTone ToneVariant.Critical
-          )
-        else
-          Html.none
-
-      let controls =
-        Html.div
-          [ prop.className "gs-controls"
-            prop.children
-              [ Html.button
-                  [ prop.className "gs-btn"
-                    prop.disabled (i <= 0)
-                    prop.onClick (fun _ ->
-                      setPlaying false
-                      setStep (i - 1))
-                    prop.text "‹ Prev" ]
-                Html.button
-                  [ prop.className "gs-btn gs-btn-primary"
-                    prop.onClick (fun _ ->
-                      if i >= count - 1 then
-                        setStep 0
-                        setPlaying true
-                      else
-                        setPlaying (not playing))
-                    prop.text (
-                      if playing then "❚❚ Pause"
-                      elif i >= count - 1 then "↻ Replay"
-                      else "▶ Play"
-                    ) ]
-                Html.button
-                  [ prop.className "gs-btn"
-                    prop.disabled (i >= count - 1)
-                    prop.onClick (fun _ ->
-                      setPlaying false
-                      setStep (i + 1))
-                    prop.text "Next ›" ] ] ]
-
-      Html.div
-        [ prop.className "gs-panel"
-          prop.children
-            [ stateStrip
-              controls
-              narration
-              rejectBanner
-              renderResolved (frameResolvedJson art i) (frameStateMap art i) ] ]
-
-// ─── BYOS live-connect state ──────────────────────────────────────────────────
 
 [<RequireQualifiedAccess>]
 type private Conn =
@@ -458,207 +265,469 @@ type private Conn =
   | Live of string // the current resolved wire JSON
   | Refused of string
 
-[<ReactComponent>]
-let private ByosView () : ReactElement =
-  let baseUrl, setBaseUrl = React.useState defaultBaseUrl
-  let conn, setConn = React.useState Conn.Idle
-  // The client tracks its own $state writes for render fidelity (the resolved
-  // projection leaves $state slots unresolved – the client owns the values it set).
-  let clientState, setClientState = React.useState (Map.empty: Map<string, obj>)
-  let reject, setReject = React.useState (None: (string * string) option)
+/// A BYOS call's flat outcome (`parseApiResponse`), read into F# in the performer.
+type private Outcome =
+  { Kind: string
+    Resolved: string
+    RejectCode: string
+    RejectMessage: string
+    Error: string }
 
-  // Apply a flat BYOS result to the page state.
-  let apply (result: obj) : unit =
-    match gStr result "kind" with
+type private Model =
+  {
+    Mode: Mode
+    Load: ReplayLoad
+    Step: int
+    Playing: bool
+    BaseUrl: string
+    Conn: Conn
+    /// The client's own `$state` writes: the resolved projection leaves `$state`
+    /// slots unresolved, so the client owns the values it set.
+    ClientState: Map<string, obj>
+    Reject: (string * string) option
+  }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SelectMode of string
+  | ReplayFetched of string
+  | ReplayFailed of string
+  | Prev
+  | Next
+  | PlayPause
+  | Tick
+  | SetBaseUrl of string
+  | Connect
+  | WriteRevenue
+  | ApplyValid
+  | ApplyInvalid
+  | Answered of Outcome
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private ByosRequest =
+  | GetSession of baseUrl: string
+  | PostState of baseUrl: string * key: string * valueJson: string
+  | PostOp of baseUrl: string * opJson: string
+
+[<RequireQualifiedAccess>]
+type private GoEffect =
+  | FetchReplay
+  | Byos of ByosRequest
+
+[<RequireQualifiedAccess>]
+type private GoResource = | Autoplay
+
+/// The pause between two replay frames while playing.
+[<Literal>]
+let private FrameMs = 1600
+
+let private outcomeOf (result: obj) : Outcome =
+  { Kind = gStr result "kind"
+    Resolved = gStr result "resolved"
+    RejectCode = gStr result "rejectCode"
+    RejectMessage = gStr result "rejectMessage"
+    Error = gStr result "error" }
+
+let private inv (id: string) (args: string option) : Invocation =
+  { Kind = id
+    Args = args
+    Destination = Local }
+
+let private handle (eff: GoEffect) : Handled<Msg> =
+  match eff with
+  | GoEffect.FetchReplay ->
+    { Invocation = inv "go-sessions/fetch-replay" (Some replayId)
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            fetchText
+              (sprintf "./replays/%s.json" replayId)
+              (Msg.ReplayFetched >> deliver "ok")
+              (Msg.ReplayFailed >> deliver "err")) }
+  | GoEffect.Byos request ->
+    let call, promise =
+      match request with
+      | ByosRequest.GetSession b -> "session", byosGetSession b
+      | ByosRequest.PostState(b, key, value) -> "state", byosPostState b key value
+      | ByosRequest.PostOp(b, op) -> "op", byosPostOp b op
+
+    { Invocation = inv "go-sessions/byos" (Some call)
+      Perform = fun _ -> Reply(fun deliver -> promiseIter promise (outcomeOf >> Msg.Answered >> deliver "answer")) }
+
+[<Emit("setInterval($0,$1)")>]
+let private setInterval (cb: unit -> unit) (ms: int) : int = jsNative
+
+[<Emit("clearInterval($0)")>]
+let private clearInterval (id: int) : unit = jsNative
+
+let private startResource (_key: ResourceKey) (res: GoResource) : Started<Msg> =
+  match res with
+  | GoResource.Autoplay ->
+    { Invocation = inv "go-sessions/autoplay" None
+      Start =
+        fun emit ->
+          let timer = setInterval (fun () -> emit "tick" Msg.Tick) FrameMs
+
+          { new IDisposable with
+              member _.Dispose() = clearInterval timer } }
+
+let private init (_flags: string) : Model * Step<Msg, GoEffect> list =
+  { Mode = Mode.Replay
+    Load = ReplayLoad.Loading
+    Step = 0
+    Playing = false
+    BaseUrl = defaultBaseUrl
+    Conn = Conn.Idle
+    ClientState = Map.empty
+    Reject = None },
+  [ Do GoEffect.FetchReplay ]
+
+let private frameTotal (model: Model) : int =
+  match model.Load with
+  | ReplayLoad.Loaded art -> frameCount art
+  | _ -> 0
+
+/// The frame on show, clamped to the recording.
+let private frameIndex (model: Model) : int =
+  let count = frameTotal model
+  if count = 0 then 0 else max 0 (min model.Step (count - 1))
+
+let private send (model: Model) (request: ByosRequest) : Model * Step<Msg, GoEffect> list =
+  { model with Conn = Conn.Busy }, [ Do(GoEffect.Byos request) ]
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, GoEffect> list =
+  let count = frameTotal model
+  let i = frameIndex model
+
+  match msg with
+  | Msg.SelectMode "byos" ->
+    { model with
+        Mode = Mode.Byos
+        Playing = false },
+    []
+  | Msg.SelectMode _ -> { model with Mode = Mode.Replay }, []
+  | Msg.ReplayFetched text ->
+    match box (parseArtefact text) with
+    | null ->
+      { model with
+          Load = ReplayLoad.Missing "the recording could not be parsed" },
+      []
+    | art ->
+      { model with
+          Load = ReplayLoad.Loaded art },
+      []
+  | Msg.ReplayFailed err ->
+    { model with
+        Load = ReplayLoad.Missing(sprintf "no recording available (%s)" err) },
+    []
+  | Msg.Prev ->
+    { model with
+        Playing = false
+        Step = max 0 (i - 1) },
+    []
+  | Msg.Next ->
+    { model with
+        Playing = false
+        Step = min (count - 1) (i + 1) },
+    []
+  | Msg.PlayPause when count > 0 && i >= count - 1 -> { model with Step = 0; Playing = true }, []
+  | Msg.PlayPause ->
+    { model with
+        Playing = not model.Playing },
+    []
+  | Msg.Tick when model.Playing && i < count - 1 ->
+    let next = i + 1
+    // Stop at the last frame.
+    { model with
+        Step = next
+        Playing = next < count - 1 },
+    []
+  | Msg.Tick -> { model with Playing = false }, []
+  | Msg.SetBaseUrl url -> { model with BaseUrl = url }, []
+  | Msg.Connect ->
+    send
+      { model with
+          ClientState = Map.empty
+          Reject = None }
+      (ByosRequest.GetSession model.BaseUrl)
+  | Msg.WriteRevenue ->
+    send
+      { model with
+          ClientState = Map.ofList [ "revenue", box 7500 ] }
+      (ByosRequest.PostState(model.BaseUrl, "revenue", "7500"))
+  | Msg.ApplyValid -> send model (ByosRequest.PostOp(model.BaseUrl, editHeadlineOp))
+  | Msg.ApplyInvalid -> send model (ByosRequest.PostOp(model.BaseUrl, invalidOp))
+  | Msg.Answered o ->
+    match o.Kind with
     | "ok" ->
-      setReject None
-      setConn (Conn.Live(gStr result "resolved"))
+      { model with
+          Reject = None
+          Conn = Conn.Live o.Resolved },
+      []
     | "reject" ->
-      setReject (Some(gStr result "rejectCode", gStr result "rejectMessage"))
-      setConn (Conn.Live(gStr result "resolved")) // the kept last-good tree
-    | "refused" -> setConn (Conn.Refused(gStr result "error"))
-    | _ -> setConn (Conn.Refused(gStr result "error"))
+      // The kept last-good tree rides the reject.
+      { model with
+          Reject = Some(o.RejectCode, o.RejectMessage)
+          Conn = Conn.Live o.Resolved },
+      []
+    | _ ->
+      { model with
+          Conn = Conn.Refused o.Error },
+      []
+  | Msg.NoOp -> model, []
 
-  let run (p: JS.Promise<obj>) : unit =
-    setConn Conn.Busy
-    promiseIter p apply
+// ─── the view ─────────────────────────────────────────────────────────────────
 
-  let connect () =
-    setClientState Map.empty
-    setReject None
-    run (byosGetSession baseUrl)
+let private callout (id: string) (tone: ToneVariant) (heading: string) (body: string) : Node<Msg> =
+  Fuaran.callout
+    id
+    { Defaults.callout with
+        Heading = Some(TextSource.Literal heading)
+        Body = TextSource.Literal body }
+  |> Node.withTone tone
 
-  let writeRevenue () =
-    setClientState (Map.ofList [ "revenue", box 7500 ])
-    run (byosPostState baseUrl "revenue" "7500")
+let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
 
-  let applyValid () = run (byosPostOp baseUrl editHeadlineOp)
-  let applyInvalid () = run (byosPostOp baseUrl invalidOp)
+let private stack (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+        Role = BoxRole.Group
+        Children = children }
 
-  // Bound to a local: `prop.disabled busy` would be parsed as a named
-  // argument `disabled(conn = …)`, not an equality test.
-  let busy = (conn = Conn.Busy)
+let private button make (id: string) (label: string) (msg: Msg) (disabled: bool) : Node<Msg> =
+  make
+    id
+    { Defaults.button with
+        Label = TextSource.Literal label
+        OnClick = Action.dispatch msg
+        Disabled = (if disabled then Some(Binding.Static(Some true)) else None) }
 
-  let connectBar =
-    Html.div
-      [ prop.className "gs-connect-bar"
-        prop.children
-          [ Html.label [ prop.className "gs-field-label"; prop.text "Server" ]
-            Html.input
-              [ prop.className "gs-input"
-                prop.value baseUrl
-                prop.onChange (fun (v: string) -> setBaseUrl v)
-                prop.placeholder defaultBaseUrl ]
-            Html.button
-              [ prop.className "gs-btn gs-btn-primary"
-                prop.disabled busy
-                prop.onClick (fun _ -> connect ())
-                prop.text (if busy then "Connecting…" else "Connect") ] ] ]
+let private modeBadge (id: string) (live: bool) : Node<Msg> =
+  Fuaran.badge
+    id
+    { Label =
+        TextSource.Literal(
+          if live then
+            "Live – driving your local binary"
+          else
+            "Recorded – no server running"
+        ) }
+  |> Node.withTone (if live then ToneVariant.Success else ToneVariant.Subdued)
 
-  let permissionNote =
-    Exhibit.renderStatic (
-      Fuaran.callout
-        "gs-perm"
-        { Defaults.callout with
-            Heading = Some(TextSource.Literal "Your browser may ask permission")
-            Body =
-              TextSource.Literal
-                "A page served over https connecting to a program on your own machine triggers the browser's local-network access prompt. Allow it to let the page reach the binary. If you decline – or nothing is running – the connection is refused and you can fall back to the recorded replay, which needs no server." }
-      |> Node.withTone ToneVariant.Info
-    )
+/// A resolved-projection wire tree, decoded and placed in the page, with the given
+/// `$state` values as its sources. A decode failure surfaces honestly.
+let private resolvedNode (id: string) (resolvedJson: string) : Node<Msg> =
+  match Decode.decodeNodeObj resolvedJson with
+  | Error e -> callout (id + "-decode-err") ToneVariant.Critical "The wire did not decode" e.Message
+  | Ok node -> stack id [ node |> Node.mapMsg (fun _ -> Msg.NoOp) ]
 
-  let liveControls =
-    Html.div
-      [ prop.className "gs-controls"
-        prop.children
-          [ Exhibit.renderStatic (
-              Fuaran.markdown
-                "gs-live-hint"
-                "_Each button sends a real request to your binary; the tree below re-renders from your server's response._"
-            )
-            Html.button
-              [ prop.className "gs-btn"
-                prop.disabled busy
-                prop.onClick (fun _ -> writeRevenue ())
-                prop.text "Write $state.revenue = 7500" ]
-            Html.button
-              [ prop.className "gs-btn"
-                prop.disabled busy
-                prop.onClick (fun _ -> applyValid ())
-                prop.text "Apply valid op (edit headline)" ]
-            Html.button
-              [ prop.className "gs-btn gs-btn-danger"
-                prop.disabled busy
-                prop.onClick (fun _ -> applyInvalid ())
-                prop.text "Apply invalid op (expect reject)" ] ] ]
+let private replayPane (model: Model) : Node<Msg> =
+  match model.Load with
+  | ReplayLoad.Loading -> Fuaran.markdown "gs-loading" "_Loading the recorded session…_"
+  | ReplayLoad.Missing reason -> callout "gs-missing" ToneVariant.Subdued "Replay unavailable" reason
+  | ReplayLoad.Loaded art ->
+    let count = frameCount art
 
-  let rejectBanner =
-    match reject with
-    | Some(code, msg) ->
-      Exhibit.renderStatic (
-        Fuaran.callout
-          "gs-byos-reject"
-          { Defaults.callout with
-              Heading = Some(TextSource.Literal(sprintf "Validator reject – %s" code))
-              Body = TextSource.Literal(sprintf "%s – the last good tree below is unchanged." msg) }
-        |> Node.withTone ToneVariant.Critical
-      )
-    | None -> Html.none
+    if count = 0 then
+      Fuaran.markdown "gs-empty" "_The recording has no frames._"
+    else
+      let i = frameIndex model
+      let atReject = frameIsReject art i
 
-  let body =
-    match conn with
-    | Conn.Idle ->
-      Exhibit.renderStatic (
-        Fuaran.markdown
-          "gs-byos-idle"
-          "**Getting started** – this page never talks to a hosted service; it becomes the client for a server *you* run. Everything below happens between your browser and your own machine.\n\n\
+      stack
+        "gs-panel"
+        [ yield
+            row
+              "gs-strip"
+              [ modeBadge "gs-badge" false
+                Fuaran.text "gs-frame-counter" (sprintf "Frame %d of %d" (i + 1) count) ]
+          yield
+            row
+              "gs-controls"
+              [ button Fuaran.secondaryButton "gs-prev" "‹ Prev" Msg.Prev (i <= 0)
+                button
+                  Fuaran.primaryButton
+                  "gs-play"
+                  (if model.Playing then "❚❚ Pause"
+                   elif i >= count - 1 then "↻ Replay"
+                   else "▶ Play")
+                  Msg.PlayPause
+                  false
+                button Fuaran.secondaryButton "gs-next" "Next ›" Msg.Next (i >= count - 1) ]
+          yield
+            callout
+              "gs-narration"
+              (if atReject then ToneVariant.Critical else ToneVariant.Info)
+              (sprintf "Step %d – %s" i (frameActionKind art i))
+              (frameLabel art i)
+          if atReject then
+            yield
+              callout
+                "gs-reject"
+                ToneVariant.Critical
+                (sprintf "Validator reject – %s" (frameRejectCode art i))
+                (sprintf "%s – the op never applied; the last good tree below is unchanged." (frameRejectMessage art i))
+          yield resolvedNode (sprintf "gs-frame-%d" i) (frameResolvedJson art i) ]
+
+let private byosIdle: Node<Msg> =
+  Fuaran.markdown
+    "gs-byos-idle"
+    "**Getting started** – this page never talks to a hosted service; it becomes the client for a server *you* run. Everything below happens between your browser and your own machine.\n\n\
 1. **Get the server.** Check out the `fuaran-go-sessions` repository (the “Run it yourself” panel below has the details).\n\
 2. **Build and run it** – one binary, listening on `http://localhost:14050`. The exact commands are in the panel below; the repository `README.md` is the authoritative walkthrough.\n\
 3. **Press Connect.** Leave the address as-is unless you started the server elsewhere. Your browser may ask permission for a local-network connection – that grant is between you and your browser.\n\
 4. **Drive it.** Once connected: write a live `$state` value, apply a valid op, then apply an *invalid* one – the server's validator rejects it with a typed error and keeps the last good tree.\n\n\
 _Not connected yet. Start the binary, then **Connect**._"
-      )
-    | Conn.Busy -> Exhibit.renderStatic (Fuaran.markdown "gs-byos-busy" "_Talking to the server…_")
+
+let private byosPane (model: Model) : Node<Msg> =
+  let busy = (model.Conn = Conn.Busy)
+
+  let connectBar =
+    row
+      "gs-connect-bar"
+      [ Fuaran.filters
+          "gs-server"
+          [ { Name = "server"
+              Label = TextSource.Literal "Server"
+              Kind = FormFieldKind.textControl (Binding.Static(Some model.BaseUrl), Msg.SetBaseUrl >> Action.dispatch) } ]
+        button Fuaran.primaryButton "gs-connect" (if busy then "Connecting…" else "Connect") Msg.Connect busy ]
+
+  let permissionNote =
+    callout
+      "gs-perm"
+      ToneVariant.Info
+      "Your browser may ask permission"
+      "A page served over https connecting to a program on your own machine triggers the browser's local-network access prompt. Allow it to let the page reach the binary. If you decline – or nothing is running – the connection is refused and you can fall back to the recorded replay, which needs no server."
+
+  let body =
+    match model.Conn with
+    | Conn.Idle -> byosIdle
+    | Conn.Busy -> Fuaran.markdown "gs-byos-busy" "_Talking to the server…_"
     | Conn.Refused err ->
-      Html.div
-        [ prop.className "gs-refused"
-          prop.children
-            [ Exhibit.renderStatic (
-                Fuaran.callout
-                  "gs-refused-callout"
-                  { Defaults.callout with
-                      Heading = Some(TextSource.Literal "Couldn’t reach the server")
-                      Body =
-                        TextSource.Literal(
-                          sprintf
-                            "%s. Check the binary is running and the address is right, or switch to the recorded replay – it needs no server."
-                            (if err = "" then "The connection was refused" else err)
-                        ) }
-                |> Node.withTone ToneVariant.Warning
-              ) ] ]
+      callout
+        "gs-refused-callout"
+        ToneVariant.Warning
+        "Couldn’t reach the server"
+        (sprintf
+          "%s. Check the binary is running and the address is right, or switch to the recorded replay – it needs no server."
+          (if err = "" then "The connection was refused" else err))
     | Conn.Live resolved ->
-      Html.div
-        [ prop.className "gs-panel"
-          prop.children
-            [ Html.div [ prop.className "gs-strip"; prop.children [ liveBadge ] ]
-              liveControls
-              rejectBanner
-              renderResolved resolved clientState ] ]
-
-  Html.div [ prop.className "gs-byos"; prop.children [ connectBar; permissionNote; body ] ]
-
-// ─── "run it yourself" panel (derived from the sibling README – link, don't dup) ─
-
-let private runItYourself: ReactElement =
-  Html.details
-    [ prop.className "gs-run"
-      prop.children
-        [ Html.summary [ prop.text "Run it yourself – one binary" ]
-          Exhibit.renderStatic (
+      stack
+        "gs-live"
+        [ yield row "gs-live-strip" [ modeBadge "gs-live-badge" true ]
+          yield
             Fuaran.markdown
+              "gs-live-hint"
+              "_Each button sends a real request to your binary; the tree below re-renders from your server's response._"
+          yield
+            row
+              "gs-live-controls"
+              [ button Fuaran.secondaryButton "gs-write" "Write $state.revenue = 7500" Msg.WriteRevenue busy
+                button Fuaran.secondaryButton "gs-valid" "Apply valid op (edit headline)" Msg.ApplyValid busy
+                button Fuaran.secondaryButton "gs-invalid" "Apply invalid op (expect reject)" Msg.ApplyInvalid busy
+                |> Node.withTone ToneVariant.Critical ]
+          match model.Reject with
+          | Some(code, msg) ->
+            yield
+              callout
+                "gs-byos-reject"
+                ToneVariant.Critical
+                (sprintf "Validator reject – %s" code)
+                (sprintf "%s – the last good tree below is unchanged." msg)
+          | None -> ()
+          yield resolvedNode "gs-live-tree" resolved ]
+
+  stack "gs-byos" [ connectBar; permissionNote; body ]
+
+let private runItYourself: Node<Msg> =
+  Fuaran.disclosure
+    "gs-run"
+    { Defaults.disclosure<Msg> with
+        Heading = TextSource.Literal "Run it yourself – one binary"
+        Children =
+          [ Fuaran.markdown
               "gs-run-intro"
               "The server is one Go binary you run on your own machine. From a checkout of the fuaran-go repository:"
-          )
-          Exhibit.renderStatic (
             Fuaran.codeBlock
               "gs-run-cmd"
               "powershell"
               "pwsh ./run.ps1 -SkipTests    # builds the core + stages its library\n$env:FUARAN_RS_LIB = (Resolve-Path ..\\fuaran-rs\\target\\release\\fuaran_rs.dll)\ngo run ./cmd/dashboard       # listens on http://localhost:14050"
-          )
-          Exhibit.renderStatic (
             Fuaran.markdown
               "gs-run-more"
-              "It serves the interactive HTML dashboard and the small JSON API this page drives (`/api/v1/session`, `/state`, `/op`). Full start + contract details live in the repository's `README.md` and `docs/BYOS-CONTRACT.md` – this panel links rather than duplicates them, so the instructions never drift."
-          ) ] ]
+              "It serves the interactive HTML dashboard and the small JSON API this page drives (`/api/v1/session`, `/state`, `/op`). Full start + contract details live in the repository's `README.md` and `docs/BYOS-CONTRACT.md` – this panel links rather than duplicates them, so the instructions never drift." ] }
 
-// ─── the page ─────────────────────────────────────────────────────────────────
+let private modeOptions: SelectOption list =
+  [ ({ Value = "replay"
+       Label = TextSource.Literal "Recorded replay" }
+    : SelectOption)
+    { Value = "byos"
+      Label = TextSource.Literal "Bring your own server" } ]
 
-[<ReactComponent>]
-let private GoSessionsView () : ReactElement =
-  let mode, setMode = React.useState Mode.Replay
+/// The `$state` values the shown tree reads: the frame's recorded values in the
+/// replay, the client's own writes against a live server.
+let private sourcesOf (model: Model) : BindingSources =
+  let state =
+    match model.Mode, model.Load with
+    | Mode.Replay, ReplayLoad.Loaded art -> frameStateMap art (frameIndex model)
+    | Mode.Byos, _ -> model.ClientState
+    | _ -> Map.empty
 
-  let tab (m: Mode) (label: string) : ReactElement =
-    Html.button
-      [ prop.className (if mode = m then "gs-tab gs-tab-active" else "gs-tab")
-        prop.onClick (fun _ -> setMode m)
-        prop.text label ]
+  { BindingSources.empty with
+      State = state }
 
-  Exhibit.frame
+let private view (model: Model) : TreeView<Msg> =
+  let modePicker =
+    Fuaran.filters
+      "gs-tabs"
+      [ { Name = "mode"
+          Label = TextSource.Literal "Mode"
+          Kind =
+            FormFieldKind.segmentedChoiceControl (
+              Binding.Static(Some modeOptions),
+              Binding.Static(
+                Some(
+                  match model.Mode with
+                  | Mode.Replay -> "replay"
+                  | Mode.Byos -> "byos"
+                )
+              ),
+              Option.defaultValue "" >> Msg.SelectMode >> Action.dispatch
+            ) } ]
+
+  Exhibit.frameTree
     "gs"
     "Go Sessions – bring your own server"
-    (Exhibit.ledeWith
-      [ Html.text "The playground's identity – client-only, no account, no server – extends symmetrically to "
-        Html.strong "bring your own server"
-        Html.text ": the same static page becomes the client for a session server "
-        Html.em "you"
-        Html.text " run locally as one Go binary. Two honest modes below." ])
-    [ Html.div
-        [ prop.className "gs-tabs"
-          prop.children [ tab Mode.Replay "Recorded replay"; tab Mode.Byos "Bring your own server" ] ]
-      (match mode with
-       | Mode.Replay -> ReplayView()
-       | Mode.Byos -> ByosView())
-      runItYourself ]
-    Html.none
+    (Exhibit.ledeTree
+      "px-lede-gs"
+      "The playground's identity – client-only, no account, no server – extends symmetrically to **bring your own server**: the same static page becomes the client for a session server *you* run locally as one Go binary. Two honest modes below.")
+    [ modePicker
+      (match model.Mode with
+       | Mode.Replay -> replayPane model
+       | Mode.Byos -> byosPane model) ]
+    runItYourself
+  |> TreeView.create (sourcesOf model)
 
-let page: ReactElement = GoSessionsView()
+let private componentSpec: Component<string, Model, Msg, GoEffect, GoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources =
+      fun model ->
+        if model.Playing then
+          Map [ ResourceKey [ "autoplay" ], GoResource.Autoplay ]
+        else
+          Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase handle startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

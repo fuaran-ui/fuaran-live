@@ -35,7 +35,7 @@ let private legacySlot (slotKey: string) (el: ReactElement) : Node<'msg> =
   Fuaran.custom slotKey LegacyModuleId LegacyComponentId (Map [ "key", JStr slotKey ]) None []
 
 /// Register the temporary legacy-ReactElement Custom bridge on a BrowserRuntime
-/// so compatibility wrappers (`panel`, `frame`, `honesty`, `ledeWith`) render
+/// so compatibility wrappers (`panel`, `frame`, `honesty`) render
 /// inside pure Fuaran trees without Feliz in this module.
 let registerLegacyBridgeOn (br: BrowserRuntime.BrowserRuntime) : unit =
 #if FABLE_COMPILER
@@ -281,20 +281,6 @@ let panel (title: string) (note: string) (children: ReactElement list) : ReactEl
     children |> List.mapi (fun i el -> legacySlot (sprintf "%s:%d" prefix i) el)
 
   panelTree ("px-panel-" + keyHash title) title note childNodes |> renderStatic
-
-/// Rendered inline-children lede compatibility wrapper.
-let ledeWith (children: ReactElement list) : ReactElement =
-  let childNodes =
-    children |> List.mapi (fun i el -> legacySlot (sprintf "lw:%d" i) el)
-
-  Fuaran.box
-    "px-lede-with"
-    { Defaults.box<unit> with
-        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 4)
-        Role = BoxRole.Group
-        Children = childNodes }
-  |> Node.withRole StyleRole.Lede
-  |> renderStatic
 
 /// Rendered plain-text lede compatibility wrapper.
 let lede (text: string) : ReactElement =

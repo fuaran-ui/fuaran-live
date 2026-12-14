@@ -141,6 +141,13 @@ let private kintsugiManifest: ChildManifest =
 let private notarisedManifest: ChildManifest =
   pageManifest "notarised" [ pageKind "notarised/node-clicks" Shape.Stream false [ "clicked" ] ]
 
+let private goSessionsManifest: ChildManifest =
+  pageManifest
+    "go-sessions"
+    [ pageKind "go-sessions/fetch-replay" Shape.Call true [ "ok"; "err" ]
+      pageKind "go-sessions/byos" Shape.Call true [ "answer" ]
+      pageKind "go-sessions/autoplay" Shape.Stream true [ "tick" ] ]
+
 let private teleportManifest: ChildManifest =
   { Id = "teleport"
     Kinds =
@@ -321,7 +328,7 @@ let pages: Page list =
       None
       false
       "The same page, a new key: BYOK becomes BYOS. Play a recorded Go-server session with zero setup, or run one Go binary and drive the live session from the browser – validator reject and last-good-tree included."
-      (legacy (fun () -> importValueDynamic GoSessions.page))
+      (child goSessionsManifest (fun () -> importValueDynamic GoSessions.childBody))
 
     // ── 3. The machine can see the UI (10) ───────────────────────────────────
     page

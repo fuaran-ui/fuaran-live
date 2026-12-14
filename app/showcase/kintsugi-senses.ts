@@ -45,7 +45,7 @@ function paintsText(el: Element): boolean {
 }
 
 export function readSenses(): Senses {
-  const stageEl = document.querySelector('.k-stage') as HTMLElement | null;
+  const stageEl = document.querySelector('[data-k-stage]') as HTMLElement | null;
 
   const styleInputs: StyleInput[] = [];
   if (stageEl) {

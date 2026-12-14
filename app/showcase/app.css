@@ -1156,35 +1156,9 @@ img[data-fuaran-node-id='ds-brand-mark'],
 
 /* ─── Kintsugi page (the machine can see the UI) ─────────────────────────── */
 
-.k-split {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-@media (min-width: 760px) {
-  .k-split {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-/* min-width:0 lets the grid tracks stay at their share instead of stretching to
-   fit an over-wide child – without it, the "jam too wide" grid blows out the
-   column and the stage never clips (so the overflow could never be observed). */
-.k-app-col,
-.k-sense-col {
-  min-width: 0;
-}
-.k-col-title {
-  margin: 0 0 0.5rem;
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-
-/* The app stage clips horizontally, so the "jam it too wide" fault genuinely
-   overflows its container – which is exactly what the layout observer reads. */
-.k-stage {
+/* The stage the senses measure (kintsugi-senses.ts reads [data-k-stage]): the
+   fit sense reads its horizontal overflow, so it clips rather than scrolls. */
+[data-k-stage] {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -1193,203 +1167,22 @@ img[data-fuaran-node-id='ds-brand-mark'],
   overflow-x: hidden;
   background: var(--fuaran-color-elevated, #fff);
 }
-.k-stage * {
+[data-k-stage] * {
   box-sizing: border-box;
 }
-/* The demo stage has no IFuaranRuntime, so every runtime-routed button carries
-   the renderer's dashed "unwired" dev-hint. That's a false signal here – the
-   senses panel reports the real behavioural health – so suppress the hint. */
-.k-stage .fuaran-button-unwired {
+/* The empty-chain button on the dead-button fault carries the renderer's dashed
+   "unwired" dev-hint. That's a false signal here – the senses panel reports the
+   real behavioural health – so suppress the hint. */
+[data-k-stage] .fuaran-button-unwired {
   outline: none;
 }
-
-/* Senses panel */
-.k-senses {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1.1rem;
-  background: var(--fuaran-color-elevated, #fff);
-}
-.k-senses-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.6rem;
-}
-.k-sense-dot {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 50%;
-  display: inline-block;
-  flex: 0 0 auto;
-}
-.k-sense-ok {
-  background: var(--fuaran-color-success, #2f9e5f);
-}
-.k-sense-bad {
-  background: var(--fuaran-color-critical, #c8452f);
-}
-.k-senses-title {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-.k-sense-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.k-sense {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-  font-size: 0.9rem;
-}
-.k-sense-mark {
-  font-weight: 700;
-  width: 1rem;
-  flex: 0 0 auto;
-}
-.k-sense-green .k-sense-mark {
-  color: var(--fuaran-color-success, #2f9e5f);
-}
-.k-sense-red .k-sense-mark {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.k-sense-red .k-sense-label {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.k-sense-signal {
-  flex-basis: 100%;
-  margin-left: 1.5rem;
-  font-family: var(--ds-font-mono);
-  font-size: 0.78rem;
-  color: var(--fuaran-color-critical, #c8452f);
-}
-
-/* Controls */
-.k-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-}
-.k-controls-label {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  margin-right: 0.5rem;
-}
-.k-sabotage {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-.k-sab-btn {
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.4rem 0.75rem;
-  min-height: 44px;
-  border-radius: 0.5rem;
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-  background: var(--fuaran-color-surface, #fbfbfd);
-  color: inherit;
-  cursor: pointer;
-}
-.k-sab-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.k-sab-on {
-  border-color: var(--fuaran-color-critical, #c8452f);
-  background: color-mix(in srgb, var(--fuaran-color-critical, #c8452f) 10%, transparent);
-  font-weight: 600;
-}
-.k-heal-controls {
-  display: flex;
-  gap: 0.5rem;
-}
-.k-heal-btn {
-  font: inherit;
-  font-weight: 600;
-  padding: 0.55rem 1.1rem;
-  min-height: 44px;
-  border-radius: 0.6rem;
-  border: none;
-  background: var(--ds-accent);
-  color: #fff;
-  cursor: pointer;
-}
-.k-heal-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.k-reset-btn {
-  font: inherit;
-  padding: 0.55rem 0.9rem;
-  min-height: 44px;
-  border-radius: 0.6rem;
-  border: var(--ds-border);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-/* Heal transcript */
-.k-heal-log {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1.1rem;
-  background: var(--fuaran-color-code-surface, #f5f5f8);
-}
-.k-heal-log-head {
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  margin-bottom: 0.6rem;
-}
-.k-heal-steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-.k-step {
-  display: flex;
-  gap: 0.6rem;
-  align-items: baseline;
-  font-size: 0.82rem;
-}
-.k-step-tag {
-  flex: 0 0 4.5rem;
-  text-align: right;
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  padding-top: 0.05rem;
-}
-.k-step-text {
-  font-family: var(--ds-font-mono);
-  word-break: break-word;
-}
-.k-step-diagnose .k-step-text {
-  font-family: inherit;
-  font-style: italic;
-}
-.k-step-op .k-step-text {
-  color: var(--ds-accent);
-}
-.k-step-verify .k-step-text {
-  color: var(--fuaran-color-success, #2f9e5f);
+/* The two columns share a line and wrap on a narrow screen. min-width: 0 keeps
+   the app column at its share when the overflow fault makes the grid too wide,
+   so the stage clips and the overflow can be observed. */
+[data-fuaran-node-id='k-app-col'],
+[data-fuaran-node-id='k-senses'] {
+  flex: 1 1 20rem;
+  min-width: 0;
 }
 
 /* ─── HOST 2 – the bare receiver (/receiver.html) ────────────────────────── */

@@ -132,6 +132,12 @@ let private relayManifest: ChildManifest =
       pageKind "relay/ensure-python" Shape.Call true [ "ok"; "err" ]
       pageKind "relay/hash-python" Shape.Call false [ "ok"; "err" ] ]
 
+let private kintsugiManifest: ChildManifest =
+  pageManifest
+    "kintsugi"
+    [ pageKind "kintsugi/read-senses" Shape.Call false [ "read" ]
+      pageKind "kintsugi/heal-beat" Shape.Call true [ "beat" ] ]
+
 let private teleportManifest: ChildManifest =
   { Id = "teleport"
     Kinds =
@@ -322,7 +328,7 @@ let pages: Page list =
       None
       true
       "Sabotage the interface; watch it get healed – from structure, not screenshots."
-      (legacy (fun () -> importValueDynamic Kintsugi.page))
+      (child kintsugiManifest (fun () -> importValueDynamic Kintsugi.childBody))
     page
       "blind-surveyor"
       "The Blind Surveyor"

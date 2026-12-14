@@ -16,14 +16,20 @@ module Fuaran.Showcase.Kintsugi
 //  it streams the machine's introspection calls, its diagnosis, and the
 //  corrective op, then re-runs the senses – which go green for real, because
 //  they read the repaired structure, not a promise.
+//
+//  The view is a pure tree. The senses are a command: after the stage paints,
+//  `readSenses` measures it and the typed result arrives as a message. The
+//  off-palette fault is a container-scoped theme override on the stage box, and
+//  the heal transcript streams on a timer command.
 // ============================================================================
 
+open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.StyleObserver
 open Fuaran.UI.LayoutObserver
 
@@ -111,20 +117,18 @@ let private appTree (fault: Fault) : Node<unit> =
 
 // The OffPalette fault is a theme-token fault (the AI emitted an illegible
 // brand colour), not a tree fault – mirrors the per-tenant token override the
-// Infinite Skins page demonstrates.
-let private themeFor (fault: Fault) : Theme =
+// Infinite Skins page demonstrates. It is scoped to the stage box, so only the
+// app on display is faulted. Both stops are the fault's own values (the
+// transcript below quotes them): the foreground the AI emitted and the surface
+// it is illegible on, set together so the fault reads the same in either site theme.
+let private themeScopeFor (fault: Fault) : (string * string) list =
   match fault with
-  | Fault.OffPalette ->
-    { Defaults.theme with
-        Tones =
-          { Defaults.theme.Tones with
-              Brand =
-                { Defaults.theme.Tones.Brand with
-                    Foreground = ColorVar.Hex "#e8ecf5" } } }
-  | _ -> Defaults.theme
+  | Fault.OffPalette -> [ "--fuaran-tone-brand-fg", "#e8ecf5"; "--fuaran-tone-brand-bg", "#eff6ff" ]
+  | _ -> []
 
 // ─── The senses – structural reads + the shipped observer derivations ───────
 
+// Called only from the senses command, after the stage has painted.
 let private readSenses: unit -> obj = import "readSenses" "./kintsugi-senses.ts"
 
 [<RequireQualifiedAccess>]
@@ -225,9 +229,9 @@ type private StepKind =
   | Op
   | Verify
 
-type private Step = { Kind: StepKind; Text: string }
+type private HealStep = { Kind: StepKind; Text: string }
 
-let private healScript (fault: Fault) : Step list =
+let private healScript (fault: Fault) : HealStep list =
   match fault with
   | Fault.EmptyGrid ->
     [ { Kind = StepKind.Call
@@ -293,16 +297,24 @@ let private sabotageLabel (fault: Fault) : string =
   | Fault.Overflow -> "Jam the grid too wide"
   | Fault.Healthy -> "Reset"
 
+let private faultKey (fault: Fault) : string =
+  match fault with
+  | Fault.EmptyGrid -> "empty-grid"
+  | Fault.DeadButton -> "dead-button"
+  | Fault.OffPalette -> "off-palette"
+  | Fault.Overflow -> "overflow"
+  | Fault.Healthy -> "healthy"
+
 let private sabotages =
   [ Fault.EmptyGrid; Fault.DeadButton; Fault.OffPalette; Fault.Overflow ]
 
-let private stepClass (k: StepKind) : string =
+let private stepTone (k: StepKind) : ToneVariant =
   match k with
-  | StepKind.Call -> "k-step k-step-call"
-  | StepKind.Result -> "k-step k-step-result"
-  | StepKind.Diagnose -> "k-step k-step-diagnose"
-  | StepKind.Op -> "k-step k-step-op"
-  | StepKind.Verify -> "k-step k-step-verify"
+  | StepKind.Call -> ToneVariant.Info
+  | StepKind.Result -> ToneVariant.Subdued
+  | StepKind.Diagnose -> ToneVariant.Warning
+  | StepKind.Op -> ToneVariant.Brand
+  | StepKind.Verify -> ToneVariant.Success
 
 let private stepTag (k: StepKind) : string =
   match k with
@@ -314,184 +326,302 @@ let private stepTag (k: StepKind) : string =
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private KintsugiView () : ReactElement =
-  let fault, setFault = React.useState Fault.Healthy
-  let senses, setSenses = React.useState ([]: Sense list)
-  let healLog, setHealLog = React.useState ([]: Step list)
-  let healing, setHealing = React.useState false
+type private Model =
+  {
+    Fault: Fault
+    /// The senses as last read from the painted stage; empty until the first read.
+    Senses: Sense list
+    HealLog: HealStep list
+    Healing: bool
+    /// Bumped on every sabotage, reset and heal, so a stale timer answer is dropped.
+    Run: int
+  }
 
-  // Re-run the senses after every render that changes the tree/theme.
-  React.useEffect ((fun () -> setSenses (runSenses fault)), [| box fault |])
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Sabotage of Fault
+  | Reset
+  | Heal
+  | HealTick of run: int * shown: int
+  | SensesRead of Fault * Sense list
+  | NoOp
 
-  let sabotage (f: Fault) : unit =
-    setHealLog []
-    setHealing false
-    setFault f
+[<RequireQualifiedAccess>]
+type private KintsugiEffect =
+  /// Measure the stage once it has painted the given fault.
+  | ReadSenses of Fault
+  /// The heal transcript's next beat.
+  | HealBeat of run: int * shown: int
 
-  let reset () : unit =
-    setHealLog []
-    setHealing false
-    setFault Fault.Healthy
+/// The pause between two beats of the replayed heal transcript.
+[<Literal>]
+let private BeatMs = 420
 
-  // Stream the recorded transcript step-by-step, then clear the fault. The
-  // senses re-run (the effect above) once the fault flips to Healthy, so the
-  // green is read from the repaired DOM, not asserted by the script.
-  let heal () : unit =
-    let script = healScript fault
+/// The attribute that marks the stage, which `readSenses` measures.
+[<Literal>]
+let private StageAttr = "data-k-stage"
 
-    if not (List.isEmpty script) then
-      setHealing true
-      setHealLog []
+// Two animation frames: the first lands after React commits the stage, the
+// second after the browser has laid it out and painted it.
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
 
-      script
-      |> List.iteri (fun i _ ->
-        // Grow the visible log to the first (i+1) steps at each tick –
-        // Feliz's setState takes a value, not a functional updater.
-        Browser.Dom.window.setTimeout ((fun () -> setHealLog (List.truncate (i + 1) script)), 420 * (i + 1))
-        |> ignore)
+let private handle (eff: KintsugiEffect) : Handled<Msg> =
+  let inv id args =
+    { Kind = id
+      Args = args
+      Destination = Local }
 
-      Browser.Dom.window.setTimeout (
-        (fun () ->
-          setFault Fault.Healthy
-          setHealing false),
-        420 * (List.length script + 1)
-      )
-      |> ignore
+  match eff with
+  | KintsugiEffect.ReadSenses fault ->
+    { Invocation = inv "kintsugi/read-senses" (Some(faultKey fault))
+      Perform =
+        fun _ -> Reply(fun deliver -> afterPaint (fun () -> deliver "read" (Msg.SensesRead(fault, runSenses fault)))) }
+  | KintsugiEffect.HealBeat(run, shown) ->
+    { Invocation = inv "kintsugi/heal-beat" (Some(string shown))
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            JS.setTimeout (fun () -> deliver "beat" (Msg.HealTick(run, shown))) BeatMs
+            |> ignore) }
 
-  let broken = fault <> Fault.Healthy
-  let redSense = senses |> List.tryFind (fun s -> not s.Ok)
+let private settle (fault: Fault) (model: Model) : Model * Step<Msg, KintsugiEffect> list =
+  { model with
+      Fault = fault
+      HealLog = []
+      Healing = false
+      Run = model.Run + 1 },
+  [ Do(KintsugiEffect.ReadSenses fault) ]
 
-  let stage =
-    Html.div
-      [ prop.className "k-stage"
-        prop.children
-          [ Render.themeStyleElement (themeFor fault) |> Rendered.toReact
-            Render.renderWithSources BindingResolver.empty ignore (appTree fault)
-            |> Rendered.toReact ] ]
+let private init (_flags: string) : Model * Step<Msg, KintsugiEffect> list =
+  settle
+    Fault.Healthy
+    { Fault = Fault.Healthy
+      Senses = []
+      HealLog = []
+      Healing = false
+      Run = 0 }
 
-  let sensePanel =
-    Html.div
-      [ prop.className "k-senses"
-        prop.children
-          [ Html.div
-              [ prop.className "k-senses-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className (
-                          if broken then
-                            "k-sense-dot k-sense-bad"
-                          else
-                            "k-sense-dot k-sense-ok"
-                        ) ]
-                    Html.span
-                      [ prop.className "k-senses-title"
-                        prop.text "Senses – read from structure, not pixels" ] ] ]
-            Html.ul
-              [ prop.className "k-sense-list"
-                prop.children
-                  [ for s in senses ->
-                      Html.li
-                        [ prop.className (
-                            if s.Ok then
-                              "k-sense k-sense-green"
-                            else
-                              "k-sense k-sense-red"
-                          )
-                          prop.children
-                            [ Html.span [ prop.className "k-sense-mark"; prop.text (if s.Ok then "✓" else "✗") ]
-                              Html.span [ prop.className "k-sense-label"; prop.text s.Label ]
-                              (if s.Ok then
-                                 Html.none
-                               else
-                                 Html.code [ prop.className "k-sense-signal"; prop.text s.Signal ]) ] ] ] ] ] ]
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, KintsugiEffect> list =
+  match msg with
+  | Msg.Sabotage f -> settle f model
+  | Msg.Reset -> settle Fault.Healthy model
+  | Msg.Heal ->
+    match healScript model.Fault with
+    | [] -> model, []
+    | _ ->
+      let run = model.Run + 1
 
-  let sabotageRow =
-    Html.div
-      [ prop.className "k-sabotage"
-        prop.children
-          [ for f in sabotages ->
-              Html.button
-                [ prop.className (if fault = f then "k-sab-btn k-sab-on" else "k-sab-btn")
-                  prop.disabled healing
-                  prop.text (sabotageLabel f)
-                  prop.onClick (fun _ -> sabotage f) ] ] ]
+      { model with
+          Healing = true
+          HealLog = []
+          Run = run },
+      [ Do(KintsugiEffect.HealBeat(run, 1)) ]
+  | Msg.HealTick(run, shown) when run = model.Run && model.Healing ->
+    let script = healScript model.Fault
 
-  let healControls =
-    Html.div
-      [ prop.className "k-heal-controls"
-        prop.children
-          [ Html.button
-              [ prop.className "k-heal-btn"
-                prop.disabled (not broken || healing)
-                prop.text (if healing then "Healing…" else "Heal it")
-                prop.onClick (fun _ -> heal ()) ]
-            (if broken && not healing then
-               Html.button
-                 [ prop.className "k-reset-btn"
-                   prop.text "Reset"
-                   prop.onClick (fun _ -> reset ()) ]
-             else
-               Html.none) ] ]
-
-  let healLogView =
-    if List.isEmpty healLog then
-      Html.none
+    if shown <= List.length script then
+      // Grow the visible log one step per beat.
+      { model with
+          HealLog = List.truncate shown script },
+      [ Do(KintsugiEffect.HealBeat(run, shown + 1)) ]
     else
-      Html.div
-        [ prop.className "k-heal-log"
-          prop.children
-            [ Html.div
-                [ prop.className "k-heal-log-head"
-                  prop.text "Recorded healing session · replayed" ]
-              Html.ul
-                [ prop.className "k-heal-steps"
-                  prop.children
-                    [ for step in healLog ->
-                        Html.li
-                          [ prop.className (stepClass step.Kind)
-                            prop.children
-                              [ Html.span [ prop.className "k-step-tag"; prop.text (stepTag step.Kind) ]
-                                Html.code [ prop.className "k-step-text"; prop.text step.Text ] ] ] ] ] ] ]
+      // The transcript is done: the fault clears and the senses re-read the
+      // repaired stage, so the green is measured, not asserted by the script.
+      { model with
+          Fault = Fault.Healthy
+          Healing = false },
+      [ Do(KintsugiEffect.ReadSenses Fault.Healthy) ]
+  | Msg.HealTick _ -> model, []
+  | Msg.SensesRead(fault, senses) when fault = model.Fault -> { model with Senses = senses }, []
+  | Msg.SensesRead _ -> model, []
+  | Msg.NoOp -> model, []
 
-  let honesty =
-    Exhibit.honesty
-      "No screenshots were taken"
-      [ Html.li
-          [ prop.text
-              "Every diagnosis above is a typed signal read from the rendered tree – a failed assertion, the renderer's own unwired-button marker, a real StyleObserver contrast flag, a real LayoutObserver overflow flag. A vision model guessing at pixels can't name the exact node; structure can." ]
-        Html.li
-          [ prop.text
-              "The heal is a recorded repair session, replayed – the keyless reliability floor. But the green at the end is not scripted: the senses re-run over the repaired structure and pass for real." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "This is closed-loop authoring: introspect → diagnose → emit a corrective op → re-check. The same senses power the "
-                Html.a [ prop.href "#/pillar/machine"; prop.text "machine-can-see-the-UI" ]
-                Html.text " story across the site." ] ] ]
+// The app on display is an artefact, not a live dashboard: its "Refresh orders"
+// navigation would steer this whole site, so the copy on display holds a live
+// click. The senses read the action from the app's own tree (`buttonAction`),
+// so the dead-button fault is diagnosed exactly as before.
+let rec private onDisplay (n: Node<Msg>) : Node<Msg> =
+  match n.Kind with
+  | NodeKind.Box s ->
+    { n with
+        Kind =
+          NodeKind.Box
+            { s with
+                Children = s.Children |> List.map onDisplay } }
+  | NodeKind.Button b when dispatches b.OnClick ->
+    { n with
+        Kind =
+          NodeKind.Button
+            { b with
+                OnClick = Action.dispatch Msg.NoOp } }
+  | _ -> n
 
-  Exhibit.frame
+let private stage (fault: Fault) : Node<Msg> =
+  Fuaran.box
+    "k-stage"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Group
+        Children = [ appTree fault |> Node.mapMsg (fun () -> Msg.NoOp) |> onDisplay ] }
+  |> Node.withExtraAttribute StageAttr "true"
+  |> Fuaran.withThemeScope (themeScopeFor fault)
+
+let private senseRow (s: Sense) : Node<Msg> =
+  let key =
+    match s.Id with
+    | SenseId.Rows -> "rows"
+    | SenseId.Action -> "action"
+    | SenseId.Contrast -> "contrast"
+    | SenseId.Fit -> "fit"
+
+  Fuaran.box
+    ("k-sense-" + key)
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children =
+          [ yield
+              Fuaran.badge ("k-sense-mark-" + key) { Label = TextSource.Literal(if s.Ok then "✓" else "✗") }
+              |> Node.withTone (if s.Ok then ToneVariant.Success else ToneVariant.Critical)
+            yield Fuaran.text ("k-sense-label-" + key) s.Label
+            if not s.Ok then
+              yield Fuaran.markdown ("k-sense-signal-" + key) ("`" + s.Signal + "`") ] }
+
+let private sensePanel (model: Model) : Node<Msg> =
+  let broken = model.Fault <> Fault.Healthy
+
+  Fuaran.box
+    "k-senses"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Senses – read from structure, not pixels")
+        Children =
+          [ yield
+              Fuaran.badge
+                "k-senses-state"
+                { Label = TextSource.Literal(if broken then "fault injected" else "healthy") }
+              |> Node.withTone (if broken then ToneVariant.Critical else ToneVariant.Success)
+            for s in model.Senses -> senseRow s ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
+
+let private controls (model: Model) : Node<Msg> =
+  let broken = model.Fault <> Fault.Healthy
+
+  let sabotageButton (f: Fault) =
+    (if model.Fault = f then
+       Fuaran.primaryButton
+     else
+       Fuaran.secondaryButton)
+      ("k-sab-" + faultKey f)
+      { Defaults.button with
+          Label = TextSource.Literal(sabotageLabel f)
+          OnClick = Action.dispatch (Msg.Sabotage f)
+          Disabled =
+            (if model.Healing then
+               Some(Binding.Static(Some true))
+             else
+               None) }
+
+  Fuaran.box
+    "k-controls"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.box
+              "k-sabotage"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                  Role = BoxRole.Group
+                  Heading = Some(TextSource.Literal "Sabotage")
+                  Children = sabotages |> List.map sabotageButton }
+            Fuaran.box
+              "k-heal-controls"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                  Role = BoxRole.Group
+                  Children =
+                    [ yield
+                        Fuaran.primaryButton
+                          "k-heal"
+                          { Defaults.button with
+                              Label = TextSource.Literal(if model.Healing then "Healing…" else "Heal it")
+                              OnClick = Action.dispatch Msg.Heal
+                              Disabled =
+                                (if not broken || model.Healing then
+                                   Some(Binding.Static(Some true))
+                                 else
+                                   None) }
+                      if broken && not model.Healing then
+                        yield
+                          Fuaran.tertiaryButton
+                            "k-reset"
+                            { Defaults.button with
+                                Label = TextSource.Literal "Reset"
+                                OnClick = Action.dispatch Msg.Reset } ] } ] }
+
+let private healLogView (model: Model) : Node<Msg> list =
+  if List.isEmpty model.HealLog then
+    []
+  else
+    [ Exhibit.panelTree
+        "k-heal-log"
+        "Recorded healing session · replayed"
+        ""
+        (model.HealLog
+         |> List.mapi (fun i step ->
+           Fuaran.box
+             (sprintf "k-step-%d" i)
+             { Defaults.box with
+                 Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                 Role = BoxRole.Group
+                 Children =
+                   [ Fuaran.badge (sprintf "k-step-tag-%d" i) { Label = TextSource.Literal(stepTag step.Kind) }
+                     |> Node.withTone (stepTone step.Kind)
+                     Fuaran.markdown (sprintf "k-step-text-%d" i) ("`" + step.Text + "`") ] })) ]
+
+let private honestyNotes: string list =
+  [ "Every diagnosis above is a typed signal read from the rendered tree – a failed assertion, the action read from the tree itself, a real StyleObserver contrast flag, a real LayoutObserver overflow flag. A vision model guessing at pixels can't name the exact node; structure can."
+    "The heal is a recorded repair session, replayed – the keyless reliability floor. But the green at the end is not scripted: the senses re-run over the repaired structure and pass for real."
+    "This is closed-loop authoring: introspect → diagnose → emit a corrective op → re-check. The same senses power the [machine-can-see-the-UI](#/pillar/machine) story across the site." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  Exhibit.frameTree
     "k"
     "Kintsugi"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-k"
       "Break the app on purpose. Watch the machine find the crack – from structure, not screenshots – and repair it in seconds.")
-    [ Html.div
-        [ prop.className "k-split"
-          prop.children
-            [ Html.div
-                [ prop.className "k-app-col"
-                  prop.children [ Html.h3 [ prop.className "k-col-title"; prop.text "The app" ]; stage ] ]
-              Html.div [ prop.className "k-sense-col"; prop.children [ sensePanel ] ] ] ]
-      Html.div
-        [ prop.className "k-controls"
-          prop.children
-            [ Html.div
-                [ prop.className "k-sabotage-block"
-                  prop.children
-                    [ Html.span [ prop.className "k-controls-label"; prop.text "Sabotage" ]
-                      sabotageRow ] ]
-              healControls ] ]
-      healLogView ]
-    honesty
+    [ yield
+        Fuaran.box
+          "k-split"
+          { Defaults.box with
+              Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 16)
+              Role = BoxRole.Group
+              Children =
+                [ Fuaran.box
+                    "k-app-col"
+                    { Defaults.box with
+                        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+                        Role = BoxRole.Group
+                        Heading = Some(TextSource.Literal "The app")
+                        Children = [ stage model.Fault ] }
+                  sensePanel model ] }
+      yield controls model
+      yield! healLogView model ]
+    (Exhibit.honestyMarkdownTree "px-honesty-k" "No screenshots were taken" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = KintsugiView()
+let private componentSpec: Component<string, Model, Msg, KintsugiEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

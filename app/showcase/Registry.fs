@@ -160,6 +160,13 @@ let private bouncerManifest: ChildManifest =
 let private unitTestManifest: ChildManifest =
   pageManifest "unit-test" [ pageKind "unit-test/run-suite" Shape.Call true [ "ran" ] ]
 
+let private agentReadableManifest: ChildManifest =
+  pageManifest
+    "agent-readable"
+    [ pageKind "agent-readable/annotate" Shape.Signal false []
+      pageKind "agent-readable/read-page" Shape.Call false [ "read" ]
+      pageKind "agent-readable/registration" Shape.Stream false [ "registered" ] ]
+
 /// Evaluation is a shell destination, not a gallery page, so its manifest is
 /// registered beside the gallery's (`childManifests`) rather than in `pages`.
 let private evaluationManifest: ChildManifest =
@@ -422,7 +429,7 @@ let pages: Page list =
       None
       false
       "A page that advertises its own natural-language affordances – the phrases it understands, the synonyms it resolves, the values it accepts – and a live pane showing exactly what a machine reading it gets back."
-      (legacy (fun () -> importValueDynamic AgentReadable.page))
+      (child agentReadableManifest (fun () -> importValueDynamic AgentReadable.childBody))
     page
       "embedded"
       "Embedded"

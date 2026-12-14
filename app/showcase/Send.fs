@@ -22,6 +22,11 @@ module Fuaran.Showcase.Send
 //  The wire JSON in the drawer is identical across all three tabs – the whole
 //  point: zero forks, one artefact.
 //
+//  The email projection is a pure string over the tree, shown as its source
+//  (`Exhibit.inlineDocumentTree`) so no raw HTML enters this page's own DOM. The document tab's view-source is the markup the
+//  renderer actually produced: a command reads it back after paint and the
+//  string lives in the model.
+//
 //  Honest scope: the email projection runs for real, client-side, over the live
 //  tree. The genuine server-side SSR + islands hydration (and the "hydration
 //  x-ray") need the Giraffe/SSR host – declared, not faked here; the document tab
@@ -29,12 +34,10 @@ module Fuaran.Showcase.Send
 // ============================================================================
 
 open Fable.Core
-open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.OpStream.Abstractions
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
@@ -219,197 +222,225 @@ let private emailHtml: string =
   + emailNode artefact
   + "</div>"
 
-// ─── DOM read for the document view-source ───────────────────────────────────
-
-[<Emit("(function(){var el=document.querySelector('.sm-doc-render');return el?el.innerHTML:'';})()")>]
-let private docSourceHtml () : string = jsNative
-
 // ─── The page ────────────────────────────────────────────────────────────────
 
 [<RequireQualifiedAccess>]
-type private Tab =
+type private Pane =
   | Live
   | Email
   | Document
 
-// The live pane needs a real state channel: the exemplar's Tabs drive their
-// ActiveIndex through `Binding.State`, and the renderer's write-back default
-// lands the clicked index in the observable StateStore via the browser
-// runtime (the TypedQuestion pattern). The empty-sources/no-runtime shape
-// would render the tabs dead.
-//
-// Deny-by-default is deliberate here, and the page needs no policy of its own.
-// The write-back is a tree-originated State write rather than a dispatched
-// action, so it never meets the gate — the tabs work under a runtime that
-// refuses everything. The exemplar's one gated action is the "Refresh data"
-// button's `Action.navigate "dashboard/refresh"`, and refusing it is the
-// CORRECT outcome rather than a capability this page has lost: the exemplar is
-// an artefact on display, not a live dashboard, and the browser runtime routes
-// Navigate to `window.location.hash` — which this showcase also routes on, so
-// an allowed navigation would steer the whole site to a route that does not
-// exist. Do not "repair" this to `createPermissive`.
-let private browserRuntime: Runtime.IFuaranRuntime = BrowserRuntime.create ()
+type private Model =
+  {
+    Pane: Pane
+    /// The document pane's rendered markup, read back after paint; `None` until read.
+    DocSource: string option
+  }
 
-let private renderTree (n: Node<unit>) : ReactElement =
-  Render.render
-    { Render.RenderContext.create
-        { BindingResolver.empty with
-            State = StateStore.snapshot () }
-        ignore
-        n with
-        Runtime = browserRuntime
-        // Deny non-local egress, stated rather than inherited. The exemplar is
-        // hand-authored above and names no destination outside this page: no
-        // link, no image `src`, no markdown anchor, and its one route is the
-        // relative `dashboard/refresh`, which is same-origin and so allowed by
-        // this policy anyway (the dispatch gate above is what refuses it, and
-        // for its own reason). So the denying default costs this page nothing
-        // and says something true - a zero-egress exhibit declares no egress.
-        // Reaching `permissiveEgress` here would be the opposite claim, made
-        // only to fill the field.
-        Policy =
-          { RenderPolicy.defaults with
-              Egress = Sanitize.denyNonLocalEgress } }
-    n
-  |> Rendered.toReact
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SelectPane of string
+  | DocSourceRead of string
+  | NoOp
 
-[<ReactComponent>]
-let private SendView () : ReactElement =
-  let tab, setTab = React.useState Tab.Live
-  let showWire, setShowWire = React.useState false
-  let docSrc, setDocSrc = React.useState ""
-  // Re-render when the StateStore moves (the tab write-back writes there).
-  let _, bumpStateVersion = React.useStateWithUpdater 0
+[<RequireQualifiedAccess>]
+type private SendEffect =
+  /// Read the document pane's rendered markup once it has painted.
+  | ReadDocSource
 
-  // The effect returns the unsubscribe thunk – Feliz's (unit -> unit -> unit)
-  // cleanup overload.
-  let subscribeEffect: unit -> unit -> unit =
-    fun () -> StateStore.subscribe (fun () -> bumpStateVersion (fun v -> v + 1))
+/// The attribute that marks the document pane's render, which the read finds.
+[<Literal>]
+let private DocRenderAttr = "data-sm-doc-render"
 
-  React.useEffect (subscribeEffect, [||])
+// Two animation frames: the first lands after React commits the pane, the
+// second after the browser has painted it, so the markup read is the markup shown.
+[<Emit("""requestAnimationFrame(function(){requestAnimationFrame(function(){var el=document.querySelector('[data-sm-doc-render]');$0(el?el.innerHTML:'');});})""")>]
+let private readAfterPaint (onRead: string -> unit) : unit = jsNative
 
-  // When the document tab shows, read the rendered markup back for view-source.
-  React.useEffect (
-    (fun () ->
-      if tab = Tab.Document then
-        setDocSrc (docSourceHtml ())),
-    [| box tab |]
-  )
+let private handle (eff: SendEffect) : Handled<Msg> =
+  match eff with
+  | SendEffect.ReadDocSource ->
+    { Invocation =
+        { Kind = "send/read-document"
+          Args = None
+          Destination = Local }
+      Perform = fun _ -> Reply(fun deliver -> readAfterPaint (Msg.DocSourceRead >> deliver "read")) }
 
-  let tabBtn (t: Tab) (label: string) (sub: string) : ReactElement =
-    Html.button
-      [ prop.className (if tab = t then "sm-tab sm-tab-on" else "sm-tab")
-        prop.onClick (fun _ -> setTab t)
-        prop.children
-          [ Html.span [ prop.className "sm-tab-label"; prop.text label ]
-            Html.span [ prop.className "sm-tab-sub"; prop.text sub ] ] ]
+let private paneKey (p: Pane) : string =
+  match p with
+  | Pane.Live -> "live"
+  | Pane.Email -> "email"
+  | Pane.Document -> "document"
 
-  let tabs =
-    Html.div
-      [ prop.className "sm-tabs"
-        prop.children
-          [ tabBtn Tab.Live "Live" "the interactive app"
-            tabBtn Tab.Email "Email" "an email-safe digest"
-            tabBtn Tab.Document "Document" "crawlable, no client runtime" ] ]
+let private paneOf (key: string) : Pane =
+  match key with
+  | "email" -> Pane.Email
+  | "document" -> Pane.Document
+  | _ -> Pane.Live
 
-  let livePane =
-    Html.div [ prop.className "sm-stage"; prop.children [ renderTree artefact ] ]
+let private init (_flags: string) : Model * Step<Msg, SendEffect> list =
+  { Pane = Pane.Live; DocSource = None }, []
 
-  let emailPane =
-    Html.div
-      [ prop.className "sm-inbox"
-        prop.children
-          [ Html.div
-              [ prop.className "sm-inbox-head"
-                prop.children
-                  [ Html.div [ prop.className "sm-inbox-from"; prop.text "Analytics · digests@fuaran-ui.ai" ]
-                    Html.div [ prop.className "sm-inbox-subj"; prop.text "Your Monday performance digest" ] ] ]
-            Html.div [ prop.className "sm-email-body"; prop.dangerouslySetInnerHTML emailHtml ] ] ]
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, SendEffect> list =
+  match msg with
+  | Msg.SelectPane key ->
+    let pane = paneOf key
 
-  let documentPane =
-    Html.div
-      [ prop.className "sm-doc"
-        prop.children
-          [ Html.div
-              [ prop.className "sm-search-card"
-                prop.children
-                  [ Html.div
-                      [ prop.className "sm-search-url"
-                        prop.text "fuaran-ui.ai › dashboards › weekly-performance" ]
-                    Html.div
-                      [ prop.className "sm-search-title"
-                        prop.text "Weekly performance – live dashboard" ]
-                    Html.div
-                      [ prop.className "sm-search-desc"
-                        prop.text
-                          "Your Monday digest – the very same dashboard you can open live. Revenue £128k · Orders 1,318 · Margin 58% · Revenue up 18% QoQ…" ] ] ]
-            Html.div
-              [ prop.className "sm-doc-render-wrap"
-                prop.children
-                  [ Html.span
-                      [ prop.className "sm-doc-tag"
-                        prop.text "what renders (static markup – no client runtime needed)" ]
-                    Html.div [ prop.className "sm-doc-render"; prop.children [ renderTree artefact ] ] ] ]
-            (if docSrc <> "" then
-               Html.details
-                 [ prop.className "sm-viewsource"
-                   prop.children
-                     [ Html.summary [ prop.text "View source – the class + aria a crawler and the SSR host both see" ]
-                       Html.pre [ prop.className "sm-source"; prop.children [ Html.code [ prop.text docSrc ] ] ] ] ]
-             else
-               Html.none) ] ]
+    if pane = model.Pane then
+      model, []
+    elif pane = Pane.Document then
+      { model with Pane = pane }, [ Do SendEffect.ReadDocSource ]
+    else
+      { model with Pane = pane }, []
+  | Msg.DocSourceRead html ->
+    { model with
+        DocSource = (if html = "" then None else Some html) },
+    []
+  | Msg.NoOp -> model, []
+
+// The exemplar is an artefact on display, not a live dashboard. Its one gated
+// action, "Refresh data", navigates to `dashboard/refresh`; drawn inside this
+// showcase that would steer the whole site to a route that does not exist, so
+// the copy on display holds the click (the wire in the drawer is untouched).
+let rec private onDisplay (n: Node<Msg>) : Node<Msg> =
+  match n.Kind with
+  | NodeKind.Box s ->
+    { n with
+        Kind =
+          NodeKind.Box
+            { s with
+                Children = s.Children |> List.map onDisplay } }
+  | NodeKind.Button b ->
+    { n with
+        Kind =
+          NodeKind.Button
+            { b with
+                OnClick = Action.dispatch Msg.NoOp } }
+  | _ -> n
+
+let private exhibited: Node<Msg> =
+  artefact |> Node.mapMsg (fun () -> Msg.NoOp) |> onDisplay
+
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+let private livePane: Node<Msg> =
+  Fuaran.box
+    "sm-stage"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Children = [ exhibited ] }
+  |> Node.withSurface SurfaceRole.Region
+
+let private emailPane: Node<Msg> =
+  Fuaran.box
+    "sm-inbox"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Role = BoxRole.Group
+        Children =
+          [ caption "sm-inbox-from" "Analytics · digests@fuaran-ui.ai"
+            Fuaran.text "sm-inbox-subj" "Your Monday performance digest"
+            |> Node.withEmphasis Emphasis.Loud
+            Exhibit.inlineDocumentTree
+              "sm-email-body"
+              "The digest as an email client receives it: table-based, inline-styled, no script."
+              emailHtml ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
+
+let private documentPane (docSource: string option) : Node<Msg> =
+  Fuaran.box
+    "sm-doc"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+        Role = BoxRole.Group
+        Children =
+          [ yield
+              Fuaran.card
+                "sm-search-card"
+                { Defaults.card with
+                    Heading = Some(TextSource.Literal "Weekly performance – live dashboard")
+                    Children =
+                      [ caption "sm-search-url" "fuaran-ui.ai › dashboards › weekly-performance"
+                        Fuaran.text
+                          "sm-search-desc"
+                          "Your Monday digest – the very same dashboard you can open live. Revenue £128k · Orders 1,318 · Margin 58% · Revenue up 18% QoQ…" ] }
+            yield caption "sm-doc-tag" "what renders (static markup – no client runtime needed)"
+            yield
+              Fuaran.box
+                "sm-doc-render"
+                { Defaults.box with
+                    Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                    Role = BoxRole.Group
+                    Children = [ exhibited ] }
+              |> Node.withExtraAttribute DocRenderAttr "true"
+              |> Node.withSurface SurfaceRole.Sunken
+            match docSource with
+            | Some html ->
+              yield
+                Fuaran.disclosure
+                  "sm-viewsource"
+                  { Defaults.disclosure<Msg> with
+                      Heading = TextSource.Literal "View source – the class + aria a crawler and the SSR host both see"
+                      Children = [ Fuaran.codeBlock "sm-source" "html" html ] }
+            | None -> () ] }
+
+let private honestyNotes: string list =
+  [ "All three tabs are projections of the same wire tree – the JSON in the drawer is byte-identical across them. Because the app is data, \"render\" is a choice of target, not a rebuild."
+    "The email tab is a real render target: a walk over the tree emitting table-based, inline-styled, no-JS HTML for the Display subset. Tabs degrade to stacked sections (every pane visible under its label – a per-kind policy the typed tree makes possible); other interactive kinds project to open-live links. HTML email is the most hostile target there is, and it falls out of the same artefact – reusable as scheduled report digests, not just a demo. It is shown here as the bytes the mail client receives."
+    "Honest limits: the document tab shows the render shape a crawler and the server renderer both produce (class + aria are parity-locked by the conformance corpus), but genuine server-side SSR and islands hydration – the \"hydration x-ray\" – need the SSR host and are declared here, not run in this static page."
+    "The \"Refresh data\" button on display is held: the exemplar is an artefact, not a live dashboard, and its navigation would steer this whole site."
+    "The dashboard that arrives in your Monday email and the one you click into are the same bytes – the [one-wire-many-worlds](#/pillar/wire) thesis, at the projection layer." ]
+
+let private paneOptions: SelectOption list =
+  [ "live", "Live – the interactive app"
+    "email", "Email – an email-safe digest"
+    "document", "Document – crawlable, no client runtime" ]
+  |> List.map (fun (value, label) ->
+    ({ Value = value
+       Label = TextSource.Literal label }
+    : SelectOption))
+
+let private view (model: Model) : TreeView<Msg> =
+  let picker =
+    Fuaran.filters
+      "sm-projection"
+      [ { Name = "projection"
+          Label = TextSource.Literal "Projection"
+          Kind =
+            FormFieldKind.segmentedChoiceControl (
+              Binding.Static(Some paneOptions),
+              Binding.Static(Some(paneKey model.Pane)),
+              Option.defaultValue "" >> Msg.SelectPane >> Action.dispatch
+            ) } ]
 
   let pane =
-    match tab with
-    | Tab.Live -> livePane
-    | Tab.Email -> emailPane
-    | Tab.Document -> documentPane
+    match model.Pane with
+    | Pane.Live -> livePane
+    | Pane.Email -> emailPane
+    | Pane.Document -> documentPane model.DocSource
 
-  let wireDrawer =
-    Html.div
-      [ prop.className "sm-wire"
-        prop.children
-          [ Html.button
-              [ prop.className "sm-wire-toggle"
-                prop.text (
-                  if showWire then
-                    "Hide the wire – it is identical across all three tabs"
-                  else
-                    "Show the wire – one artefact behind all three tabs"
-                )
-                prop.onClick (fun _ -> setShowWire (not showWire)) ]
-            (if showWire then
-               Html.pre
-                 [ prop.className "wire-json"
-                   prop.children [ Html.code [ prop.text artefactJson ] ] ]
-             else
-               Html.none) ] ]
-
-  let honesty =
-    Exhibit.honesty
-      "One artefact, zero forks"
-      [ Html.li
-          [ prop.text
-              "All three tabs are projections of the same wire tree – the JSON in the drawer is byte-identical across them. Because the app is data, \"render\" is a choice of target, not a rebuild." ]
-        Html.li
-          [ prop.text
-              "The email tab is a real render target: a walk over the tree emitting table-based, inline-styled, no-JS HTML for the Display subset. Tabs degrade to stacked sections (every pane visible under its label – a per-kind policy the typed tree makes possible); other interactive kinds project to open-live links. HTML email is the most hostile target there is, and it falls out of the same artefact – reusable as scheduled report digests, not just a demo." ]
-        Html.li
-          [ prop.text
-              "Honest limits: the document tab shows the render shape a crawler and the server renderer both produce (class + aria are parity-locked by the conformance corpus), but genuine server-side SSR and islands hydration – the \"hydration x-ray\" – need the SSR host and are declared here, not run in this static page." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "The dashboard that arrives in your Monday email and the one you click into are the same bytes – the "
-                Html.a [ prop.href "#/pillar/wire"; prop.text "one-wire-many-worlds" ]
-                Html.text " thesis, at the projection layer." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "sm"
     "Send Me That App"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-sm"
       "The same app, three ways: a crawlable document a search engine can read, an email-safe digest, and the live interactive thing – one artefact, zero forks.")
-    [ tabs; pane; wireDrawer ]
-    honesty
+    [ picker
+      pane
+      Exhibit.wireDrawerTree "sm-wire" "Show the wire – one artefact behind all three tabs" artefactJson ]
+    (Exhibit.honestyMarkdownTree "px-honesty-sm" "One artefact, zero forks" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = SendView()
+let private componentSpec: Component<string, Model, Msg, SendEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

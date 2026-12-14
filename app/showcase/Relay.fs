@@ -24,16 +24,21 @@ module Fuaran.Showcase.Relay
 //  claim the relay dramatises. The genuinely-per-host computation on the page is
 //  the hash agreement; the four source panels are idiomatic per-host projections
 //  (Rosetta's posture, in motion). Nothing here needs a server.
+//
+//  The run's timer, the two hashers' callbacks and the Python host's load are
+//  commands; their answers arrive as messages and live in the model. The email
+//  digest is shown as its source (`Exhibit.inlineDocumentTree`), so no raw HTML
+//  enters this page's own DOM.
 // ============================================================================
 
 open System
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Abstractions
 
@@ -383,6 +388,8 @@ let private emailHtml: string =
   + "</div>"
 
 // ─── Interop – the independent hashers (app/relay-hosts.ts) ──────────────────
+//
+// Called only from this page's command performers, never from the view.
 
 let private sha256WebCb (input: string) (cb: string -> unit) : unit = import "sha256HexCb" "./relay-hosts.ts"
 
@@ -399,386 +406,434 @@ type private PyPhase =
   | Ready
   | Failed of string
 
-// ─── The page ────────────────────────────────────────────────────────────────
+// ─── The model ───────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private RelayView () : ReactElement =
-  // reached = number of stations completed (0..4). Run animates it up; Step
-  // advances one hand-off at a time.
-  let reached, setReached = React.useState 0
-  let running, setRunning = React.useState false
+type private Model =
+  {
+    /// Stations completed (0..4). Run animates it up; Step advances one hand-off.
+    Reached: int
+    Running: bool
+    /// Bumped on every Run and Reset, so an answer for an earlier run is dropped.
+    Run: int
+    WebHashes: Map<int, string>
+    PyPhase: PyPhase
+    PyHashes: Map<int, string>
+    /// A Python hash is in flight: the CPython host answers one at a time.
+    PyBusy: bool
+  }
 
-  let webHashes, setWebHashes =
-    React.useState (Array.create stationCount (None: string option))
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Start
+  | Step
+  | Reset
+  | Advance of run: int
+  | WebHashed of run: int * station: int * hash: string
+  | LoadPython
+  | PythonReady
+  | PythonFailed of string
+  | PyHashed of run: int * station: int * hash: string
+  | PyHashFailed of run: int
+  | NoOp
 
-  let pyPhase, setPyPhase = React.useState PyPhase.NotLoaded
+[<RequireQualifiedAccess>]
+type private RelayEffect =
+  | Wait of run: int
+  | HashWeb of run: int * station: int
+  | EnsurePython
+  | HashPython of run: int * station: int
 
-  let pyHashes, setPyHashes =
-    React.useState (Array.create stationCount (None: string option))
+/// The pause between two hand-offs while the relay runs.
+[<Literal>]
+let private HandOffMs = 1400
 
-  // Run: schedule the next hand-off while running and stations remain.
-  React.useEffect (
-    (fun () ->
-      if running && reached < stationCount then
-        let handle = JS.setTimeout (fun () -> setReached (reached + 1)) 1400
+let private handle (eff: RelayEffect) : Handled<Msg> =
+  let inv id args =
+    { Kind = id
+      Args = args
+      Destination = Local }
 
-        { new IDisposable with
-            member _.Dispose() = JS.clearTimeout handle }
-      else
-        if running && reached >= stationCount then
-          setRunning false
+  match eff with
+  | RelayEffect.Wait run ->
+    { Invocation = inv "relay/hand-off" (Some(string run))
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            JS.setTimeout (fun () -> deliver "elapsed" (Msg.Advance run)) HandOffMs
+            |> ignore) }
+  | RelayEffect.HashWeb(run, s) ->
+    { Invocation = inv "relay/hash-web" (Some(string s))
+      Perform =
+        fun _ -> Reply(fun deliver -> sha256WebCb (stationWire s) (fun h -> deliver "ok" (Msg.WebHashed(run, s, h)))) }
+  | RelayEffect.EnsurePython ->
+    { Invocation = inv "relay/ensure-python" None
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            ensurePyCb (fun () -> deliver "ok" Msg.PythonReady) (fun e -> deliver "err" (Msg.PythonFailed e))) }
+  | RelayEffect.HashPython(run, s) ->
+    { Invocation = inv "relay/hash-python" (Some(string s))
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            pySha256Cb (stationWire s) (fun h -> deliver "ok" (Msg.PyHashed(run, s, h))) (fun _ ->
+              deliver "err" (Msg.PyHashFailed run))) }
 
-        { new IDisposable with
-            member _.Dispose() = () }),
-    [| box running; box reached |]
-  )
+let private init (_flags: string) : Model * Step<Msg, RelayEffect> list =
+  { Reached = 0
+    Running = false
+    Run = 0
+    WebHashes = Map.empty
+    PyPhase = PyPhase.NotLoaded
+    PyHashes = Map.empty
+    PyBusy = false },
+  []
 
-  // Web Crypto (TypeScript host) recomputes each reached station's head hash –
-  // always on. Compute ONE missing station per run and re-run on webHashes so
-  // concurrent callbacks never clobber each other's snapshot of the array.
-  React.useEffect (
-    (fun () ->
-      let target =
-        [ 0 .. reached - 1 ]
-        |> List.tryFind (fun s -> s < stationCount && webHashes.[s] = None)
+/// The next reached station the Python host has not hashed, asked for one at a time.
+let private pumpPython (model: Model) : Model * Step<Msg, RelayEffect> list =
+  match model.PyPhase with
+  | PyPhase.Ready when not model.PyBusy ->
+    match
+      [ 0 .. model.Reached - 1 ]
+      |> List.tryFind (fun s -> not (Map.containsKey s model.PyHashes))
+    with
+    | Some s -> { model with PyBusy = true }, [ Do(RelayEffect.HashPython(model.Run, s)) ]
+    | None -> model, []
+  | _ -> model, []
 
-      match target with
-      | Some s ->
-        sha256WebCb (stationWire s) (fun h ->
-          setWebHashes (webHashes |> Array.mapi (fun i x -> if i = s then Some h else x)))
-      | None -> ()),
-    [| box reached; box webHashes |]
-  )
+/// One hand-off: the next station is reached and the web host hashes its head.
+let private advance (model: Model) : Model * Step<Msg, RelayEffect> list =
+  if model.Reached >= stationCount then
+    { model with Running = false }, []
+  else
+    let reached = model.Reached + 1
+    let running = model.Running && reached < stationCount
 
-  // Python host (hashlib) recomputes each reached station once it is Ready.
-  // Same one-at-a-time discipline (re-run on pyHashes) – the Pyodide callbacks
-  // resolve slowly, so firing them all at once would clobber the shared array.
-  React.useEffect (
-    (fun () ->
-      match pyPhase with
-      | PyPhase.Ready ->
-        let target =
-          [ 0 .. reached - 1 ]
-          |> List.tryFind (fun s -> s < stationCount && pyHashes.[s] = None)
+    let moved, pySteps =
+      pumpPython
+        { model with
+            Reached = reached
+            Running = running }
 
-        match target with
-        | Some s ->
-          pySha256Cb
-            (stationWire s)
-            (fun h -> setPyHashes (pyHashes |> Array.mapi (fun i x -> if i = s then Some h else x)))
-            (fun _ -> ())
-        | None -> ()
-      | _ -> ()),
-    [| box pyPhase; box reached; box pyHashes |]
-  )
+    moved,
+    [ yield Do(RelayEffect.HashWeb(model.Run, reached - 1))
+      if running then
+        yield Do(RelayEffect.Wait model.Run)
+      yield! pySteps ]
 
-  let resetAll () =
-    setRunning false
-    setReached 0
-    setWebHashes (Array.create stationCount None)
-    setPyHashes (Array.create stationCount None)
+let private restart (model: Model) (running: bool) : Model =
+  { model with
+      Reached = 0
+      Running = running
+      Run = model.Run + 1
+      WebHashes = Map.empty
+      PyHashes = Map.empty }
 
-  // ─── Controls ─────────────────────────────────────────────────────────────
-  let controls =
-    Html.div
-      [ prop.className "rl-controls"
-        prop.children
-          [ Html.button
-              [ prop.className "rl-btn rl-btn-run"
-                prop.disabled running
-                prop.text (
-                  if reached >= stationCount then
-                    "Run it again"
-                  else
-                    "▶ Run the relay"
-                )
-                prop.onClick (fun _ ->
-                  setWebHashes (Array.create stationCount None)
-                  setPyHashes (Array.create stationCount None)
-                  setReached 0
-                  setRunning true) ]
-            Html.button
-              [ prop.className "rl-btn rl-btn-step"
-                prop.disabled (running || reached >= stationCount)
-                prop.text "Step ›"
-                prop.onClick (fun _ -> setReached (reached + 1)) ]
-            (if reached > 0 then
-               Html.button
-                 [ prop.className "rl-btn rl-btn-ghost"
-                   prop.text "Reset"
-                   prop.onClick (fun _ -> resetAll ()) ]
-             else
-               Html.none) ] ]
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, RelayEffect> list =
+  match msg with
+  | Msg.Start ->
+    let m = restart model true
+    m, [ Do(RelayEffect.Wait m.Run) ]
+  | Msg.Step when not model.Running -> advance model
+  | Msg.Step -> model, []
+  | Msg.Reset -> restart model false, []
+  | Msg.Advance run when run = model.Run && model.Running -> advance model
+  | Msg.Advance _ -> model, []
+  | Msg.WebHashed(run, s, h) when run = model.Run ->
+    { model with
+        WebHashes = Map.add s h model.WebHashes },
+    []
+  | Msg.WebHashed _ -> model, []
+  | Msg.LoadPython -> { model with PyPhase = PyPhase.Loading }, [ Do RelayEffect.EnsurePython ]
+  | Msg.PythonReady -> pumpPython { model with PyPhase = PyPhase.Ready }
+  | Msg.PythonFailed e ->
+    { model with
+        PyPhase = PyPhase.Failed e },
+    []
+  | Msg.PyHashed(run, s, h) ->
+    let settled = { model with PyBusy = false }
 
-  // ─── The relay track ──────────────────────────────────────────────────────
-  let stationCard (s: int) : ReactElement =
-    let st = stations.[s]
-    let slug = hostSlug st.Host
-    let isDone = reached > s
-    let isNext = reached = s
-
-    let stateLabel =
-      if isDone then "✓ done"
-      elif isNext && running then "running…"
-      elif isNext then "next"
-      else "queued"
-
-    let stateCls =
-      if isDone then "rl-station-done"
-      elif isNext then "rl-station-next"
-      else "rl-station-idle"
-
-    let defectBadge =
-      if st.Host = Host.DotNet && isDone then
-        match defectText with
-        | Some d ->
-          Html.div
-            [ prop.className "rl-assert"
-              prop.children
-                [ Html.span [ prop.className "rl-assert-mark"; prop.text "assertion" ]
-                  Html.span
-                    [ prop.className "rl-assert-text"
-                      prop.text (sprintf "caught placeholder “%s” → healed" d) ] ] ]
-        | None -> Html.none
-      else
-        Html.none
-
-    Html.div
-      [ prop.className (sprintf "rl-station rl-host-%s %s" slug stateCls)
-        prop.children
-          [ Html.div
-              [ prop.className "rl-station-head"
-                prop.children
-                  [ Html.span [ prop.className (sprintf "rl-badge rl-badge-%s" slug); prop.text st.Lang ]
-                    Html.span [ prop.className "rl-station-state"; prop.text stateLabel ] ] ]
-            Html.div [ prop.className "rl-station-title"; prop.text st.Title ]
-            Html.div
-              [ prop.className "rl-station-note"
-                prop.text (List.item (min s (opCount - 1)) ops).Note ]
-            defectBadge
-            Html.details
-              [ prop.className "rl-code-drawer"
-                prop.children
-                  [ Html.summary [ prop.text "show the code" ]
-                    Html.pre [ prop.className "rl-code"; prop.children [ Html.code [ prop.text st.Code ] ] ] ] ] ] ]
-
-  let track =
-    Html.div
-      [ prop.className "rl-track"
-        prop.children [ for s in 0 .. stationCount - 1 -> stationCard s ] ]
-
-  // ─── The chain ribbon (record hashes; Verify.chain) ───────────────────────
-  let ribbon =
-    Html.div
-      [ prop.className "rl-ribbon"
-        prop.children
-          [ Html.div
-              [ prop.className "rl-ribbon-links"
-                prop.children
-                  [ for i in 0 .. opCount - 1 do
-                      // A link shows once its owning station is reached.
-                      let owningStation =
-                        stations
-                        |> Array.findIndex (fun st -> st.OpsThrough > i && st.Host <> Host.Server)
-
-                      let visible = reached > owningStation
-                      let slug = hostSlug (recordHost i)
-
-                      Html.div
-                        [ prop.className (
-                            sprintf "rl-link rl-host-%s %s" slug (if visible then "rl-link-on" else "rl-link-off")
-                          )
-                          prop.title (sprintf "op %d · %s" (i + 1) (shortHash (List.item i records).Hash))
-                          prop.text (string (i + 1)) ] ] ]
-            (if reached >= stationCount then
-               Html.div
-                 [ prop.className (
-                     if chainOk then
-                       "rl-verify rl-verify-ok"
-                     else
-                       "rl-verify rl-verify-bad"
-                   )
-                   prop.children
-                     [ Html.span [ prop.className "rl-verify-mark"; prop.text (if chainOk then "✓" else "✗") ]
-                       Html.span
-                         [ prop.text (
-                             if chainOk then
-                               sprintf "Verify.chain · %d links intact" opCount
-                             else
-                               "Verify.chain failed"
-                           ) ] ] ]
-             else
-               Html.div
-                 [ prop.className "rl-verify rl-verify-pending"
-                   prop.text (sprintf "%d of %d hand-offs" reached stationCount) ]) ] ]
-
-  // ─── The parity seal (three independent hashers agree) ────────────────────
-  let sealRow (s: int) : ReactElement =
-    let managed = stationHash s
-    let web = webHashes.[s]
-    let py = pyHashes.[s]
-
-    let allAgree =
-      (web = Some managed)
-      && (match py with
-          | Some p -> p = managed
-          | None -> true)
-
-    let hashCell (label: string) (value: string option) (pendingNote: string) : ReactElement =
-      match value with
-      | Some h ->
-        let ok = h = managed
-
-        Html.div
-          [ prop.className "rl-seal-cell"
-            prop.children
-              [ Html.span [ prop.className "rl-seal-lang"; prop.text label ]
-                Html.code
-                  [ prop.className (
-                      if ok then
-                        "rl-seal-hash rl-seal-ok"
-                      else
-                        "rl-seal-hash rl-seal-bad"
-                    )
-                    prop.text (shortHash h) ] ] ]
-      | None ->
-        Html.div
-          [ prop.className "rl-seal-cell"
-            prop.children
-              [ Html.span [ prop.className "rl-seal-lang"; prop.text label ]
-                Html.span [ prop.className "rl-seal-pending"; prop.text pendingNote ] ] ]
-
-    Html.div
-      [ prop.className (
-          if allAgree then
-            "rl-seal-row rl-seal-row-ok"
-          else
-            "rl-seal-row"
-        )
-        prop.children
-          [ Html.div
-              [ prop.className "rl-seal-station"
-                prop.children
-                  [ Html.span
-                      [ prop.className (sprintf "rl-badge rl-badge-%s" (hostSlug stations.[s].Host))
-                        prop.text stations.[s].Lang ]
-                    Html.span [ prop.className "rl-seal-title"; prop.text stations.[s].Title ] ] ]
-            Html.div
-              [ prop.className "rl-seal-hashes"
-                prop.children
-                  [ hashCell "F# (managed)" (Some managed) ""
-                    hashCell "TS (Web Crypto)" web "computing…"
-                    hashCell
-                      "Python (hashlib)"
-                      py
-                      (match pyPhase with
-                       | PyPhase.Ready -> "computing…"
-                       | PyPhase.Loading -> "loading…"
-                       | _ -> "turn on →") ] ] ] ]
-
-  let seal =
-    Html.div
-      [ prop.className "rl-seal"
-        prop.children
-          [ Html.div
-              [ prop.className "rl-seal-head"
-                prop.children
-                  [ Html.h3 [ prop.className "rl-seal-title-h"; prop.text "Parity seal" ]
-                    Html.p
-                      [ prop.className "rl-seal-sub"
-                        prop.text
-                          "Each station's canonical wire head hash, recomputed by three independent SHA-256 implementations. They agree, byte for byte." ] ] ]
-            (if reached = 0 then
-               Html.p [ prop.className "rl-seal-empty"; prop.text "Run the relay to fill the seal." ]
-             else
-               Html.div
-                 [ prop.className "rl-seal-rows"
-                   prop.children [ for s in 0 .. reached - 1 -> sealRow s ] ]) ] ]
-
-  let pythonLaunch =
-    match pyPhase with
-    | PyPhase.NotLoaded ->
-      Html.button
-        [ prop.className "rl-py-btn"
-          prop.text "Add the Python host (hashlib, CPython/WASM)"
-          prop.onClick (fun _ ->
-            setPyPhase PyPhase.Loading
-            ensurePyCb (fun () -> setPyPhase PyPhase.Ready) (fun e -> setPyPhase (PyPhase.Failed e))) ]
-    | PyPhase.Loading -> Html.span [ prop.className "rl-py-note"; prop.text "Downloading CPython-on-WebAssembly…" ]
-    | PyPhase.Ready ->
-      Html.span
-        [ prop.className "rl-py-note rl-py-ready"
-          prop.text "CPython verifying in your browser ✓" ]
-    | PyPhase.Failed e ->
-      Html.button
-        [ prop.className "rl-py-btn"
-          prop.text ("Retry the Python host (" + e + ")")
-          prop.onClick (fun _ ->
-            setPyPhase PyPhase.Loading
-            ensurePyCb (fun () -> setPyPhase PyPhase.Ready) (fun e -> setPyPhase (PyPhase.Failed e))) ]
-
-  // ─── Station 4 delivery (crawlable document + email digest) ───────────────
-  let delivery =
-    if reached < stationCount then
-      Html.none
+    if run = model.Run then
+      pumpPython
+        { settled with
+            PyHashes = Map.add s h model.PyHashes }
     else
-      Html.div
-        [ prop.className "rl-delivery"
-          prop.children
-            [ Html.h3
-                [ prop.className "rl-delivery-h"
-                  prop.text "Delivered – one wire, two targets" ]
-              Html.div
-                [ prop.className "rl-delivery-grid"
-                  prop.children
-                    [ Html.div
-                        [ prop.className "rl-delivery-pane"
-                          prop.children
-                            [ Html.span
-                                [ prop.className "rl-delivery-tag"
-                                  prop.text "crawlable document (static markup – no client runtime)" ]
-                              Html.div
-                                [ prop.className "rl-doc-render"
-                                  prop.children [ Exhibit.renderStatic (treeAfter 4) ] ] ] ]
-                      Html.div
-                        [ prop.className "rl-delivery-pane"
-                          prop.children
-                            [ Html.span
-                                [ prop.className "rl-delivery-tag"
-                                  prop.text "email-safe digest (table-based, inline-styled)" ]
-                              Html.div [ prop.className "rl-email"; prop.dangerouslySetInnerHTML emailHtml ] ] ] ] ] ] ]
+      pumpPython settled
+  | Msg.PyHashFailed _ -> { model with PyBusy = false }, []
+  | Msg.NoOp -> model, []
 
-  // ─── Honesty ──────────────────────────────────────────────────────────────
-  let honesty =
-    Exhibit.honesty
-      "How honest is this?"
-      [ Html.li
-          [ prop.text
-              "The relay's spine is real: every hand-off is a genuine hash-chained op-record, folded through the shipped apply engine, and the shipped Verify.chain re-runs green over the whole chain. The .NET station's assertion genuinely scans the tree and the placeholder it reports is the one the AI left – the heal op is real repair, not a staged beat." ]
-        Html.li
-          [ prop.text
-              "The parity seal is the genuinely-polyglot part: each station's canonical wire head hash is recomputed by three independent SHA-256 implementations – the F# managed digest and TypeScript's Web Crypto always, Python's hashlib in CPython-on-WebAssembly on demand – and they agree, byte for byte." ]
-        Html.li
-          [ prop.text
-              "What is NOT claimed: the encode / apply / hash-chain engine is the real Fuaran.UI, compiled to JavaScript via Fable – one engine, not four shipped to the browser. The four station source panels are idiomatic per-host projections. The point the relay dramatises is that the wire, the op protocol, and the chain are host-neutral, so the artefact survives crossing runtimes – and the independent hashers prove the bytes really are the same." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "Your teams don't have to agree on a language to collaborate on an application. It is the same "
-                Html.a [ prop.href "#/pillar/wire"; prop.text "one-wire-many-worlds" ]
-                Html.text " thesis Rosetta shows at rest – here, in motion." ] ] ]
+// ─── The view ────────────────────────────────────────────────────────────────
 
-  Exhibit.frame
+let private hostTone (h: Host) : ToneVariant =
+  match h with
+  | Host.Python -> ToneVariant.Info
+  | Host.TypeScript -> ToneVariant.Brand
+  | Host.DotNet -> ToneVariant.Success
+  | Host.Server -> ToneVariant.Warning
+
+let private badge (id: string) (tone: ToneVariant) (label: string) : Node<Msg> =
+  Fuaran.badge id { Label = TextSource.Literal label } |> Node.withTone tone
+
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private controls (model: Model) : Node<Msg> =
+  let button make id label msg disabled =
+    make
+      id
+      { Defaults.button with
+          Label = TextSource.Literal label
+          OnClick = Action.dispatch msg
+          Disabled = (if disabled then Some(Binding.Static(Some true)) else None) }
+
+  row
+    "rl-controls"
+    [ yield
+        button
+          Fuaran.primaryButton
+          "rl-run"
+          (if model.Reached >= stationCount then
+             "Run it again"
+           else
+             "▶ Run the relay")
+          Msg.Start
+          model.Running
+      yield button Fuaran.secondaryButton "rl-step" "Step ›" Msg.Step (model.Running || model.Reached >= stationCount)
+      if model.Reached > 0 then
+        yield button Fuaran.tertiaryButton "rl-reset" "Reset" Msg.Reset false ]
+
+let private stationCard (model: Model) (s: int) : Node<Msg> =
+  let st = stations.[s]
+  let slug = hostSlug st.Host
+  let isDone = model.Reached > s
+  let isNext = model.Reached = s
+
+  let stateLabel, stateTone =
+    if isDone then
+      "✓ done", ToneVariant.Success
+    elif isNext && model.Running then
+      "running…", ToneVariant.Brand
+    elif isNext then
+      "next", ToneVariant.Default
+    else
+      "queued", ToneVariant.Subdued
+
+  let defect =
+    match st.Host, isDone, defectText with
+    | Host.DotNet, true, Some d ->
+      [ Fuaran.callout
+          ("rl-assert-" + slug)
+          { Defaults.callout with
+              Heading = Some(TextSource.Literal "assertion")
+              Body = TextSource.Literal(sprintf "caught placeholder “%s” → healed" d) }
+        |> Node.withTone ToneVariant.Warning ]
+    | _ -> []
+
+  Fuaran.card
+    ("rl-station-" + slug)
+    { Defaults.card with
+        Heading = Some(TextSource.Literal st.Title)
+        Children =
+          [ yield
+              row
+                ("rl-station-head-" + slug)
+                [ badge ("rl-badge-" + slug) (hostTone st.Host) st.Lang
+                  badge ("rl-state-" + slug) stateTone stateLabel ]
+            yield caption ("rl-station-note-" + slug) (List.item (min s (opCount - 1)) ops).Note
+            yield! defect
+            yield Exhibit.wireDrawerTree ("rl-code-" + slug) "show the code" st.Code ] }
+  |> Node.withAppearance (
+    if isDone || isNext then
+      Appearance.Outline
+    else
+      Appearance.Subtle
+  )
+
+let private track (model: Model) : Node<Msg> =
+  row "rl-track" [ for s in 0 .. stationCount - 1 -> stationCard model s ]
+
+let private ribbon (model: Model) : Node<Msg> =
+  let links =
+    [ for i in 0 .. opCount - 1 do
+        // A link shows once its owning station is reached.
+        let owningStation =
+          stations
+          |> Array.findIndex (fun st -> st.OpsThrough > i && st.Host <> Host.Server)
+
+        let visible = model.Reached > owningStation
+
+        badge
+          (sprintf "rl-link-%d" (i + 1))
+          (if visible then
+             hostTone (recordHost i)
+           else
+             ToneVariant.Subdued)
+          (string (i + 1))
+        |> Node.withTooltip (TextSource.Literal(sprintf "op %d · %s" (i + 1) (shortHash (List.item i records).Hash))) ]
+
+  let verdict =
+    if model.Reached >= stationCount then
+      badge
+        "rl-verify"
+        (if chainOk then
+           ToneVariant.Success
+         else
+           ToneVariant.Critical)
+        (if chainOk then
+           sprintf "✓ Verify.chain · %d links intact" opCount
+         else
+           "✗ Verify.chain failed")
+    else
+      caption "rl-verify" (sprintf "%d of %d hand-offs" model.Reached stationCount)
+
+  row "rl-ribbon" (links @ [ verdict ])
+
+[<Literal>]
+let private Agree = "agree"
+
+[<Literal>]
+let private Pending = "pending"
+
+[<Literal>]
+let private Differ = "differ"
+
+let private sealTones: Map<string, ToneVariant> =
+  Map.ofList
+    [ Agree, ToneVariant.Success
+      Pending, ToneVariant.Subdued
+      Differ, ToneVariant.Critical ]
+
+let private sealRow (model: Model) (s: int) : TextSource list =
+  let managed = stationHash s
+
+  let cell (value: string option) (pendingNote: string) =
+    match value with
+    | Some h when h = managed -> shortHash h
+    | Some h -> shortHash h + " ✗"
+    | None -> pendingNote
+
+  let web = Map.tryFind s model.WebHashes
+  let py = Map.tryFind s model.PyHashes
+
+  let verdict =
+    match web, py with
+    | Some w, _ when w <> managed -> Differ
+    | _, Some p when p <> managed -> Differ
+    | None, _ -> Pending
+    | Some _, _ -> Agree
+
+  let pyPending =
+    match model.PyPhase with
+    | PyPhase.Ready -> "computing…"
+    | PyPhase.Loading -> "loading…"
+    | _ -> "turn on below"
+
+  [ stations.[s].Lang + " – " + stations.[s].Title
+    shortHash managed
+    cell web "computing…"
+    cell py pyPending
+    verdict ]
+  |> List.map TextSource.Literal
+
+let private seal (model: Model) : Node<Msg> =
+  Exhibit.panelTree
+    "rl-seal"
+    "Parity seal"
+    "Each station's canonical wire head hash, recomputed by three independent SHA-256 implementations. They agree, byte for byte."
+    [ if model.Reached = 0 then
+        caption "rl-seal-empty" "Run the relay to fill the seal."
+      else
+        Fuaran.tableWithColumns
+          "rl-seal-table"
+          [ TableColumn.text "Station"
+            TableColumn.text "F# (managed)"
+            TableColumn.text "TS (Web Crypto)"
+            TableColumn.text "Python (hashlib)"
+            TableColumn.tonedPill "Verdict" sealTones ToneVariant.Default ]
+          { Defaults.table<Msg> with
+              Headers =
+                [ "Station"; "F# (managed)"; "TS (Web Crypto)"; "Python (hashlib)"; "Verdict" ]
+                |> List.map TextSource.Literal
+              Rows = [ for s in 0 .. model.Reached - 1 -> sealRow model s ] } ]
+
+let private pythonLaunch (model: Model) : Node<Msg> =
+  let launch label =
+    Fuaran.secondaryButton
+      "rl-py-btn"
+      { Defaults.button with
+          Label = TextSource.Literal label
+          OnClick = Action.dispatch Msg.LoadPython }
+
+  match model.PyPhase with
+  | PyPhase.NotLoaded -> launch "Add the Python host (hashlib, CPython/WASM)"
+  | PyPhase.Loading -> caption "rl-py-note" "Downloading CPython-on-WebAssembly…"
+  | PyPhase.Ready -> badge "rl-py-note" ToneVariant.Success "CPython verifying in your browser ✓"
+  | PyPhase.Failed e -> launch ("Retry the Python host (" + e + ")")
+
+let private delivered: Node<Msg> = treeAfter 4 |> Node.mapMsg (fun () -> Msg.NoOp)
+
+let private delivery (model: Model) : Node<Msg> list =
+  if model.Reached < stationCount then
+    []
+  else
+    [ Exhibit.panelTree
+        "rl-delivery"
+        "Delivered – one wire, two targets"
+        ""
+        [ row
+            "rl-delivery-grid"
+            [ Fuaran.card
+                "rl-delivery-doc"
+                { Defaults.card with
+                    Heading = Some(TextSource.Literal "crawlable document (static markup – no client runtime)")
+                    Children = [ delivered ] }
+              Fuaran.card
+                "rl-delivery-email"
+                { Defaults.card with
+                    Heading = Some(TextSource.Literal "email-safe digest (table-based, inline-styled)")
+                    Children =
+                      [ Exhibit.inlineDocumentTree
+                          "rl-email"
+                          "The delivered digest as an email client receives it: table-based, inline-styled, no script."
+                          emailHtml ] } ] ] ]
+
+let private honestyNotes: string list =
+  [ "The relay's spine is real: every hand-off is a genuine hash-chained op-record, folded through the shipped apply engine, and the shipped Verify.chain re-runs green over the whole chain. The .NET station's assertion genuinely scans the tree and the placeholder it reports is the one the AI left – the heal op is real repair, not a staged beat."
+    "The parity seal is the genuinely-polyglot part: each station's canonical wire head hash is recomputed by three independent SHA-256 implementations – the F# managed digest and TypeScript's Web Crypto always, Python's hashlib in CPython-on-WebAssembly on demand – and they agree, byte for byte."
+    "What is NOT claimed: the encode / apply / hash-chain engine is the real Fuaran.UI, compiled to JavaScript via Fable – one engine, not four shipped to the browser. The four station source panels are idiomatic per-host projections. The point the relay dramatises is that the wire, the op protocol, and the chain are host-neutral, so the artefact survives crossing runtimes – and the independent hashers prove the bytes really are the same."
+    "Your teams don't have to agree on a language to collaborate on an application. It is the same [one-wire-many-worlds](#/pillar/wire) thesis Rosetta shows at rest – here, in motion." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  Exhibit.frameTree
     "rl"
     "The Relay"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-rl"
       "Watch one app pass through four runtimes – authored in Python, edited by an AI on the TypeScript host, healed on .NET, delivered as a document and an email – and arrive with a verified, unbroken hash chain. Four languages played telephone; nothing was lost.")
-    [ controls
-      track
-      ribbon
-      seal
-      Html.div [ prop.className "rl-py-launch"; prop.children [ pythonLaunch ] ]
-      delivery ]
-    honesty
+    [ yield controls model
+      yield track model
+      yield ribbon model
+      yield seal model
+      yield pythonLaunch model
+      yield! delivery model ]
+    (Exhibit.honestyMarkdownTree "px-honesty-rl" "How honest is this?" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = RelayView()
+let private componentSpec: Component<string, Model, Msg, RelayEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

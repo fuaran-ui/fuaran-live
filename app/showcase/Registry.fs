@@ -110,6 +110,52 @@ let private rosettaManifest: ChildManifest =
         rosettaCallKind "rosetta/compute-go" ]
     Uses = [] }
 
+/// One first-party effect kind a page child declares in its manifest.
+let private pageKind (id: string) (shape: Shape) (clock: bool) (replies: string list) : EffectKind =
+  { Id = id
+    Shape = shape
+    Classes = Set.empty
+    Determinism = (if clock then Set.singleton Clock else Set.empty)
+    Answers = FirstParty
+    Replies = replies }
+
+let private pageManifest (id: string) (kinds: EffectKind list) : ChildManifest = { Id = id; Kinds = kinds; Uses = [] }
+
+let private sendManifest: ChildManifest =
+  pageManifest "send-me" [ pageKind "send/read-document" Shape.Call false [ "read" ] ]
+
+let private relayManifest: ChildManifest =
+  pageManifest
+    "relay"
+    [ pageKind "relay/hand-off" Shape.Call true [ "elapsed" ]
+      pageKind "relay/hash-web" Shape.Call false [ "ok" ]
+      pageKind "relay/ensure-python" Shape.Call true [ "ok"; "err" ]
+      pageKind "relay/hash-python" Shape.Call false [ "ok"; "err" ] ]
+
+let private kintsugiManifest: ChildManifest =
+  pageManifest
+    "kintsugi"
+    [ pageKind "kintsugi/read-senses" Shape.Call false [ "read" ]
+      pageKind "kintsugi/heal-beat" Shape.Call true [ "beat" ] ]
+
+let private notarisedManifest: ChildManifest =
+  pageManifest "notarised" [ pageKind "notarised/node-clicks" Shape.Stream false [ "clicked" ] ]
+
+let private goSessionsManifest: ChildManifest =
+  pageManifest
+    "go-sessions"
+    [ pageKind "go-sessions/fetch-replay" Shape.Call true [ "ok"; "err" ]
+      pageKind "go-sessions/byos" Shape.Call true [ "answer" ]
+      pageKind "go-sessions/autoplay" Shape.Stream true [ "tick" ] ]
+
+/// Evaluation is a shell destination, not a gallery page, so its manifest is
+/// registered beside the gallery's (`childManifests`) rather than in `pages`.
+let private evaluationManifest: ChildManifest =
+  pageManifest
+    "evaluation"
+    [ pageKind "evaluation/read-feed" Shape.Call true [ "read"; "failed" ]
+      pageKind "evaluation/poll" Shape.Stream true [ "tick" ] ]
+
 let private teleportManifest: ChildManifest =
   { Id = "teleport"
     Kinds =
@@ -176,7 +222,7 @@ let pages: Page list =
       None
       false
       "Click any element for its provenance; try to tamper with history and watch the hash chain catch you."
-      (legacy (fun () -> importValueDynamic Notarised.page))
+      (child notarisedManifest (fun () -> importValueDynamic Notarised.childBody))
     page
       "git-for-interfaces"
       "Git for Interfaces"
@@ -274,7 +320,7 @@ let pages: Page list =
       None
       false
       "One artefact, three ways: a crawlable document, an email-safe digest, and the live app – zero forks."
-      (legacy (fun () -> importValueDynamic Send.page))
+      (child sendManifest (fun () -> importValueDynamic Send.childBody))
     page
       "relay"
       "The Relay"
@@ -282,7 +328,7 @@ let pages: Page list =
       None
       false
       "One app crosses four runtimes – Python, TypeScript, .NET, server – and arrives with a verified, unbroken hash chain."
-      (legacy (fun () -> importValueDynamic Relay.page))
+      (child relayManifest (fun () -> importValueDynamic Relay.childBody))
     page
       "go-sessions"
       "Go Sessions – bring your own server"
@@ -290,7 +336,7 @@ let pages: Page list =
       None
       false
       "The same page, a new key: BYOK becomes BYOS. Play a recorded Go-server session with zero setup, or run one Go binary and drive the live session from the browser – validator reject and last-good-tree included."
-      (legacy (fun () -> importValueDynamic GoSessions.page))
+      (child goSessionsManifest (fun () -> importValueDynamic GoSessions.childBody))
 
     // ── 3. The machine can see the UI (10) ───────────────────────────────────
     page
@@ -300,7 +346,7 @@ let pages: Page list =
       None
       true
       "Sabotage the interface; watch it get healed – from structure, not screenshots."
-      (legacy (fun () -> importValueDynamic Kintsugi.page))
+      (child kintsugiManifest (fun () -> importValueDynamic Kintsugi.childBody))
     page
       "blind-surveyor"
       "The Blind Surveyor"
@@ -372,7 +418,7 @@ let pages: Page list =
       None
       false
       "One guest document framed three times with three different relaxations, reporting on itself — watch the sandbox bite. An embed that asks for nothing gets nothing: the wire-cheapest document is the safest one."
-      (legacy (fun () -> importValueDynamic Embedded.page))
+      (child (ChildManifest.usingHost "embedded" []) (fun () -> importValueDynamic Embedded.childBody))
     page
       "bounded-programs"
       "Bounded Programs as Data"
@@ -684,21 +730,41 @@ let pageById (id: string) : Page option =
 
 /// Manifests for all pure-Fuaran MVU child exhibits registered in `pages`.
 let childManifests: ChildManifest list =
-  pages
-  |> List.choose (fun d ->
-    match d.Target with
-    | PageTarget.Child(m, _) -> Some m
-    | PageTarget.Legacy _ -> None)
+  (pages
+   |> List.choose (fun d ->
+     match d.Target with
+     | PageTarget.Child(m, _) -> Some m
+     | PageTarget.Legacy _ -> None))
+  @ [ evaluationManifest ]
+
+/// A page's own egress declaration, laid by the shell over its render policy
+/// only while that page is the route (see `Exhibit.sameHostEmbed`): a child is
+/// drawn under its host's policy and cannot widen it itself.
+let pageEgress
+  (id: string)
+  : (Fuaran.UI.Renderer.Sanitize.EgressPolicy -> Fuaran.UI.Renderer.Sanitize.EgressPolicy) option =
+  match id with
+  | "embedded" -> Some Exhibit.sameHostEmbed
+  | _ -> None
+
+/// The evaluation destination, a pure-Fuaran MVU child outside the pillar index.
+let loadEvaluation () : JS.Promise<ChildBody<string, TreeView<obj>>> = importValueDynamic Evaluation.childBody
+
+/// The evaluation destination's routing target.
+let evaluationTarget: PageTarget =
+  PageTarget.Child(evaluationManifest, loadEvaluation)
 
 /// Lazy `ChildBody` loader for a pure-Fuaran MVU child exhibit by id.
 let tryChildLoader (id: string) : (unit -> JS.Promise<ChildBody<string, TreeView<obj>>>) option =
-  pageById id
-  |> Option.bind (fun d ->
-    match d.Target with
-    | PageTarget.Child(_, loadBody) -> Some loadBody
-    | PageTarget.Legacy _ -> None)
+  match id with
+  | "evaluation" -> Some loadEvaluation
+  | _ ->
+    pageById id
+    |> Option.bind (fun d ->
+      match d.Target with
+      | PageTarget.Child(_, loadBody) -> Some loadBody
+      | PageTarget.Legacy _ -> None)
 
-/// The two destinations outside the pillar index, loaded the same way.
-let loadEvaluation () : JS.Promise<ReactElement> = importValueDynamic Evaluation.page
+/// The one destination outside the pillar index still on the legacy bridge.
 
 let loadContact () : JS.Promise<ReactElement> = importValueDynamic Contact.page

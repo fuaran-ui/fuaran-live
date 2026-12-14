@@ -35,7 +35,7 @@ let private legacySlot (slotKey: string) (el: ReactElement) : Node<'msg> =
   Fuaran.custom slotKey LegacyModuleId LegacyComponentId (Map [ "key", JStr slotKey ]) None []
 
 /// Register the temporary legacy-ReactElement Custom bridge on a BrowserRuntime
-/// so compatibility wrappers (`panel`, `frame`, `honesty`, `ledeWith`) render
+/// so compatibility wrappers (`panel`, `frame`, `honesty`) render
 /// inside pure Fuaran trees without Feliz in this module.
 let registerLegacyBridgeOn (br: BrowserRuntime.BrowserRuntime) : unit =
 #if FABLE_COMPILER
@@ -94,6 +94,24 @@ let renderLiveWith (egress: Sanitize.EgressPolicy) (node: Node<obj>) : ReactElem
 /// own assets.
 let renderLive (node: Node<obj>) : ReactElement =
   renderLiveWith Sanitize.denyNonLocalEgress node
+
+// ─── Page-declared egress ────────────────────────────────────────────────────
+//
+// A pure child is drawn inside its host's `Mount`, and the renderer's guest
+// INHERITS the host's render policy: it cannot widen the egress it renders
+// under. A page that needs a destination the shell does not declare therefore
+// names it here, the registry attaches the declaration to the page
+// (`Registry.pageEgress`), and the shell lays it over its own policy only while
+// that page is the route. The page reads the same declaration for anything it
+// prints about the gate, so what it says and what the frames do cannot drift.
+
+[<Fable.Core.Emit("window.location.hostname")>]
+let private pageHostname: string = Fable.Core.Util.jsNative
+
+/// This origin's own host declared for the `Embed` class, over `egress`.
+let sameHostEmbed (egress: Sanitize.EgressPolicy) : Sanitize.EgressPolicy =
+  egress
+  |> Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost pageHostname) [ Sanitize.EgressClass.Embed ]
 
 /// One claim in a page's honesty section. `Verified` is a claim this page can
 /// demonstrate on screen; `Limit` is something the page does NOT do, said
@@ -194,6 +212,22 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
   |> Node.withSurface SurfaceRole.Region
   |> Node.withAppearance Appearance.Outline
 
+/// A self-contained HTML document a page projects (an email digest), shown as
+/// the bytes its recipient receives. The renderer's inline-document `Embed`
+/// would isolate and draw it, but under this site's Trusted Types policy the
+/// renderer's plain-string `srcdoc` is refused and the whole page unmounts, so
+/// the document is shown as source until the renderer mints it through its
+/// policy. Its one place, so both pages move back to the `Embed` together.
+let inlineDocumentTree (id: string) (title: string) (html: string) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.markdown (id + "-note") title |> Node.withRole StyleRole.Caption
+            Fuaran.codeBlock (id + "-source") "html" (html.Replace("><", ">\n<")) ] }
+
 /// Pure `Fuaran.UI` exhibit frame (`BoxRole.Section`, never `BoxRole.Main`).
 let frameTree
   (slug: string)
@@ -247,20 +281,6 @@ let panel (title: string) (note: string) (children: ReactElement list) : ReactEl
     children |> List.mapi (fun i el -> legacySlot (sprintf "%s:%d" prefix i) el)
 
   panelTree ("px-panel-" + keyHash title) title note childNodes |> renderStatic
-
-/// Rendered inline-children lede compatibility wrapper.
-let ledeWith (children: ReactElement list) : ReactElement =
-  let childNodes =
-    children |> List.mapi (fun i el -> legacySlot (sprintf "lw:%d" i) el)
-
-  Fuaran.box
-    "px-lede-with"
-    { Defaults.box<unit> with
-        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 4)
-        Role = BoxRole.Group
-        Children = childNodes }
-  |> Node.withRole StyleRole.Lede
-  |> renderStatic
 
 /// Rendered plain-text lede compatibility wrapper.
 let lede (text: string) : ReactElement =

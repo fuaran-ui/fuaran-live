@@ -14,13 +14,18 @@ module Fuaran.Showcase.Evaluation
 //  yet, or the feed can't be read, the page says so plainly – it never
 //  fabricates a score. "Read the numbers yourself, from the public source" beats
 //  "trust the demo". The feed carries a link to the public source of the numbers.
+//
+//  The view is a pure tree. The feed read is a command, the 60-second poll is a
+//  resource held for as long as the page is mounted, and each answer (with the
+//  time it was checked) arrives as a message and lives in the model.
 // ============================================================================
 
+open System
 open Fable.Core
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.UI.MVU
 open Fuaran.Live.Interop
 
 // ─── the published feed shape (see public/eval/README.md) ────────────────────
@@ -658,106 +663,139 @@ let private failedNode (reason: string) : Node<unit> =
         Body = TextSource.Literal(sprintf "Showing this rather than fabricated numbers: %s." reason) }
   |> Node.withTone ToneVariant.Subdued
 
-// ─── page (Feliz chrome around the Fuaran dashboard) ─────────────────────────
+// ─── the page ─────────────────────────────────────────────────────────────────
 
 let private shortSha (c: string) : string =
   if c = "" then "unknown" else c.Substring(0, min 7 c.Length)
 
-let private sourceLink (url: string) : ReactElement =
-  let href = if url = "" then "https://fuaran-ui.io" else url
+type private Model =
+  { Feed: FeedState
+    LastChecked: string
+    Basis: CostBasis }
 
-  Html.a
-    [ prop.className "ev-source"
-      prop.href href
-      prop.target "_blank"
-      prop.rel "noreferrer"
-      prop.text "Public source & methodology →" ]
+[<RequireQualifiedAccess>]
+type private Msg =
+  | CheckNow
+  | Read of FeedState * checkedAt: string
+  | SelectBasis of string
+  | NoOp
 
-[<ReactComponent>]
-let private EvaluationView () : ReactElement =
-  let state, setState = React.useState FeedState.Loading
-  let lastChecked, setChecked = React.useState ""
-  let basis, setBasis = React.useState CostBasis.Cold
+[<RequireQualifiedAccess>]
+type private EvalEffect = | ReadFeed
 
-  let load () =
-    fetchTextUncached
-      (feedUrl ())
-      (fun text ->
-        setState (parseFeed text)
-        setChecked (nowTime ()))
-      (fun err ->
-        setState (FeedState.Failed err)
-        setChecked (nowTime ()))
+[<RequireQualifiedAccess>]
+type private EvalResource = | Poll
 
-  // Live feed: fetch on mount, then poll every 60s; clear the timer on unmount.
-  React.useEffectOnce (fun () ->
-    load ()
-    let timer = setInterval load 60000
+/// How often the published feed is re-read while the page is open.
+[<Literal>]
+let private PollMs = 60000
 
-    { new System.IDisposable with
-        member _.Dispose() = clearInterval timer })
+let private inv (id: string) : Invocation =
+  { Kind = id
+    Args = None
+    Destination = Local }
 
-  // The cost basis is the reader's choice, so it is chrome rather than tree:
-  // the dashboard body renders through the no-dispatch resolver, and a control
-  // that pretended to be part of the tree could not act. It appears only when
-  // the published feed actually carries a cost-per-correct figure.
-  let basisToggle =
-    // A segmented control rather than two buttons carrying their state in a
-    // ●/○ glyph: the two options are one exclusive choice, so the control
-    // should show the choice space and mark the current option structurally.
-    // aria-pressed stays the accessible state; the modifier class is the
-    // visual one, matching the tablist convention elsewhere in the showcase.
-    let basisOption (b: CostBasis) (label: string) =
-      let isCurrent = basis = b
+let private handle (eff: EvalEffect) : Handled<Msg> =
+  match eff with
+  | EvalEffect.ReadFeed ->
+    { Invocation = inv "evaluation/read-feed"
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            fetchTextUncached
+              (feedUrl ())
+              (fun text -> deliver "read" (Msg.Read(parseFeed text, nowTime ())))
+              (fun err -> deliver "failed" (Msg.Read(FeedState.Failed err, nowTime ())))) }
 
-      Html.button
-        [ prop.className (
-            if isCurrent then
-              "ev-basis-option ev-basis-option-active"
-            else
-              "ev-basis-option"
-          )
-          prop.ariaPressed isCurrent
-          prop.text label
-          prop.onClick (fun _ -> setBasis b) ]
+let private startResource (_key: ResourceKey) (res: EvalResource) : Started<Msg> =
+  match res with
+  | EvalResource.Poll ->
+    { Invocation = inv "evaluation/poll"
+      Start =
+        fun emit ->
+          let timer = setInterval (fun () -> emit "tick" Msg.CheckNow) PollMs
 
-    match state with
-    | FeedState.Published r when hasCostPerCorrect r ->
-      Html.span
-        [ prop.className "ev-basis"
-          prop.children
-            [ Html.span [ prop.className "ev-basis-label"; prop.text "Cost basis" ]
-              Html.span
-                [ prop.className "ev-basis-group"
-                  prop.role "group"
-                  prop.ariaLabel "Cost basis"
-                  prop.children
-                    [ basisOption CostBasis.Cold "Cold-call"
-                      basisOption CostBasis.Cached "Cached-session" ] ] ] ]
-    | _ -> Html.none
+          { new IDisposable with
+              member _.Dispose() = clearInterval timer } }
 
-  let liveStrip =
-    Html.div
-      [ prop.className "ev-strip"
-        prop.children
-          [ Html.span
-              [ prop.className "ev-live"
-                prop.children
-                  [ Html.span [ prop.className "ev-live-dot" ]
-                    Html.text (
-                      if lastChecked = "" then
+let private init (_flags: string) : Model * Step<Msg, EvalEffect> list =
+  { Feed = FeedState.Loading
+    LastChecked = ""
+    Basis = CostBasis.Cold },
+  [ Do EvalEffect.ReadFeed ]
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, EvalEffect> list =
+  match msg with
+  | Msg.CheckNow -> model, [ Do EvalEffect.ReadFeed ]
+  | Msg.Read(feed, at) ->
+    { model with
+        Feed = feed
+        LastChecked = at },
+    []
+  | Msg.SelectBasis "cached" -> { model with Basis = CostBasis.Cached }, []
+  | Msg.SelectBasis _ -> { model with Basis = CostBasis.Cold }, []
+  | Msg.NoOp -> model, []
+
+let private basisOptions: SelectOption list =
+  [ ({ Value = "cold"
+       Label = TextSource.Literal "Cold-call" }
+    : SelectOption)
+    { Value = "cached"
+      Label = TextSource.Literal "Cached-session" } ]
+
+// The cost basis is the reader's choice: one exclusive choice, so a segmented
+// control that shows the choice space. It appears only when the published feed
+// actually carries a cost-per-correct figure.
+let private basisToggle (model: Model) : Node<Msg> list =
+  match model.Feed with
+  | FeedState.Published r when hasCostPerCorrect r ->
+    [ Fuaran.filters
+        "ev-basis"
+        [ { Name = "basis"
+            Label = TextSource.Literal "Cost basis"
+            Kind =
+              FormFieldKind.segmentedChoiceControl (
+                Binding.Static(Some basisOptions),
+                Binding.Static(
+                  Some(
+                    match model.Basis with
+                    | CostBasis.Cold -> "cold"
+                    | CostBasis.Cached -> "cached"
+                  )
+                ),
+                Option.defaultValue "" >> Msg.SelectBasis >> Action.dispatch
+              ) } ] ]
+  | _ -> []
+
+let private liveStrip (model: Model) : Node<Msg> =
+  Fuaran.box
+    "ev-strip"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 12)
+        Role = BoxRole.Group
+        Children =
+          [ yield
+              Fuaran.badge
+                "ev-live"
+                { Label =
+                    TextSource.Literal(
+                      if model.LastChecked = "" then
                         "Live feed · auto-refreshing"
                       else
-                        sprintf "Live feed · auto-refreshing · checked %s" lastChecked
-                    ) ] ]
-            basisToggle
-            Html.button
-              [ prop.className "ev-refresh"
-                prop.text "Check now"
-                prop.onClick (fun _ -> load ()) ] ] ]
+                        sprintf "Live feed · auto-refreshing · checked %s" model.LastChecked
+                    ) }
+              |> Node.withTone ToneVariant.Success
+            yield! basisToggle model
+            yield
+              Fuaran.secondaryButton
+                "ev-refresh"
+                { Defaults.button with
+                    Label = TextSource.Literal "Check now"
+                    OnClick = Action.dispatch Msg.CheckNow } ] }
 
-  let provenance, source =
-    match state with
+let private meta (model: Model) : Node<Msg> =
+  let provenance, sourceUrl =
+    match model.Feed with
     | FeedState.Published r ->
       let bits =
         [ if r.Generated <> "" then
@@ -766,40 +804,55 @@ let private EvaluationView () : ReactElement =
           if r.SuiteVersion <> "" then
             sprintf "suite v%s" r.SuiteVersion ]
 
-      Html.span [ prop.className "ev-prov"; prop.text (String.concat " · " bits) ], sourceLink r.SourceUrl
-    | _ -> Html.none, sourceLink ""
+      [ Fuaran.text "ev-prov" (String.concat " · " bits)
+        |> Node.withRole StyleRole.Caption ],
+      r.SourceUrl
+    | _ -> [], ""
 
-  let body =
-    match state with
-    | FeedState.Loading -> Exhibit.renderStatic (Fuaran.markdown "ev-loading" "_Reading the live results feed…_")
-    | FeedState.Awaiting m -> Exhibit.renderStatic (awaitingNode m)
-    | FeedState.Failed reason -> Exhibit.renderStatic (failedNode reason)
-    | FeedState.Published r -> Exhibit.renderStatic (dashboardTree basis r)
+  let href = if sourceUrl = "" then "https://fuaran-ui.io" else sourceUrl
 
-  Exhibit.frame
+  Fuaran.box
+    "ev-meta"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 12)
+        Role = BoxRole.Group
+        Children = provenance @ [ Fuaran.link "ev-source" href "Public source & methodology →" ] }
+
+let private body (model: Model) : Node<Msg> =
+  let tree =
+    match model.Feed with
+    | FeedState.Loading -> Fuaran.markdown "ev-loading" "_Reading the live results feed…_"
+    | FeedState.Awaiting m -> awaitingNode m
+    | FeedState.Failed reason -> failedNode reason
+    | FeedState.Published r -> dashboardTree model.Basis r
+
+  tree |> Node.mapMsg (fun () -> Msg.NoOp)
+
+let private honestyNotes: string list =
+  [ "Every number is read live from the published results feed – a static JSON artefact fetched in your browser and polled every 60 seconds. Nothing on this page is hand-entered, and there is no server in the loop."
+    "Until a run publishes, the page shows no figures at all – not placeholders. If the feed can't be read it says so, in grey. It never dresses up a missing or failing result as a pass."
+    "Cost per correct is shown with the publisher's own measurement note and undercount caveat, rendered word for word from the feed. A metric the run did not measure shows an em dash, not a zero."
+    "The link above goes to the public source and methodology, so the numbers are reproducible rather than asserted."
+    "The dashboard you're reading is itself a Fuaran tree, drawn by the same renderer as every demo – the metrics, the per-provider cards, all of it is UI-as-data." ]
+
+let private view (model: Model) : TreeView<Msg> =
+  Exhibit.frameTree
     "ev"
     "Evaluation results"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-ev"
       "How reliably does the Fuaran orchestrator turn a natural-language prompt into correct, conformant UI? These figures come straight from the evaluation suite – a fixed, public set of prompts scored across providers – and this page reads them live from the published results feed. Nothing here is hand-typed; when a new run publishes, the dashboard updates itself.")
-    [ liveStrip
-      Html.div [ prop.className "ev-meta"; prop.children [ provenance; source ] ]
-      body ]
-    (Exhibit.honesty
-      "How honest is this?"
-      [ Html.li
-          [ prop.text
-              "Every number is read live from the published results feed – a static JSON artefact fetched in your browser and polled every 60 seconds. Nothing on this page is hand-entered, and there is no server in the loop." ]
-        Html.li
-          [ prop.text
-              "Until a run publishes, the page shows no figures at all – not placeholders. If the feed can't be read it says so, in grey. It never dresses up a missing or failing result as a pass." ]
-        Html.li
-          [ prop.text
-              "Cost per correct is shown with the publisher's own measurement note and undercount caveat, rendered word for word from the feed. A metric the run did not measure shows an em dash, not a zero." ]
-        Html.li
-          [ prop.text
-              "The link above goes to the public source and methodology, so the numbers are reproducible rather than asserted." ]
-        Html.li
-          [ prop.text
-              "The dashboard you're reading is itself a Fuaran tree, drawn by the same renderer as every demo – the metrics, the per-provider cards, all of it is UI-as-data." ] ])
+    [ liveStrip model; meta model; body model ]
+    (Exhibit.honestyMarkdownTree "px-honesty-ev" "How honest is this?" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = EvaluationView()
+let private componentSpec: Component<string, Model, Msg, EvalEffect, EvalResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map [ ResourceKey [ "poll" ], EvalResource.Poll ]
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase handle startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

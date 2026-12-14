@@ -441,7 +441,7 @@ let pageKey (route: Route) : string option =
 /// Whether `key` resolves to a pure-Fuaran MVU child or a legacy ReactElement.
 let targetOfKey (key: string) : Registry.PageTarget option =
   match key with
-  | "evaluation" -> Some(Registry.PageTarget.Legacy Registry.loadEvaluation)
+  | "evaluation" -> Some Registry.evaluationTarget
   | "contact" -> Some(Registry.PageTarget.Legacy Registry.loadContact)
   | id -> Registry.pageById id |> Option.map _.Target
 

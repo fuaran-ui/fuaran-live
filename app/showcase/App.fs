@@ -185,7 +185,7 @@ let private composition: Composition<string, HostModel, HostMsg, HostEffect, Hos
       Get = _.Children
       Set = fun c m -> { m with Children = c }
       Flags = fun m id -> showcaseHost.ScopeOf(id, ChildrenState.incarnation id m.Children + 1)
-      Admit = fun m id -> m.Route = Pages.DemoPage id
+      Admit = fun m id -> Pages.pageKey m.Route = Some id
       OnUninitialised = UninitialisedPolicy.Refuse
       OnInitFailed = fun _ _ -> [] }
 
@@ -225,14 +225,14 @@ let private enterRoute (nextRoute: Pages.Route) (model: HostModel) : HostModel *
     model, []
   else
     let afterLeave =
-      match model.Route with
-      | Pages.DemoPage prevId ->
+      match Pages.pageKey model.Route with
+      | Some prevId ->
         match Pages.targetOfKey prevId with
         | Some(Registry.PageTarget.Child _) ->
           { model with
               Children = ChildrenState.drop prevId model.Children }
         | _ -> model
-      | _ -> model
+      | None -> model
 
     startRoute nextRoute { afterLeave with Route = nextRoute }
 
@@ -277,7 +277,7 @@ let private update (stamp: Stamp) (msg: HostMsg) (model: HostModel) : HostModel 
 
 // ─── resources & effect performers ──────────────────────────────────────────
 
-let private childIsLive (model: HostModel) (id: string) : bool = model.Route = Pages.DemoPage id
+let private childIsLive (model: HostModel) (id: string) : bool = Pages.pageKey model.Route = Some id
 
 let private resources (model: HostModel) : Map<ResourceKey, HostResource> =
   let hostResources =
@@ -482,6 +482,18 @@ let private mainContent (model: HostModel) : Node<HostMsg> =
         | None -> Pages.loadingTree ("ds-loading-" + key)
       | None -> Pages.notFoundTree key
 
+/// The host-furnished source naming the page the route shows, which the render
+/// context reads to apply that page's own egress declaration.
+[<Literal>]
+let private RoutePageKey = "ds.route-page"
+
+let private routeSources (route: Pages.Route) : BindingSources =
+  match Pages.pageKey route with
+  | Some key ->
+    { BindingSources.empty with
+        State = Map.ofList [ RoutePageKey, box key ] }
+  | None -> BindingSources.empty
+
 let private view (model: HostModel) : TreeView<HostMsg> =
   Fuaran.box
     "ds-shell"
@@ -504,12 +516,25 @@ let private view (model: HostModel) : TreeView<HostMsg> =
                   Role = BoxRole.Section
                   Children = [ Conformance.panel model.Conformance ] }
             Pages.footerTree () ] }
-  |> TreeView.ofTree
+  |> TreeView.create (routeSources model.Route)
 
+/// The shell's policy, with the active page's own egress declaration laid over
+/// it (`Registry.pageEgress`) while that page is the route. `showcaseRenderPolicy`
+/// itself is never widened: leaving the page drops the declaration.
 let private configureRenderContext (ctx: Render.RenderContext<HostMsg>) : Render.RenderContext<HostMsg> =
+  let policy =
+    match
+      Map.tryFind RoutePageKey ctx.Sources.State
+      |> Option.bind (unbox<string> >> Registry.pageEgress)
+    with
+    | Some declare ->
+      { showcaseRenderPolicy with
+          Egress = declare showcaseRenderPolicy.Egress }
+    | None -> showcaseRenderPolicy
+
   { ctx with
       Runtime = childRuntime
-      Policy = showcaseRenderPolicy }
+      Policy = policy }
 
 let private showcaseComponent: Component<string, HostModel, HostMsg, HostEffect, HostResource, TreeView<HostMsg>> =
   { Init = init

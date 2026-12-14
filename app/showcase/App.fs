@@ -482,6 +482,18 @@ let private mainContent (model: HostModel) : Node<HostMsg> =
         | None -> Pages.loadingTree ("ds-loading-" + key)
       | None -> Pages.notFoundTree key
 
+/// The host-furnished source naming the page the route shows, which the render
+/// context reads to apply that page's own egress declaration.
+[<Literal>]
+let private RoutePageKey = "ds.route-page"
+
+let private routeSources (route: Pages.Route) : BindingSources =
+  match Pages.pageKey route with
+  | Some key ->
+    { BindingSources.empty with
+        State = Map.ofList [ RoutePageKey, box key ] }
+  | None -> BindingSources.empty
+
 let private view (model: HostModel) : TreeView<HostMsg> =
   Fuaran.box
     "ds-shell"
@@ -504,12 +516,25 @@ let private view (model: HostModel) : TreeView<HostMsg> =
                   Role = BoxRole.Section
                   Children = [ Conformance.panel model.Conformance ] }
             Pages.footerTree () ] }
-  |> TreeView.ofTree
+  |> TreeView.create (routeSources model.Route)
 
+/// The shell's policy, with the active page's own egress declaration laid over
+/// it (`Registry.pageEgress`) while that page is the route. `showcaseRenderPolicy`
+/// itself is never widened: leaving the page drops the declaration.
 let private configureRenderContext (ctx: Render.RenderContext<HostMsg>) : Render.RenderContext<HostMsg> =
+  let policy =
+    match
+      Map.tryFind RoutePageKey ctx.Sources.State
+      |> Option.bind (unbox<string> >> Registry.pageEgress)
+    with
+    | Some declare ->
+      { showcaseRenderPolicy with
+          Egress = declare showcaseRenderPolicy.Egress }
+    | None -> showcaseRenderPolicy
+
   { ctx with
       Runtime = childRuntime
-      Policy = showcaseRenderPolicy }
+      Policy = policy }
 
 let private showcaseComponent: Component<string, HostModel, HostMsg, HostEffect, HostResource, TreeView<HostMsg>> =
   { Init = init

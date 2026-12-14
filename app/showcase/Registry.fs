@@ -372,7 +372,7 @@ let pages: Page list =
       None
       false
       "One guest document framed three times with three different relaxations, reporting on itself — watch the sandbox bite. An embed that asks for nothing gets nothing: the wire-cheapest document is the safest one."
-      (legacy (fun () -> importValueDynamic Embedded.page))
+      (child (ChildManifest.usingHost "embedded" []) (fun () -> importValueDynamic Embedded.childBody))
     page
       "bounded-programs"
       "Bounded Programs as Data"
@@ -689,6 +689,16 @@ let childManifests: ChildManifest list =
     match d.Target with
     | PageTarget.Child(m, _) -> Some m
     | PageTarget.Legacy _ -> None)
+
+/// A page's own egress declaration, laid by the shell over its render policy
+/// only while that page is the route (see `Exhibit.sameHostEmbed`): a child is
+/// drawn under its host's policy and cannot widen it itself.
+let pageEgress
+  (id: string)
+  : (Fuaran.UI.Renderer.Sanitize.EgressPolicy -> Fuaran.UI.Renderer.Sanitize.EgressPolicy) option =
+  match id with
+  | "embedded" -> Some Exhibit.sameHostEmbed
+  | _ -> None
 
 /// Lazy `ChildBody` loader for a pure-Fuaran MVU child exhibit by id.
 let tryChildLoader (id: string) : (unit -> JS.Promise<ChildBody<string, TreeView<obj>>>) option =

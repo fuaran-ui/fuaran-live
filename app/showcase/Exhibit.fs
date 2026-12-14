@@ -95,6 +95,24 @@ let renderLiveWith (egress: Sanitize.EgressPolicy) (node: Node<obj>) : ReactElem
 let renderLive (node: Node<obj>) : ReactElement =
   renderLiveWith Sanitize.denyNonLocalEgress node
 
+// ─── Page-declared egress ────────────────────────────────────────────────────
+//
+// A pure child is drawn inside its host's `Mount`, and the renderer's guest
+// INHERITS the host's render policy: it cannot widen the egress it renders
+// under. A page that needs a destination the shell does not declare therefore
+// names it here, the registry attaches the declaration to the page
+// (`Registry.pageEgress`), and the shell lays it over its own policy only while
+// that page is the route. The page reads the same declaration for anything it
+// prints about the gate, so what it says and what the frames do cannot drift.
+
+[<Fable.Core.Emit("window.location.hostname")>]
+let private pageHostname: string = Fable.Core.Util.jsNative
+
+/// This origin's own host declared for the `Embed` class, over `egress`.
+let sameHostEmbed (egress: Sanitize.EgressPolicy) : Sanitize.EgressPolicy =
+  egress
+  |> Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost pageHostname) [ Sanitize.EgressClass.Embed ]
+
 /// One claim in a page's honesty section. `Verified` is a claim this page can
 /// demonstrate on screen; `Limit` is something the page does NOT do, said
 /// plainly.

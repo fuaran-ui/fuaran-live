@@ -19,12 +19,12 @@ module Fuaran.Showcase.BlindSurveyor
 //  still shuttered; lifting the shutter only reveals what the data already knew.
 // ============================================================================
 
+open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.LayoutObserver
 
 module LFlags = Fuaran.UI.LayoutObserver.Flags
@@ -135,190 +135,252 @@ let private inspectJson (o: Observed) : string =
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private BlindSurveyorView () : ReactElement =
-  // The rig width (px), whether the blind fix has been applied, and the shutter.
-  let rigWidth, setRigWidth = React.useState 960
-  let patched, setPatched = React.useState false
-  let blackout, setBlackout = React.useState false
-  let observed, setObserved = React.useState emptyObserved
+let private initialWidth = 960
 
-  // Re-measure after every render that changes the tree or the rig width. A
-  // synchronous `getComputedStyle` read forces a style/layout recalc, so no
-  // rAF/timer is needed (a rAF inside an effect no-ops in a throttled tab).
-  React.useEffect ((fun () -> setObserved (observeGrid ())), [| box rigWidth; box patched |])
+type private Model =
+  {
+    /// The rig width (px).
+    RigWidth: int
+    /// Whether the blind fix has been applied.
+    Patched: bool
+    Blackout: bool
+    /// The geometry as last measured, and the (width, patched) it was read at.
+    Observed: Observed
+    Run: int
+  }
 
-  let reset () : unit =
-    setBlackout false
-    setPatched false
-    setRigWidth 960
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetWidth of float
+  | ToggleShutter
+  | Fix
+  | Reset
+  | Measured of run: int * Observed
+  | NoOp
 
-  let stage =
-    Html.div
-      [ prop.className "bs-stage-wrap"
-        prop.children
-          [ Html.div
-              [ prop.className "bs-stage"
-                prop.style [ style.width (length.px rigWidth) ]
-                prop.children
-                  [ Render.renderWithSources BindingResolver.empty ignore (appTree patched)
-                    |> Rendered.toReact ] ]
-            (if blackout then
-               Html.div
-                 [ prop.className "bs-shutter"
-                   prop.children
-                     [ Html.span
-                         [ prop.className "bs-shutter-label"
-                           prop.text "preview shuttered – measurement continues" ] ] ]
-             else
-               Html.none) ] ]
+[<RequireQualifiedAccess>]
+type private SurveyEffect =
+  /// Measure the grid once the stage has painted at the current rig width.
+  | Measure of run: int
 
-  let rig =
-    Html.div
-      [ prop.className "bs-rig"
-        prop.children
-          [ Html.div
-              [ prop.className "bs-rig-head"
-                prop.children
-                  [ Html.span [ prop.className "bs-rig-label"; prop.text "Viewport rig" ]
-                    Html.span [ prop.className "bs-rig-width"; prop.text (sprintf "%d px" rigWidth) ] ] ]
-            Html.input
-              [ prop.className "bs-rig-slider"
-                prop.type' "range"
-                prop.min 320
-                prop.max 1040
-                prop.value rigWidth
-                prop.onChange (fun (v: string) -> setRigWidth (int v)) ] ] ]
+// Two animation frames: the first lands after React commits the stage, the
+// second after the browser has laid it out.
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
 
-  let ledger =
-    Html.div
-      [ prop.className "bs-ledger"
-        prop.children
-          [ Html.div
-              [ prop.className "bs-ledger-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className "bs-ledger-title"
-                        prop.text "Layout ledger – read, not looked at" ] ] ]
-            Html.div
-              [ prop.className "bs-ledger-cols"
-                prop.children
-                  [ Html.span [ prop.className "bs-ledger-col-h"; prop.text "declared" ]
-                    Html.span [ prop.className "bs-ledger-col-h"; prop.text "observed" ] ] ]
-            Html.div
-              [ prop.className (
-                  if observed.Overflow then
-                    "bs-row bs-row-bad"
+let private handle (eff: SurveyEffect) : Handled<Msg> =
+  match eff with
+  | SurveyEffect.Measure run ->
+    { Invocation =
+        { Kind = "blind-surveyor/measure"
+          Args = Some(string run)
+          Destination = Local }
+      Perform =
+        fun _ -> Reply(fun deliver -> afterPaint (fun () -> deliver "measured" (Msg.Measured(run, observeGrid ())))) }
+
+/// Every change to the tree or the rig re-measures it.
+let private remeasure (model: Model) : Model * Step<Msg, SurveyEffect> list =
+  let run = model.Run + 1
+  { model with Run = run }, [ Do(SurveyEffect.Measure run) ]
+
+let private init (_flags: string) : Model * Step<Msg, SurveyEffect> list =
+  remeasure
+    { RigWidth = initialWidth
+      Patched = false
+      Blackout = false
+      Observed = emptyObserved
+      Run = 0 }
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, SurveyEffect> list =
+  match msg with
+  | Msg.SetWidth w -> remeasure { model with RigWidth = int w }
+  | Msg.ToggleShutter ->
+    { model with
+        Blackout = not model.Blackout },
+    []
+  | Msg.Fix -> remeasure { model with Patched = true }
+  | Msg.Reset ->
+    remeasure
+      { model with
+          RigWidth = initialWidth
+          Patched = false
+          Blackout = false }
+  | Msg.Measured(run, o) when run = model.Run -> { model with Observed = o }, []
+  | Msg.Measured _ -> model, []
+  | Msg.NoOp -> model, []
+
+// The stage is sized by a container-scoped custom property the page's own rule
+// reads, and the shutter is a box laid over it; both are marked by attribute.
+[<Literal>]
+let private WidthVar = "--fuaran-bs-rig-width"
+
+let private stage (model: Model) : Node<Msg> =
+  let shutter =
+    Fuaran.box
+      "bs-shutter"
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+          Role = BoxRole.Group
+          Children = [ Fuaran.text "bs-shutter-label" "preview shuttered – measurement continues" ] }
+    |> Node.withExtraAttribute "data-bs-shutter" "true"
+
+  Fuaran.box
+    "bs-stage-wrap"
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Group
+        Children =
+          [ yield
+              Fuaran.box
+                "bs-stage"
+                { Defaults.box<Msg> with
+                    Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                    Role = BoxRole.Group
+                    Children = [ appTree model.Patched |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+              |> Node.withExtraAttribute "data-bs-stage" "true"
+            if model.Blackout then
+              yield shutter ] }
+  // The scope sits on the wrap so the stage inside it inherits the width.
+  |> Fuaran.withThemeScope [ WidthVar, sprintf "%dpx" model.RigWidth ]
+  |> Node.withExtraAttribute "data-bs-stage-wrap" "true"
+
+let private rig (model: Model) : Node<Msg> =
+  Fuaran.filters
+    "bs-rig"
+    [ { Name = "rig-width"
+        Label = TextSource.Literal(sprintf "Viewport rig – %d px" model.RigWidth)
+        Kind =
+          FormFieldKind.sliderControl (
+            Binding.Static(Some(float model.RigWidth)),
+            320.0,
+            1040.0,
+            Msg.SetWidth >> Action.dispatch,
+            10.0,
+            "px"
+          ) } ]
+
+let private ledger (model: Model) : Node<Msg> =
+  let o = model.Observed
+
+  let measure =
+    if o.Found then
+      sprintf "scroll %.0f · client %.0f" o.ScrollW o.ClientW
+    else
+      "–"
+
+  Exhibit.panelTree
+    "bs-ledger"
+    "Layout ledger – read, not looked at"
+    ""
+    [ Fuaran.tableWithColumns
+        "bs-ledger-table"
+        [ TableColumn.text "node"
+          TableColumn.text "declared"
+          TableColumn.text "observed"
+          TableColumn.tonedPill
+            "flag"
+            (Map [ "OverflowHorizontal", ToneVariant.Critical; "fits ✓", ToneVariant.Success ])
+            ToneVariant.Default ]
+        { Defaults.table<Msg> with
+            Headers = [ "node"; "declared"; "observed"; "flag" ] |> List.map TextSource.Literal
+            Rows =
+              [ [ TextSource.Literal "bs-grid"
+                  TextSource.Literal(declaredText model.Patched)
+                  TextSource.Literal measure
+                  TextSource.Literal(if o.Overflow then "OverflowHorizontal" else "fits ✓") ] ] } ]
+
+let private blindPanel (model: Model) : Node<Msg> =
+  Exhibit.panelTree
+    "bs-blind"
+    "Ask the machine – screen blacked out"
+    ""
+    [ if model.Blackout then
+        Fuaran.codeBlock "bs-inspect" "text" (inspectJson model.Observed)
+
+        Fuaran.callout
+          "bs-blind-verdict"
+          { Defaults.callout with
+              Body =
+                TextSource.Literal(
+                  if model.Observed.Overflow then
+                    "“bs-grid overflows – its four fixed tracks need more width than the rig gives.” No pixels were consulted; there were none."
                   else
-                    "bs-row bs-row-ok"
-                )
-                prop.children
-                  [ Html.span [ prop.className "bs-node-id"; prop.text "bs-grid" ]
-                    Html.span [ prop.className "bs-declared"; prop.text (declaredText patched) ]
-                    Html.span
-                      [ prop.className "bs-observed"
-                        prop.children
-                          [ Html.span
-                              [ prop.className "bs-measure"
-                                prop.text (
-                                  if observed.Found then
-                                    sprintf "scroll %.0f · client %.0f" observed.ScrollW observed.ClientW
-                                  else
-                                    "–"
-                                ) ]
-                            (if observed.Overflow then
-                               Html.code [ prop.className "bs-flag"; prop.text "OverflowHorizontal" ]
-                             else
-                               Html.span [ prop.className "bs-flag-ok"; prop.text "fits ✓" ]) ] ] ] ] ] ]
+                    "“bs-grid fits at this width.” Answered from the measured geometry, screen still black."
+                ) }
+        |> Node.withTone (
+          if model.Observed.Overflow then
+            ToneVariant.Critical
+          else
+            ToneVariant.Success
+        )
+      else
+        Fuaran.markdown
+          "bs-blind-hint"
+          "Shutter the preview, then ask whether it fits. The answer comes from the geometry, with no pixels on screen."
+        |> Node.withRole StyleRole.Caption ]
 
-  let blindPanel =
-    Html.div
-      [ prop.className "bs-blind"
-        prop.children
-          [ Html.div
-              [ prop.className "bs-blind-head"
-                prop.text "Ask the machine – screen blacked out" ]
-            (if blackout then
-               Html.pre
-                 [ prop.className "bs-inspect"
-                   prop.children [ Html.code [ prop.text (inspectJson observed) ] ] ]
-             else
-               Html.p
-                 [ prop.className "bs-blind-hint"
-                   prop.text
-                     "Shutter the preview, then ask whether it fits. The answer comes from the geometry, with no pixels on screen." ])
-            (if blackout then
-               Html.p
-                 [ prop.className "bs-blind-verdict"
-                   prop.text (
-                     if observed.Overflow then
-                       "“bs-grid overflows – its four fixed tracks need more width than the rig gives.” No pixels were consulted; there were none."
-                     else
-                       "“bs-grid fits at this width.” Answered from the measured geometry, screen still black."
-                   ) ]
-             else
-               Html.none) ] ]
+let private controls (model: Model) : Node<Msg> =
+  let button (id: string) make (label: string) (enabled: bool) (msg: Msg) : Node<Msg> =
+    make
+      id
+      { Defaults.button<Msg> with
+          Label = TextSource.Literal label
+          Disabled = (if enabled then None else Some(Binding.Static(Some true)))
+          OnClick = Action.dispatch msg }
 
-  let controls =
-    Html.div
-      [ prop.className "bs-controls"
-        prop.children
-          [ Html.button
-              [ prop.className "bs-btn"
-                prop.text (
-                  if blackout then
-                    "Lift the shutter"
-                  else
-                    "Black out the preview"
-                )
-                prop.onClick (fun _ -> setBlackout (not blackout)) ]
-            Html.button
-              [ prop.className "bs-btn"
-                prop.disabled (patched || not observed.Overflow)
-                prop.text "Apply the blind fix"
-                prop.onClick (fun _ -> setPatched true) ]
-            (if patched || rigWidth <> 960 || blackout then
-               Html.button
-                 [ prop.className "bs-btn bs-btn-ghost"
-                   prop.text "Reset"
-                   prop.onClick (fun _ -> reset ()) ]
-             else
-               Html.none) ] ]
+  Fuaran.box
+    "bs-controls"
+    { Defaults.box<Msg> with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+        Role = BoxRole.Group
+        Children =
+          [ yield
+              button
+                "bs-shutter-btn"
+                Fuaran.primaryButton
+                (if model.Blackout then
+                   "Lift the shutter"
+                 else
+                   "Black out the preview")
+                true
+                Msg.ToggleShutter
+            yield
+              button
+                "bs-fix-btn"
+                Fuaran.secondaryButton
+                "Apply the blind fix"
+                (not model.Patched && model.Observed.Overflow)
+                Msg.Fix
+            if model.Patched || model.RigWidth <> initialWidth || model.Blackout then
+              yield button "bs-reset-btn" Fuaran.tertiaryButton "Reset" true Msg.Reset ] }
 
-  let honesty =
-    Exhibit.honesty
-      "No pixels were consulted"
-      [ Html.li
-          [ prop.text
-              "The observed column is real: the node's scroll/client width is measured from the laid-out DOM and fed to the shipped LayoutObserver derivation, which returns a typed OverflowHorizontal flag – the same signal the orchestrator's inspect_layout tool reads." ]
-        Html.li
-          [ prop.text
-              "The blackout is an opaque overlay: it hides the pixels but leaves the element in layout, so measurement is identical shuttered or not. The answer during the blackout is computed from those live numbers, not a screenshot." ]
-        Html.li
-          [ prop.text
-              "The blind fix swaps the grid to a wrapping track template – a real layout change; the observed column goes green before the shutter lifts. On a phone-width browser the responsive renderer already wraps the grid, so the overflow is a desktop-rig demonstration of the observer, caught before any breakpoint." ]
-        Html.li
-          [ prop.children
-              [ Html.text "This is the layout half of the "
-                Html.a [ prop.href "#/pillar/machine"; prop.text "machine-can-see-the-UI" ]
-                Html.text " story – geometry as typed data on both ends." ] ] ]
+let private honestyNotes: string list =
+  [ "The observed column is real: the node's scroll/client width is measured from the laid-out DOM and fed to the shipped LayoutObserver derivation, which returns a typed OverflowHorizontal flag – the same signal the orchestrator's inspect_layout tool reads."
+    "The blackout is an opaque overlay: it hides the pixels but leaves the element in layout, so measurement is identical shuttered or not. The answer during the blackout is computed from those live numbers, not a screenshot."
+    "The blind fix swaps the grid to a wrapping track template – a real layout change; the observed column goes green before the shutter lifts. On a phone-width browser the responsive renderer already wraps the grid, so the overflow is a desktop-rig demonstration of the observer, caught before any breakpoint."
+    "This is the layout half of the [machine-can-see-the-UI](#/pillar/machine) story – geometry as typed data on both ends." ]
 
-  Exhibit.frame
+let private view (model: Model) : TreeView<Msg> =
+  Exhibit.frameTree
     "bs"
     "The Blind Surveyor"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-bs"
       "Black out the screen and ask whether the dashboard fits on a phone. It answers – naming the node that overflows – because layout in Fuaran is read, not looked at.")
-    [ Html.div
-        [ prop.className "bs-split"
-          prop.children
-            [ Html.div
-                [ prop.className "bs-preview-col"
-                  prop.children
-                    [ Html.h3 [ prop.className "bs-col-title"; prop.text "The survey" ]
-                      rig
-                      stage ] ]
-              Html.div [ prop.className "bs-data-col"; prop.children [ ledger; blindPanel ] ] ] ]
-      controls ]
-    honesty
+    [ Exhibit.panelTree "bs-survey" "The survey" "" [ rig model; stage model ]
+      ledger model
+      blindPanel model
+      controls model ]
+    (Exhibit.honestyMarkdownTree "px-honesty-bs" "No pixels were consulted" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = BlindSurveyorView()
+let private componentSpec: Component<string, Model, Msg, SurveyEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

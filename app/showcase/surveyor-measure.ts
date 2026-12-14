@@ -22,7 +22,7 @@ interface NodeGeom {
 // entry back with the `?` dynamic accessor.
 export function measureNodes(ids: string[]): Record<string, NodeGeom> {
   const out: Record<string, NodeGeom> = {};
-  const stageEl = document.querySelector('.bs-stage') as HTMLElement | null;
+  const stageEl = document.querySelector('[data-bs-stage]') as HTMLElement | null;
 
   for (const id of ids) {
     // The addressable node ([data-fuaran-node-id]) is a display:block wrapper;

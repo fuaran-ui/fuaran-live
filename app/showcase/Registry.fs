@@ -151,6 +151,9 @@ let private goSessionsManifest: ChildManifest =
 let private typedQuestionManifest: ChildManifest =
   pageManifest "typed-question" [ pageKind "typed-question/clock" Shape.Stream true [ "tick" ] ]
 
+let private blindSurveyorManifest: ChildManifest =
+  pageManifest "blind-surveyor" [ pageKind "blind-surveyor/measure" Shape.Call false [ "measured" ] ]
+
 /// Evaluation is a shell destination, not a gallery page, so its manifest is
 /// registered beside the gallery's (`childManifests`) rather than in `pages`.
 let private evaluationManifest: ChildManifest =
@@ -357,7 +360,7 @@ let pages: Page list =
       None
       false
       "Black out the screen; the machine still knows what overflows on a phone – layout is read, not looked at."
-      (legacy (fun () -> importValueDynamic BlindSurveyor.page))
+      (child blindSurveyorManifest (fun () -> importValueDynamic BlindSurveyor.childBody))
     page
       "unit-test"
       "Unit-Test Your UI"

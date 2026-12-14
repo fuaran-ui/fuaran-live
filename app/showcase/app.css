@@ -1309,232 +1309,44 @@ body.rcv {
 }
 
 /* ============================================================================
-   The Blind Surveyor (bs-) – layout is read, not looked at.
+   The Blind Surveyor – layout hooks by attribute.
+   The page draws a pure tree; the rig width arrives as a scoped token and the
+   measured elements are marked by data attributes, which these rules size.
    ========================================================================= */
 
-.bs-split {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-@media (min-width: 820px) {
-  .bs-split {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-.bs-preview-col,
-.bs-data-col {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.bs-col-title {
-  margin: 0;
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-
-/* Viewport rig. */
-.bs-rig {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.bs-rig-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 0.82rem;
-}
-.bs-rig-label {
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.bs-rig-width {
-  font-family: var(--ds-font-mono);
-  font-weight: 600;
-}
-.bs-rig-slider {
-  width: 100%;
-  accent-color: var(--fuaran-color-accent, #3358d4);
-  height: 1.5rem;
-  cursor: pointer;
-}
-
-/* The preview stage – the rig sets its width; it clips so an over-wide grid
-   genuinely overflows (scrollWidth > clientWidth), which is what the observer
-   reads. min-width:0 stops the grid track stretching the stage instead. */
-.bs-stage-wrap {
+/* The Blind Surveyor's stage: the rig sets its width; it clips so an over-wide
+   grid genuinely overflows (scrollWidth > clientWidth), which is what the
+   observer reads. min-width:0 stops the grid track stretching the stage. */
+[data-bs-stage-wrap] {
   position: relative;
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 1rem;
-  background: var(--fuaran-color-elevated, #fff);
   overflow-x: auto;
 }
-.bs-stage {
+[data-bs-stage] {
   box-sizing: border-box;
+  width: var(--fuaran-bs-rig-width, 960px);
+  max-width: none;
   min-width: 0;
   overflow-x: hidden;
 }
-.bs-stage * {
+[data-bs-stage] * {
   box-sizing: border-box;
 }
-.bs-stage [data-fuaran-node-id='bs-grid'],
-.bs-stage [data-fuaran-node-id='bs-grid'] .fuaran-layout-grid {
+[data-bs-stage] [data-fuaran-node-id='bs-grid'],
+[data-bs-stage] [data-fuaran-node-id='bs-grid'] .fuaran-layout-grid {
   min-width: 0;
   overflow-x: hidden;
 }
 
 /* The shutter – an opaque overlay. It hides the pixels but leaves the element
    in layout, so the observer keeps measuring: the honesty of the blackout beat. */
-.bs-shutter {
+[data-bs-shutter] {
   position: absolute;
   inset: 0;
-  border-radius: 0.75rem;
-  background: #0b0f16;
+  background: var(--fuaran-color-text);
+  color: var(--fuaran-color-text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
-  text-align: center;
-}
-.bs-shutter-label {
-  color: #6f7d90;
-  font-size: 0.82rem;
-  letter-spacing: 0.03em;
-}
-
-/* Layout ledger. */
-.bs-ledger,
-.bs-blind {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1.1rem;
-  background: var(--fuaran-color-elevated, #fff);
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.bs-ledger-title {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-.bs-ledger-cols,
-.bs-row {
-  display: grid;
-  grid-template-columns: 5rem 1fr 1fr;
-  gap: 0.5rem;
-  align-items: baseline;
-}
-.bs-ledger-col-h {
-  grid-column: span 1;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.bs-ledger-cols {
-  grid-template-columns: 5rem 1fr 1fr;
-}
-.bs-ledger-cols .bs-ledger-col-h:first-child {
-  visibility: hidden;
-}
-.bs-row {
-  font-size: 0.82rem;
-  padding: 0.35rem 0;
-  border-top: 1px solid var(--fuaran-color-border, #e2e2e8);
-}
-.bs-node-id {
-  font-family: var(--ds-font-mono);
-  font-weight: 600;
-}
-.bs-declared {
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.bs-observed {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.bs-measure {
-  font-family: var(--ds-font-mono);
-}
-.bs-flag {
-  color: var(--fuaran-color-critical, #c8452f);
-  font-weight: 700;
-  font-family: var(--ds-font-mono);
-}
-.bs-flag-ok {
-  color: var(--fuaran-color-success, #2f9e5f);
-  font-weight: 600;
-}
-.bs-row-bad .bs-node-id {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-
-/* Blind Q&A panel. */
-.bs-blind-head {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-.bs-blind-hint {
-  margin: 0;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  font-size: 0.88rem;
-}
-.bs-inspect {
-  margin: 0;
-  background: #0b0f16;
-  color: #cfe3d6;
-  border-radius: 0.5rem;
-  padding: 0.7rem 0.85rem;
-  overflow-x: auto;
-  font-size: 0.78rem;
-  line-height: 1.5;
-}
-.bs-inspect code {
-  font-family: var(--ds-font-mono);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.bs-blind-verdict {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-/* Controls. */
-.bs-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-.bs-btn {
-  min-height: 2.75rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-  color: var(--fuaran-color-text, #1c1c22);
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.bs-btn:hover:not(:disabled) {
-  border-color: var(--fuaran-color-accent, #3358d4);
-}
-.bs-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.bs-btn-ghost {
-  background: var(--fuaran-color-elevated, #fff);
-  font-weight: 500;
 }
 
 /* ============================================================================

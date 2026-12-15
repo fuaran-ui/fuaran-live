@@ -128,8 +128,8 @@ type Model =
     Error: ChatError option
     Model: string
     Dark: bool
-    Comparing: bool
-    Compare: Compare.CompareResult option
+    /// The Fuaran-vs-conventional comparison: the `Compare` child component.
+    Compare: Compare.Model
     /// The streamed transcript of the unified loop – user prompts, model text,
     /// tool calls, emissions, halts – accumulated ACROSS runs (so a resumed
     /// conversation stays visible).
@@ -226,8 +226,8 @@ type Msg =
   | ToggleTheme
   | LoadTree of Node<obj>
   | Share
-  | RunCompare
-  | CompareDone of Compare.CompareResult
+  // The comparison's own messages.
+  | ComparePane of Compare.Msg
   | AgentEmit of Agent.TimelineEntry
   | AgentSession of Session.SessionState
   // A Navigator property-panel commit (Phase 711). It carries the SAME payload
@@ -752,8 +752,7 @@ let private initial () : Model * Cmd<Msg> =
     Error = permalinkError
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = Brand.initialDark ()
-    Comparing = false
-    Compare = None
+    Compare = Compare.Idle
     AgentTimeline = []
     Panels = Panels.empty
     AgentMessages = []
@@ -908,22 +907,25 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
         effects.WriteToClipboard(Permalink.shareUrl tree)
         Permalink.writeToHash tree)
     | None -> model, Cmd.none
-  | RunCompare ->
-    if model.Comparing || model.Prompt.Trim() = "" || not model.KeyPresent then
-      model, Cmd.none
-    else
+  | ComparePane msg ->
+    let compare, steps = Compare.update msg model.Compare
+
+    // A comparison needs a prompt and a key; asked without both, it stays put.
+    follow
       { model with
-          Comparing = true
-          Error = None },
-      Cmd.OfAsync.perform
-        (fun () -> Compare.compareEmissions (providerFor model.ProviderId) model.Model model.Prompt)
-        ()
-        CompareDone
-  | CompareDone result ->
-    { model with
-        Comparing = false
-        Compare = Some result },
-    Cmd.none
+          Compare = compare
+          Error =
+            match msg with
+            | Compare.Msg.Start _ -> None
+            | _ -> model.Error }
+      (lift
+        ComparePane
+        Compare.handle
+        (function
+        | Compare.Effect.Requested when model.Prompt.Trim() <> "" && model.KeyPresent ->
+          Some(ComparePane(Compare.Msg.Start(providerFor model.ProviderId, model.Model, model.Prompt)))
+        | _ -> None)
+        steps)
   | SetKey k ->
     let providerId = model.ProviderId
 
@@ -951,7 +953,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Stats = RunStats.update false RunStats.Msg.Clear model.Stats |> fst
           Error = None
           ConvUnseen = false
-          Compare = None
+          Compare = Compare.Idle
           RefineBaseline = None
           Site = None
           ParityFixture = None
@@ -1897,43 +1899,6 @@ let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
           Live.presentPanel model.Session.Tree.IsSome model.Live
           |> drawNode (LivePane >> dispatch) ] ]
 
-let private armView (label: string) (arm: Compare.ArmResult) : ReactElement =
-  Html.div
-    [ prop.className "fl-arm"
-      prop.children
-        [ Html.h3 [ prop.className "fl-arm-title"; prop.text label ]
-          Html.div
-            [ prop.className (if arm.Valid then "fl-valid" else "fl-invalid")
-              prop.text ((if arm.Valid then "✓ " else "✗ ") + arm.ValidityReason) ]
-          Html.pre [ prop.className "fl-arm-text"; prop.text arm.Text ] ] ]
-
-let private comparePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-compare"
-      prop.children
-        [ Html.button
-            [ prop.className "fl-compare-run"
-              prop.disabled (model.Comparing || not model.KeyPresent)
-              prop.text (
-                if model.Comparing then
-                  "Comparing…"
-                else
-                  "Compare on the current prompt"
-              )
-              prop.onClick (fun _ -> dispatch RunCompare) ]
-          (match model.Compare with
-           | Some r ->
-             Html.div
-               [ prop.className "fl-compare-results"
-                 prop.children
-                   [ armView "Fuaran (typed, verified)" r.Fuaran
-                     armView "Conventional JS" r.Conventional ] ]
-           | None ->
-             Html.p
-               [ prop.className "fl-compare-intro"
-                 prop.text
-                   "Runs the current prompt twice – typed Fuaran vs conventional HTML/JS – and checks each emission for validity. The typed arm is verifiably valid or rejected; the freeform arm only plausibly so." ]) ] ]
-
 // The former Output box (Phase 329's tabbed `CodeBlock` projection) is
 // superseded by the Source card (`ProjectionSync.SourceCard`), which renders
 // the same `Projection` walk with the Navigator's cursor highlighted in it.
@@ -2433,7 +2398,8 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
                     toolDetails model dispatch "Console: query and poke the live tree" false (fun () ->
                       consolePane model dispatch)
                     toolDetails model dispatch "Compare: Fuaran vs conventional JS" false (fun () ->
-                      comparePane model dispatch)
+                      Compare.comparePane model.KeyPresent model.Compare
+                      |> drawNode (ComparePane >> dispatch))
                     toolDetails
                       model
                       dispatch
@@ -2462,8 +2428,7 @@ let probeEmptyModel () : Model =
     Error = None
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = false
-    Comparing = false
-    Compare = None
+    Compare = Compare.Idle
     AgentTimeline = []
     Panels = Panels.empty
     AgentMessages = []

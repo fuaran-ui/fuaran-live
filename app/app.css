@@ -730,53 +730,27 @@ body {
   color: #aaa;
 }
 
-/* ── compare pane ── */
-.fl-compare {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.fl-compare-intro {
-  margin: 0;
-  font-size: 0.85rem;
-  color: #666;
-}
-.fl-compare-run {
+/* ── compare pane: the comparison child's own view (Phase 2078) ── */
+[data-fuaran-node-id='fl-compare-run'] {
   align-self: flex-start;
-  padding: 0.4rem 0.8rem;
-  cursor: pointer;
 }
-.fl-compare-run:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.fl-compare-results {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-.fl-arm {
-  border: 1px solid #ddd;
-  border-radius: 6px;
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-fuaran'],
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-conventional'] {
   padding: 0.5rem;
+  border-radius: 6px;
+  min-width: 0;
 }
-.fl-arm-title {
-  margin: 0 0 0.4rem;
-  font-size: 0.85rem;
-}
-.fl-arm-text {
+/* An arm's emission scrolls inside its card rather than lengthening the pane. */
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-text'] {
   font-size: 0.7rem;
   max-height: 12rem;
   overflow: auto;
+}
+/* An emission is one long line as often as not: wrap it, as the pane did. */
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-text'] pre,
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-text'] code {
   white-space: pre-wrap;
-}
-.fl-valid {
-  color: var(--fuaran-tone-success-fg, #060);
-  font-size: 0.8rem;
-}
-.fl-invalid {
-  color: var(--fuaran-tone-critical-fg, #900);
-  font-size: 0.8rem;
+  overflow-wrap: anywhere;
 }
 
 /* ── agent self-debug loop pane (Phase 326 Stage 6) ── */

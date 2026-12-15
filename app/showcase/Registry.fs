@@ -121,6 +121,15 @@ let private pageKind (id: string) (shape: Shape) (clock: bool) (replies: string 
 
 let private pageManifest (id: string) (kinds: EffectKind list) : ChildManifest = { Id = id; Kinds = kinds; Uses = [] }
 
+let private degradationManifest: ChildManifest =
+  pageManifest
+    "degradation"
+    [ pageKind "degradation/read-source" Shape.Call false [ "read" ]
+      pageKind "degradation/rich-layer" Shape.Call false [ "applied" ] ]
+
+let private everyScreenManifest: ChildManifest =
+  pageManifest "every-screen" [ pageKind "every-screen/read-shipped" Shape.Call false [ "read" ] ]
+
 let private sendManifest: ChildManifest =
   pageManifest "send-me" [ pageKind "send/read-document" Shape.Call false [ "read" ] ]
 
@@ -391,7 +400,7 @@ let pages: Page list =
       None
       false
       "Turn JavaScript off – nothing white-screens; the same tree degrades tier by tier, deterministic on the wire."
-      (legacy (fun () -> importValueDynamic Degradation.page))
+      (child degradationManifest (fun () -> importValueDynamic Degradation.childBody))
     page
       "send-me"
       "Send Me That App"
@@ -555,7 +564,7 @@ let pages: Page list =
       gTheme
       false
       "One tree at phone, tablet, and desktop – reflowing itself, with zero media queries written."
-      (legacy (fun () -> importValueDynamic Responsive.page))
+      (child everyScreenManifest (fun () -> importValueDynamic Responsive.childBody))
     page
       "locale-lens"
       "The Locale Lens"

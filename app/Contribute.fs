@@ -78,7 +78,8 @@ module Fuaran.Live.Contribute
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.UI
+open Fuaran.UI.Types
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.Live.Ports
 
@@ -357,59 +358,84 @@ let recorded (state: State) (outcome: ContributionOutcome) : State =
       Sending = false
       Status = status }
 
+
+/// The pane's messages: the consent tick, and the explicit act of sending.
+[<RequireQualifiedAccess>]
+type Msg =
+  | Consent of bool
+  | Send
+
 /// The honest copy. Written out here rather than inline in the view so the test
 /// can assert the claims it makes are the claims the code keeps — in particular
 /// that the transcript is named as excluded, which is the sentence a visitor
 /// would most reasonably want checked.
-let intro: ReactElement =
-  Html.div
-    [ prop.className "fl-contribute-intro"
-      prop.children
-        [ Html.p
-            [ prop.text (
-                "You can contribute this session to an anonymous corpus of Fuaran UI emissions. "
-                + "It is off unless you tick the box, and each contribution is a separate decision."
-              ) ]
-          Html.p
-            [ prop.className "fl-contribute-what"
-              prop.text (
-                "What is sent: the tree the model produced, the ops that edited it, and four "
-                + "fields — which provider, which model, when, and how many prompts you sent."
-              ) ]
-          Html.p
-            [ prop.className "fl-contribute-what"
-              prop.text (
-                "What is NOT sent: your API key, your prompts, the model's replies, and anything "
-                + "identifying. There is no account, no cookie and no visitor id — there is no "
-                + "identity to send. If a key-shaped value is found anywhere in the bundle, "
-                + "nothing is uploaded at all."
-              ) ] ] ]
+let intro: Node<Msg> =
+  Fuaran.box
+    "fl-contribute-intro"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Children =
+          [ Fuaran.text
+              "fl-contribute-offer"
+              ("You can contribute this session to an anonymous corpus of Fuaran UI emissions. "
+               + "It is off unless you tick the box, and each contribution is a separate decision.")
+            Fuaran.text
+              "fl-contribute-sent"
+              ("What is sent: the tree the model produced, the ops that edited it, and four "
+               + "fields — which provider, which model, when, and how many prompts you sent.")
+            Fuaran.text
+              "fl-contribute-not-sent"
+              ("What is NOT sent: your API key, your prompts, the model's replies, and anything "
+               + "identifying. There is no account, no cookie and no visitor id — there is no "
+               + "identity to send. If a key-shaped value is found anywhere in the bundle, "
+               + "nothing is uploaded at all.") ] }
 
-/// The consent + send control. `canSend` is the caller's judgement about whether
-/// there is anything to contribute (a tree exists, nothing is in flight).
-let controls (state: State) (hasTree: bool) (onConsent: bool -> unit) (onSend: unit -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-contribute-controls"
-      prop.children
-        [ Html.label
-            [ prop.className "fl-contribute-consent"
-              prop.children
-                [ Html.input
-                    [ prop.type' "checkbox"
-                      prop.isChecked state.Consented
-                      prop.onChange (fun (v: bool) -> onConsent v) ]
-                  Html.span [ prop.text "I agree to contribute this session anonymously." ] ] ]
-          Html.button
-            [ prop.className "fl-btn"
-              prop.text (
-                if state.Sending then
-                  "Contributing…"
-                else
-                  "Contribute this session"
-              )
-              prop.disabled (not state.Consented || not hasTree || state.Sending)
-              prop.onClick (fun _ -> onSend ()) ]
-          (if state.Status = "" then
-             Html.none
-           else
-             Html.p [ prop.className "fl-contribute-status"; prop.text state.Status ]) ] ]
+/// The consent + send control. `hasTree` is the caller's judgement about whether
+/// there is anything to contribute.
+let controls (state: State) (hasTree: bool) : Node<Msg> =
+  Fuaran.box
+    "fl-contribute-controls"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Children =
+          [ Fuaran.form
+              "fl-contribute-consent"
+              { Defaults.form with
+                  // The form's own submit is the send; it is refused in `update`
+                  // without the tick, a tree and an idle sink.
+                  SubmitLabel =
+                    TextSource.Literal(
+                      if state.Sending then
+                        "Contributing…"
+                      else
+                        "Contribute this session"
+                    )
+                  OnSubmit = Action.dispatch Msg.Send
+                  Disabled = Some(Binding.Static(Some(not hasTree || state.Sending)))
+                  Fields =
+                    [ { Id = "fl-contribute-consent-tick"
+                        Label = TextSource.Literal "I agree to contribute this session anonymously."
+                        Kind =
+                          FormFieldKind.checkboxControl (
+                            Binding.Static(Some state.Consented),
+                            Msg.Consent >> Action.dispatch
+                          )
+                        Required = true
+                        Help = None
+                        Rule = None
+                        Affordance = None } ] }
+            if state.Status <> "" then
+              Fuaran.text "fl-contribute-status" state.Status ] }
+
+/// The contribution pane: the honest copy, the consent and the send, and the
+/// endpoint this build contributes to.
+let view (state: State) (hasTree: bool) : Node<Msg> =
+  Fuaran.box
+    "fl-contribute"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Children =
+          [ intro
+            controls state hasTree
+            Fuaran.text "fl-contribute-endpoint" ("This build is configured to contribute to: " + sinkUrl)
+            |> Node.withRole StyleRole.Caption ] }

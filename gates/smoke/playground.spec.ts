@@ -371,7 +371,10 @@ test('the Console answers a query and records a refusal', async ({ page }, info)
   await expect(consoleTool).toContainText('Nothing yet — run a call');
   const input = consoleTool.getByRole('textbox', { name: 'Console call' });
   const run = consoleTool.getByRole('button', { name: 'Run', exact: true });
-  await expect(run).toBeDisabled();
+  // An empty call runs nothing: the form refuses it, and the log stays empty.
+  await run.click();
+  await expect(consoleTool).toContainText('Nothing yet — run a call');
+  await expect(consoleTool.getByRole('listitem')).toHaveCount(0);
   await consoleTool.getByRole('button', { name: 'inspectTree()' }).click();
   await expect(input).toHaveValue('inspectTree()');
   await run.click();
@@ -515,8 +518,7 @@ test('a disclosure opens from the keyboard', async ({ page }, info) => {
 const floors: Record<string, { light: number; dark: number }> = {
   'the ask row': { light: 4.5, dark: 4.5 },
   'the Console': { light: 4.5, dark: 4.5 },
-  // FINDING (2078 round A): the selected kind pill reads 2.75 in the dark theme.
-  'the pattern bank': { light: 4.5, dark: 2.7 },
+  'the pattern bank': { light: 4.5, dark: 4.5 },
   'Run mode': { light: 4.5, dark: 4.5 },
   'the tool summaries': { light: 4.5, dark: 4.5 },
 };

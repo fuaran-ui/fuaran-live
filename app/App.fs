@@ -105,35 +105,6 @@ type ChatError = { Source: string; Message: string }
 /// it re-encode the decoded tree to (None when the decode failed).
 type HostReport = { Ok: bool; Canonical: string option }
 
-/// Which side of a cross-device pairing this window is (Phase 295 Stage 2).
-[<RequireQualifiedAccess>]
-type PairRole =
-  | Presenter
-  | Joiner
-
-/// The cross-device pairing handshake state (Phase 295 Stage 2). `Role` is set
-/// once the visitor opts in; the token fields carry the SDP offer/answer blobs
-/// exchanged out-of-band (QR + copy-paste); `Status` mirrors the live WebRTC
-/// connection. `Offer`/`Answer` are the tokens THIS side produced to hand over;
-/// `OfferInput`/`AnswerInput` are the paste boxes for the token from the peer.
-type PairState =
-  { Role: PairRole option
-    Offer: string
-    OfferInput: string
-    Answer: string
-    AnswerInput: string
-    Status: WebRtc.PeerState
-    Error: string option }
-
-let pairEmpty: PairState =
-  { Role = None
-    Offer = ""
-    OfferInput = ""
-    Answer = ""
-    AnswerInput = ""
-    Status = WebRtc.PeerState.New
-    Error = None }
-
 /// The left column's two author surfaces (the 2026-07-30 workspace
 /// recomposition): talk to the model, or hand-edit the tree. Tabbed because the
 /// two are modal in practice — you prompt or you edit, not both at once.
@@ -148,12 +119,9 @@ type Model =
     Prompt: string
     /// Client-only voice input (Phase 401): the `Voice` child component.
     Voice: Voice.Model
-    /// Serverless live-drive (Phase 295). `IsAudience` – this window booted as a
-    /// live-drive audience (`?live=audience`): it renders received updates and
-    /// hides the authoring chrome. `Presenting` – this (authoring) window is
-    /// broadcasting its tree + ops to an audience window.
-    IsAudience: bool
-    Presenting: bool
+    /// Serverless live-drive to another window (Phase 295): the `Live` child
+    /// component.
+    Live: Live.Model
     ProviderId: string
     KeyPresent: bool
     AgentRunning: bool
@@ -189,8 +157,9 @@ type Model =
     /// entry (canonical node or §16 lenient shorthand), or None for the
     /// current session tree.
     ParityFixture: ParityFixture option
-    /// Cross-device WebRTC pairing handshake (Phase 295 Stage 2).
-    Pair: PairState
+    /// Cross-device WebRTC pairing (Phase 295 Stage 2): the `Pair` child
+    /// component.
+    Pair: Pair.Model
     /// The live elicitations (Phase 465 §18 via the askUser tool): every
     /// question the agent has asked this conversation, keyed by elicitation
     /// id – pending ones render as live form rows in the transcript; resolved
@@ -311,20 +280,12 @@ type Msg =
   // The page's error line set, or cleared, on a child's behalf.
   | ReportError of ChatError option
   // Serverless live-drive (Phase 295).
-  | TogglePresent
+  // Live-drive to another window: the live child's own messages.
+  | LivePane of Live.Msg
+  /// A live-drive message received from either transport, for the page to apply.
   | LiveReceive of LiveDriveMessage
-  // Cross-device WebRTC pairing (Phase 295 Stage 2).
-  | StartPairing
-  | JoinPairing
-  | PairOfferReady of string
-  | SetPairOfferInput of string
-  | SubmitPairOffer
-  | PairAnswerReady of string
-  | SetPairAnswerInput of string
-  | SubmitPairAnswer
-  | PairStateChanged of WebRtc.PeerState
-  | PairError of string
-  | CancelPairing
+  // Cross-device WebRTC pairing (Phase 295 Stage 2): the pair child's own messages.
+  | PairPane of Pair.Msg
   // Dual-host wire-parity pane (Phase 85 surfaced in-app).
   /// The Console pane's own messages: the composed call, and the request to run it.
   | ConsolePane of Console.Msg
@@ -580,8 +541,26 @@ let private childResources
 
 /// Every resource the children list now.
 let private resourcesOf (model: Model) : Map<ResourceKey, unit -> Started<Msg>> =
-  [ yield! childResources "voice" VoicePane Voice.startResource (Voice.resources model.Voice) ]
+  [ yield! childResources "voice" VoicePane Voice.startResource (Voice.resources model.Voice)
+    yield! childResources "live" LivePane Live.startResource (Live.resources model.Live)
+    yield! childResources "pair" PairPane Pair.startResource (Pair.resources model.Pair) ]
   |> Map.ofList
+
+/// Push a present→audience delta over every open live-drive channel – the
+/// same-machine audience window's and the paired device's – by asking each
+/// child to send it (a no-op for a child whose channel is closed). One command,
+/// and none when there is nothing to send.
+let private presentDeltaCmd (msgs: LiveDriveMessage list) : Cmd<Msg> =
+  if List.isEmpty msgs then
+    Cmd.none
+  else
+    Cmd.ofEffect (fun dispatch ->
+      [ Handled.mapMsg LivePane (Live.handle (Live.Effect.Send msgs))
+        Handled.mapMsg PairPane (Pair.handle (Pair.Effect.Send msgs)) ]
+      |> List.iter (fun handled ->
+        match handled.Perform placement with
+        | Reply run -> run (fun _ msg -> dispatch msg)
+        | Signal run -> run ()))
 
 /// The resources running now, and what stops each: effect state, held here
 /// because a running subscription is something the page must be able to stop.
@@ -668,142 +647,6 @@ let private askEffectsCmd (effects: Ask.Effect list) : Cmd<Msg> =
 let private mathEnhanceCmd: Cmd<Msg> =
   Cmd.ofEffect (fun _ -> window.setTimeout ((fun () -> MathEnhance.enhanceDocument ()), 0) |> ignore)
 
-// ─── serverless live-drive (Phase 295) ───────────────────────────────────────
-//
-// The live channel lives in a module ref (like the voice handle / abort flag),
-// so it never enters the model. On the presenting side it is opened by
-// `TogglePresent`; on the audience side by `init` (which subscribes).
-
-let private liveChannel: ILiveDriveChannel option ref = ref None
-
-// Stage 2 (Phase 295) – the cross-device WebRTC transport. A separate channel ref
-// so a presenter can drive a same-machine audience window (BroadcastChannel) AND a
-// paired device (WebRTC) at once; a delta pushes to whichever channels are open.
-// The offerer/answerer handles live here too (like the voice handle / abort flag),
-// never in the model.
-let private pairChannel: ILiveDriveChannel option ref = ref None
-let private webrtcOfferer: WebRtc.IWebRtcOfferer option ref = ref None
-let private webrtcAnswerer: WebRtc.IWebRtcAnswerer option ref = ref None
-
-/// Push a computed present→audience delta over every open live-drive channel – the
-/// same-machine `BroadcastChannel` and/or the cross-device WebRTC data channel
-/// (no-op when there is nothing to send or no channel is open).
-let private presentDeltaCmd (msgs: LiveDriveMessage list) : Cmd<Msg> =
-  if List.isEmpty msgs then
-    Cmd.none
-  else
-    Cmd.ofEffect (fun _ ->
-      let send (r: ILiveDriveChannel option ref) =
-        match r.Value with
-        | Some ch -> msgs |> List.iter ch.Send
-        | None -> ()
-
-      send liveChannel
-      send pairChannel)
-
-/// Begin presenting: open the channel + an audience window, then (after the
-/// audience has had a moment to subscribe) send the current full tree as the
-/// initial sync. Subsequent changes ride `presentDeltaCmd` from the update loop.
-let private startPresentCmd (session: Session.SessionState) : Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    let ch = Live.createBroadcastChannel ignore
-    liveChannel.Value <- Some ch
-    Live.openAudienceWindow ()
-
-    Async.StartImmediate(
-      async {
-        do! Async.Sleep 600
-
-        match session.Tree with
-        | Some _ -> ch.Send(LiveDriveMessage.FullTree(Session.treeJson session))
-        | None -> ()
-      }
-    ))
-
-/// Stop presenting: close + drop the channel.
-let private stopPresentCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    match liveChannel.Value with
-    | Some ch ->
-      ch.Close()
-      liveChannel.Value <- None
-    | None -> ())
-
-/// Audience-side subscription: open the channel wired to dispatch each received
-/// message into the loop. Registered once at boot when in audience mode.
-let private audienceSubscribeCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let ch = Live.createBroadcastChannel (fun m -> dispatch (LiveReceive m))
-    liveChannel.Value <- Some ch)
-
-// ─── Stage 2 pairing commands (WebRTC) ────────────────────────────────────────
-
-/// Presenter side: create the offerer, keep its transport as the pair channel,
-/// and generate the offer token (ICE-complete) to hand to the other device.
-let private startOffererCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let offerer = WebRtc.createOfferer ignore (fun s -> dispatch (PairStateChanged s))
-
-    webrtcOfferer.Value <- Some offerer
-    pairChannel.Value <- Some offerer.Channel
-
-    Async.StartImmediate(
-      async {
-        let! token = offerer.GenerateOffer()
-        dispatch (PairOfferReady token)
-      }
-    ))
-
-/// Presenter side: apply the answer token pasted back from the joiner.
-let private acceptAnswerCmd (token: string) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    match webrtcOfferer.Value with
-    | Some offerer ->
-      if not (offerer.AcceptAnswer token) then
-        dispatch (PairError "That isn't a valid answer code.")
-    | None -> ())
-
-/// Joiner side: build the answerer from the pasted offer token and generate the
-/// answer token to hand back. A malformed offer dispatches an error.
-let private startAnswererCmd (offerToken: string) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    match
-      WebRtc.createAnswerer offerToken (fun m -> dispatch (LiveReceive m)) (fun s -> dispatch (PairStateChanged s))
-    with
-    | Some answerer ->
-      webrtcAnswerer.Value <- Some answerer
-      pairChannel.Value <- Some answerer.Channel
-
-      Async.StartImmediate(
-        async {
-          let! token = answerer.GenerateAnswer()
-          dispatch (PairAnswerReady token)
-        }
-      )
-    | None -> dispatch (PairError "That isn't a valid pairing code."))
-
-/// Presenter side: once the data channel opens, push the current full tree as the
-/// initial sync (subsequent edits ride `presentDeltaCmd`).
-let private pairSyncCmd (session: Session.SessionState) : Cmd<Msg> =
-  match session.Tree with
-  | Some _ ->
-    Cmd.ofEffect (fun _ ->
-      match pairChannel.Value with
-      | Some ch -> ch.Send(LiveDriveMessage.FullTree(Session.treeJson session))
-      | None -> ())
-  | None -> Cmd.none
-
-/// Tear the pairing down on either side: close the transport + drop every handle.
-let private stopPairCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    match pairChannel.Value with
-    | Some ch -> ch.Close()
-    | None -> ()
-
-    pairChannel.Value <- None
-    webrtcOfferer.Value <- None
-    webrtcAnswerer.Value <- None)
-
 /// The parity pane's current drive: the wire posted to both hosts + the
 /// canonical bytes each host's re-encoding must equal. A selected corpus
 /// fixture wins over the session tree; for the session tree the two coincide
@@ -858,12 +701,15 @@ let private parityListenCmd: Cmd<Msg> =
 [<Emit("(window.location.hash || '')")>]
 let private locationHash () : string = jsNative
 
+/// The current tree as a live-drive first sync, or nothing when there is none.
+let private fullTree (session: Session.SessionState) : LiveDriveMessage list =
+  match session.Tree with
+  | Some _ -> [ LiveDriveMessage.FullTree(Session.treeJson session) ]
+  | None -> []
+
 let private withSession (broadcast: bool) (nextSession: Session.SessionState) (model: Model) : Model * Cmd<Msg> =
   let delta =
-    if
-      broadcast
-      && (model.Presenting || model.Pair.Status = WebRtc.PeerState.Connected)
-    then
+    if broadcast && (model.Live.Presenting || Pair.connected model.Pair) then
       Live.liveDriveDelta model.Session nextSession
     else
       []
@@ -887,8 +733,6 @@ let private initial () : Model * Cmd<Msg> =
     | Some(Error msg) -> Session.empty, Some { Source = "permalink"; Message = msg }
     | None -> Session.empty, None
 
-  let isAudience = Live.isAudience ()
-
   // A join link carries the presenter's offer in the `#offer=` fragment
   // (2026-07-30): scanning the presenter's QR opens this page on the phone and
   // the answer code is generated automatically — no paste step on the joiner.
@@ -901,8 +745,7 @@ let private initial () : Model * Cmd<Msg> =
   { Session = session
     Prompt = ""
     Voice = Voice.init (Voice.isSupported ())
-    IsAudience = isAudience
-    Presenting = false
+    Live = Live.init (Live.isAudience ())
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
     AgentRunning = false
@@ -922,18 +765,7 @@ let private initial () : Model * Cmd<Msg> =
     ParityFixture = None
     // A device that followed a `?live=pair` link lands straight in the joiner
     // panel — and one that followed a full join link starts answering at once.
-    Pair =
-      (if WebRtc.isPairJoinRequested () then
-         { pairEmpty with
-             Role = Some PairRole.Joiner
-             OfferInput = joinOffer
-             Status =
-               (if joinOffer <> "" then
-                  WebRtc.PeerState.Connecting
-                else
-                  WebRtc.PeerState.New) }
-       else
-         pairEmpty)
+    Pair = Pair.init (WebRtc.isPairJoinRequested ()) joinOffer
     Asks = Map.empty
     RefineBaseline = None
     Refine = Refine.init
@@ -953,20 +785,13 @@ let private initial () : Model * Cmd<Msg> =
     PatternBank = PatternBank.init
     Tools = Disclosure.init },
   // Register the client-only enhancers once; run an initial KaTeX pass in case a
-  // permalink restored a tree carrying an equation. In audience mode also
-  // subscribe to the live-drive channel.
+  // permalink restored a tree carrying an equation. (An audience window's
+  // subscription and a join link's answerer are resources `init` starts.)
   Cmd.batch
     [ parityListenCmd
       copyEnhanceCmd
       mathEnhanceCmd
-      Cmd.ofEffect (fun _ -> Interop.applyDarkClass (Brand.initialDark ()))
-      (if isAudience then audienceSubscribeCmd else Cmd.none)
-      // The join-link auto-answer: the scanned offer starts the handshake
-      // immediately, so the phone lands directly on its answer code.
-      (if joinOffer <> "" then
-         startAnswererCmd joinOffer
-       else
-         Cmd.none) ]
+      Cmd.ofEffect (fun _ -> Interop.applyDarkClass (Brand.initialDark ())) ]
 
 /// The first model, with the resources it already lists running (an audience
 /// window's subscription, a join link's answerer).
@@ -1024,13 +849,19 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Some(ReportError(error |> Option.map (fun message -> { Source = "voice"; Message = message }))))
         steps)
   | ReportError error -> { model with Error = error }, Cmd.none
-  | TogglePresent ->
-    if model.IsAudience then
-      model, Cmd.none
-    elif model.Presenting then
-      { model with Presenting = false }, stopPresentCmd
-    else
-      { model with Presenting = true }, startPresentCmd model.Session
+  | LivePane msg ->
+    let live, steps = Live.update msg model.Live
+
+    follow
+      { model with Live = live }
+      (lift
+        LivePane
+        Live.handle
+        (function
+        | Live.Effect.Received m -> Some(LiveReceive m)
+        | Live.Effect.Sync -> Some(LivePane(Live.Msg.Send(fullTree model.Session)))
+        | _ -> None)
+        steps)
   | LiveReceive m ->
     // Audience side: apply the received tree/op through the same engine the
     // authoring loop uses (surgical for ops, wholesale for a full tree).
@@ -1042,76 +873,19 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     match Session.ingest model.Session payload with
     | Session.Ingested(_, next) -> withSession false next model
     | Session.IngestFailed _ -> model, Cmd.none
-  | StartPairing ->
-    { model with
-        Pair =
-          { pairEmpty with
-              Role = Some PairRole.Presenter
-              Status = WebRtc.PeerState.Connecting } },
-    startOffererCmd
-  | JoinPairing ->
-    { model with
-        Pair =
-          { pairEmpty with
-              Role = Some PairRole.Joiner } },
-    Cmd.none
-  | PairOfferReady token ->
-    { model with
-        Pair = { model.Pair with Offer = token } },
-    Cmd.none
-  | SetPairOfferInput s ->
-    { model with
-        Pair = { model.Pair with OfferInput = s } },
-    Cmd.none
-  | SubmitPairOffer ->
-    // The paste box takes a bare pairing code OR a full join link — the
-    // presenter's share surface hands out links now.
-    let token = WebRtc.offerTokenOf model.Pair.OfferInput
+  | PairPane msg ->
+    let pair, steps = Pair.update msg model.Pair
 
-    if token = "" then
-      model, Cmd.none
-    else
-      { model with
-          Pair =
-            { model.Pair with
-                Status = WebRtc.PeerState.Connecting
-                Error = None } },
-      startAnswererCmd token
-  | PairAnswerReady token ->
-    { model with
-        Pair = { model.Pair with Answer = token } },
-    Cmd.none
-  | SetPairAnswerInput s ->
-    { model with
-        Pair = { model.Pair with AnswerInput = s } },
-    Cmd.none
-  | SubmitPairAnswer ->
-    let token = model.Pair.AnswerInput.Trim()
-
-    if token = "" then
-      model, Cmd.none
-    else
-      { model with
-          Pair = { model.Pair with Error = None } },
-      acceptAnswerCmd token
-  | PairStateChanged st ->
-    let model =
-      { model with
-          Pair = { model.Pair with Status = st } }
-
-    // Presenter side: once the data channel connects, push the current tree as the
-    // initial sync so the joiner starts from the live creation.
-    match st, model.Pair.Role with
-    | WebRtc.PeerState.Connected, Some PairRole.Presenter -> model, pairSyncCmd model.Session
-    | _ -> model, Cmd.none
-  | PairError msg ->
-    { model with
-        Pair =
-          { model.Pair with
-              Error = Some msg
-              Status = WebRtc.PeerState.Failed } },
-    Cmd.none
-  | CancelPairing -> { model with Pair = pairEmpty }, stopPairCmd
+    follow
+      { model with Pair = pair }
+      (lift
+        PairPane
+        Pair.handle
+        (function
+        | Pair.Effect.Received m -> Some(LiveReceive m)
+        | Pair.Effect.Sync -> Some(PairPane(Pair.Msg.Send(fullTree model.Session)))
+        | _ -> None)
+        steps)
   | LoadTree tree ->
     // Loading an example re-points the parity pane at the session tree (a
     // previously picked corpus fixture would otherwise keep overriding it).
@@ -2079,171 +1853,6 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Rea
 // across out-of-band (there is no signalling server). A single STUN server does
 // NAT traversal; the UI data itself flows peer-to-peer over the data channel.
 
-let private pairStatusText (s: WebRtc.PeerState) : string =
-  match s with
-  | WebRtc.PeerState.New -> ""
-  | WebRtc.PeerState.Connecting -> "Connecting…"
-  | WebRtc.PeerState.Connected -> "✓ Connected – driving live, peer-to-peer"
-  | WebRtc.PeerState.Disconnected -> "Disconnected – the peer may have closed their tab"
-  | WebRtc.PeerState.Failed -> "Connection failed – cancel and try again"
-  | WebRtc.PeerState.Closed -> "Connection closed"
-
-/// A generated handshake token shown as a scannable QR (when it fits one) plus a
-/// read-only copy box – the thing the operator carries to the other device.
-let private pairTokenShare (step: string) (token: string) : ReactElement =
-  let qr = WebRtc.qrDataUrl token 4
-
-  Html.div
-    [ prop.className "fl-pair-token"
-      prop.children
-        [ Html.p [ prop.className "fl-pair-step"; prop.text step ]
-          (if token = "" then
-             Html.p [ prop.className "fl-pair-wait"; prop.text "Generating pairing code…" ]
-           else
-             Html.div
-               [ prop.className "fl-pair-share"
-                 prop.children
-                   [ (if qr <> "" then
-                        Html.img [ prop.className "fl-pair-qr"; prop.src qr; prop.alt "Pairing QR code" ]
-                      else
-                        Html.none)
-                     Html.textarea
-                       [ prop.className "fl-pair-code"
-                         prop.readOnly true
-                         prop.rows 3
-                         prop.value token ]
-                     Html.button
-                       [ prop.className "fl-btn ghost"
-                         prop.text "Copy code"
-                         prop.onClick (fun _ -> effects.WriteToClipboard token) ] ] ]) ] ]
-
-/// A paste box for the peer's token + the button that consumes it.
-let private pairTokenPaste
-  (step: string)
-  (value: string)
-  (placeholder: string)
-  (btnLabel: string)
-  (onInput: string -> unit)
-  (onSubmit: unit -> unit)
-  : ReactElement =
-  Html.div
-    [ prop.className "fl-pair-paste"
-      prop.children
-        [ Html.p [ prop.className "fl-pair-step"; prop.text step ]
-          Html.textarea
-            [ prop.className "fl-pair-code"
-              prop.rows 3
-              prop.placeholder placeholder
-              prop.value value
-              prop.onChange (fun (v: string) -> onInput v) ]
-          Html.button
-            [ prop.className "fl-btn"
-              prop.disabled (value.Trim() = "")
-              prop.text btnLabel
-              prop.onClick (fun _ -> onSubmit ()) ] ] ]
-
-let private pairPanel (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  let p = model.Pair
-
-  let statusLine =
-    let text = pairStatusText p.Status
-
-    if text = "" then
-      Html.none
-    else
-      Html.p
-        [ prop.className (
-            if p.Status = WebRtc.PeerState.Connected then
-              "fl-pair-status fl-pair-status-ok"
-            elif p.Status = WebRtc.PeerState.Failed then
-              "fl-pair-status fl-pair-status-bad"
-            else
-              "fl-pair-status"
-          )
-          prop.text text ]
-
-  let errorLine =
-    match p.Error with
-    | Some e -> Html.p [ prop.className "fl-pair-status fl-pair-status-bad"; prop.text e ]
-    | None -> Html.none
-
-  let cancelBtn =
-    Html.button
-      [ prop.className "fl-btn ghost fl-pair-cancel"
-        prop.text (
-          if p.Status = WebRtc.PeerState.Connected then
-            "◼ End session"
-          else
-            "Cancel"
-        )
-        prop.onClick (fun _ -> dispatch CancelPairing) ]
-
-  match p.Role with
-  | None ->
-    Html.div
-      [ prop.className "fl-pair-entry"
-        prop.children
-          [ Html.div
-              [ prop.className "fl-pair-entry-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className "fl-pair-entry-title"
-                        prop.text "📱 Live-drive across devices" ]
-                    Html.button
-                      [ prop.className "fl-present"
-                        prop.text "🔗 Pair a device"
-                        prop.onClick (fun _ -> dispatch StartPairing) ]
-                    Html.button
-                      [ prop.className "fl-btn ghost"
-                        prop.text "Join a paired session →"
-                        prop.onClick (fun _ -> dispatch JoinPairing) ] ] ]
-            Html.p
-              [ prop.className "fl-livedrive-note"
-                prop.text
-                  "Drive a second device's UI live over a peer-to-peer WebRTC link – scan a QR to connect, no server, no account. The UI travels as data; a STUN server only helps the two find each other, and your API key never crosses the link." ] ] ]
-  | Some PairRole.Presenter ->
-    Html.div
-      [ prop.className "fl-pair"
-        prop.children
-          [ Html.h3
-              [ prop.className "fl-pair-title"
-                prop.text "Pair a device – you are presenting" ]
-            pairTokenShare
-              "1. Scan this QR with the other device's camera – it opens this site and starts joining automatically. \
-(Or send that device the link below – pasting it into “Join a paired session” works too.)"
-              (if p.Offer = "" then "" else WebRtc.joinLinkFor p.Offer)
-            pairTokenPaste
-              "2. Paste the answer code the other device shows back, then connect:"
-              p.AnswerInput
-              "Paste the answer code from the other device…"
-              "Connect"
-              (SetPairAnswerInput >> dispatch)
-              (fun () -> dispatch SubmitPairAnswer)
-            statusLine
-            errorLine
-            cancelBtn ] ]
-  | Some PairRole.Joiner ->
-    Html.div
-      [ prop.className "fl-pair"
-        prop.children
-          [ Html.h3 [ prop.className "fl-pair-title"; prop.text "Join a paired session" ]
-            pairTokenPaste
-              "1. Paste the join link (or pairing code) from the presenting device:"
-              p.OfferInput
-              "Paste the join link or pairing code…"
-              "Generate answer"
-              (SetPairOfferInput >> dispatch)
-              (fun () -> dispatch SubmitPairOffer)
-            (if p.Answer <> "" then
-               pairTokenShare
-                 "2. Send this answer code back to the presenting device (copy it into a chat) and paste it there:"
-                 p.Answer
-             else
-               Html.none)
-            statusLine
-            errorLine
-            cancelBtn ] ]
-
 let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
   Html.div
     [ prop.className "fl-gallery"
@@ -2285,32 +1894,8 @@ let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
           // Serverless live-drive (Phase 295) – drive another window's UI live,
           // no server: the tree + each edit stream over a same-origin channel and
           // re-render there. Stage 1 opens a second window on this machine.
-          Html.div
-            [ prop.className "fl-livedrive"
-              prop.children
-                [ Html.button
-                    [ prop.className (
-                        if model.Presenting then
-                          "fl-present fl-present-live"
-                        else
-                          "fl-present"
-                      )
-                      prop.disabled model.Session.Tree.IsNone
-                      prop.text (
-                        if model.Presenting then
-                          "◼ Stop presenting"
-                        else
-                          "▶ Present live to another window"
-                      )
-                      prop.onClick (fun _ -> dispatch TogglePresent) ]
-                  Html.p
-                    [ prop.className "fl-livedrive-note"
-                      prop.text (
-                        if model.Presenting then
-                          "Live – a second window is mirroring this UI. Every prompt/edit streams to it as data; no server, and your key stays here in this tab."
-                        else
-                          "Opens a second window and drives its UI live from here – the UI travels as data over a same-origin channel, not pixels. Your API key never crosses it. To drive another DEVICE, use “Live-drive across devices” near the top."
-                      ) ] ] ] ] ]
+          Live.presentPanel model.Session.Tree.IsSome model.Live
+          |> drawNode (LivePane >> dispatch) ] ]
 
 let private armView (label: string) (arm: Compare.ArmResult) : ReactElement =
   Html.div
@@ -2795,7 +2380,7 @@ let private contributeSection (model: Model) (dispatch: Msg -> unit) : ReactElem
     Html.none
 
 let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  if model.IsAudience then
+  if model.Live.IsAudience then
     audienceView model
   else
     let noTree = Option.isNone model.Session.Tree
@@ -2815,7 +2400,9 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
             trustPanel model
             // Cross-device live-drive (Phase 295 Stage 2) – lifted to the top so a
             // joiner arriving fresh (or via a ?live=pair link) finds it at once.
-            Html.div [ prop.className "pg-pairing"; prop.children [ pairPanel model dispatch ] ]
+            Html.div
+              [ prop.className "pg-pairing"
+                prop.children [ Pair.pairPanel model.Pair |> drawNode (PairPane >> dispatch) ] ]
             // Primary workspace (2026-07-30 recomposition) – the two author
             // surfaces tabbed on the left (Conversation | Editor), the two
             // artefact views stacked on the right (rendered preview + the
@@ -2868,8 +2455,7 @@ let probeEmptyModel () : Model =
   { Session = Session.empty
     Prompt = ""
     Voice = Voice.init false
-    IsAudience = false
-    Presenting = false
+    Live = Live.init false
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
     AgentRunning = false
@@ -2887,7 +2473,7 @@ let probeEmptyModel () : Model =
     ParityTs = None
     ParityFs = None
     ParityFixture = None
-    Pair = pairEmpty
+    Pair = Pair.empty
     Asks = Map.empty
     RefineBaseline = None
     Refine = Refine.init
@@ -2901,7 +2487,11 @@ let probeEmptyModel () : Model =
     PatternBank = PatternBank.init
     Tools = Disclosure.init }
 
-let probeWithPresenting (presenting: bool) (model: Model) : Model = { model with Presenting = presenting }
+let probeWithPresenting (presenting: bool) (model: Model) : Model =
+  { model with
+      Live =
+        { model.Live with
+            Presenting = presenting } }
 
 let probeStepLoadTree (treeWire: string) (model: Model) : Model =
   match Fuaran.UI.Ops.JsonDecode.decodeNode treeWire with

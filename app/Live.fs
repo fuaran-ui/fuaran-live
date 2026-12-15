@@ -122,3 +122,165 @@ let isAudience () : bool = audienceProbe ()
 /// presenter drives). No-op-safe headless.
 [<Emit("{ if (typeof window !== 'undefined') window.open(window.location.pathname + '?live=audience', '_blank'); }")>]
 let openAudienceWindow () : unit = jsNative
+
+// ─── the live-drive child component (Phase 2078) ─────────────────────────────
+//
+// A `Fuaran.MVU` component over the same-machine transport. Its channel is a
+// RESOURCE: the presenter's while the model says it is presenting, the
+// audience's for as long as this window is an audience. Nothing outside this
+// module holds the channel; the page reaches it by asking this component to
+// send.
+
+open Fuaran.MVU
+open Fuaran.UI
+open Fuaran.UI.Types
+
+type Model =
+  {
+    /// This window booted as a live audience (`?live=audience`): it subscribes,
+    /// renders the received tree, and hides the authoring chrome.
+    IsAudience: bool
+    /// This authoring window is broadcasting to an audience window.
+    Presenting: bool
+  }
+
+let init (isAudience: bool) : Model =
+  { IsAudience = isAudience
+    Presenting = false }
+
+[<RequireQualifiedAccess>]
+type Msg =
+  /// The present button.
+  | TogglePresent
+  /// The channel delivered a message (the audience side).
+  | Received of LiveDriveMessage
+  /// Send these over the channel, when it is open.
+  | Send of LiveDriveMessage list
+  /// The audience window has had its moment to subscribe: time to sync it.
+  | SyncDue
+
+[<RequireQualifiedAccess>]
+type Effect =
+  /// Send over the open channel.
+  | Send of LiveDriveMessage list
+  /// Open the audience window.
+  | OpenAudience
+  /// Wait for the audience window to subscribe, then `SyncDue`.
+  | AwaitAudience
+  /// A received message for the page to apply (an up-call).
+  | Received of LiveDriveMessage
+  /// The page sends its current tree as the audience's first sync (an up-call).
+  | Sync
+
+[<RequireQualifiedAccess>]
+type Resource =
+  /// The presenter's channel: sends only.
+  | Presenter
+  /// The audience's channel: receives only.
+  | Audience
+
+let update (msg: Msg) (model: Model) : Model * Step<Msg, Effect> list =
+  match msg with
+  | Msg.TogglePresent when model.IsAudience -> model, []
+  | Msg.TogglePresent when model.Presenting -> { model with Presenting = false }, []
+  | Msg.TogglePresent -> { model with Presenting = true }, [ Do Effect.OpenAudience; Do Effect.AwaitAudience ]
+  | Msg.Received m -> model, [ Do(Effect.Received m) ]
+  | Msg.Send [] -> model, []
+  | Msg.Send msgs -> model, [ Do(Effect.Send msgs) ]
+  | Msg.SyncDue when model.Presenting -> model, [ Do Effect.Sync ]
+  | Msg.SyncDue -> model, []
+
+/// The open presenter channel: set by the resource as it starts, cleared as it
+/// stops, and read only by `handle`.
+let private channel: ILiveDriveChannel option ref = ref None
+
+let private invocation (kind: string) : Invocation =
+  { Kind = "live/" + kind
+    Args = None
+    Destination = Local }
+
+let handle (effect: Effect) : Handled<Msg> =
+  match effect with
+  | Effect.Send msgs ->
+    { Invocation = invocation "send"
+      Perform =
+        fun _ ->
+          Signal(fun () ->
+            match channel.Value with
+            | Some ch -> msgs |> List.iter ch.Send
+            | None -> ()) }
+  | Effect.OpenAudience ->
+    { Invocation = invocation "open-audience"
+      Perform = fun _ -> Signal openAudienceWindow }
+  | Effect.AwaitAudience ->
+    { Invocation = invocation "await-audience"
+      Perform = fun _ -> Reply(fun deliver -> JS.setTimeout (fun () -> deliver "sync" Msg.SyncDue) 600 |> ignore) }
+  // Up-calls the page binds; unbound, they do nothing.
+  | Effect.Received _ ->
+    { Invocation = invocation "received"
+      Perform = fun _ -> Signal ignore }
+  | Effect.Sync ->
+    { Invocation = invocation "sync"
+      Perform = fun _ -> Signal ignore }
+
+let resources (model: Model) : Map<ResourceKey, Resource> =
+  if model.IsAudience then
+    Map.ofList [ ResourceKey.constant "audience", Resource.Audience ]
+  elif model.Presenting then
+    Map.ofList [ ResourceKey.constant "presenter", Resource.Presenter ]
+  else
+    Map.empty
+
+let startResource (resource: Resource) : Started<Msg> =
+  match resource with
+  | Resource.Presenter ->
+    { Invocation = invocation "presenter"
+      Start =
+        fun _ ->
+          let ch = createBroadcastChannel ignore
+          channel.Value <- Some ch
+
+          { new System.IDisposable with
+              member _.Dispose() =
+                ch.Close()
+                channel.Value <- None } }
+  | Resource.Audience ->
+    { Invocation = invocation "audience"
+      Start =
+        fun emit ->
+          let ch = createBroadcastChannel (fun m -> emit "received" (Msg.Received m))
+
+          { new System.IDisposable with
+              member _.Dispose() = ch.Close() } }
+
+/// The present control and what it says it does. `hasTree`: there is a tree to
+/// present.
+let presentPanel (hasTree: bool) (model: Model) : Node<Msg> =
+  Fuaran.box
+    "fl-livedrive"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Children =
+          [ Fuaran.secondaryButton
+              "fl-present"
+              { Defaults.button<Msg> with
+                  Label =
+                    TextSource.Literal(
+                      if model.Presenting then
+                        "◼ Stop presenting"
+                      else
+                        "▶ Present live to another window"
+                    )
+                  Disabled = Some(Binding.Static(Some(not hasTree)))
+                  OnClick = Action.dispatch Msg.TogglePresent }
+            |> (if model.Presenting then
+                  Node.withTone ToneVariant.Critical
+                else
+                  id)
+            Fuaran.text
+              "fl-livedrive-note"
+              (if model.Presenting then
+                 "Live – a second window is mirroring this UI. Every prompt/edit streams to it as data; no server, and your key stays here in this tab."
+               else
+                 "Opens a second window and drives its UI live from here – the UI travels as data over a same-origin channel, not pixels. Your API key never crosses it. To drive another DEVICE, use “Live-drive across devices” near the top.")
+            |> Node.withRole StyleRole.Caption ] }

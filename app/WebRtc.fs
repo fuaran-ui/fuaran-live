@@ -335,11 +335,10 @@ let createAnswerer
 
 // ─── QR rendering (reuse the shipped `qrcode-generator`) ──────────────────────
 //
-// The same tiny, zero-network, pure-JS encoder the Teleport page uses. It emits a
-// GIF `data:` URL (already allowed by `img-src data:`), so it works under the
-// locked-down CSP. Error-correction "L" maximises capacity; a signal too large
-// for even a version-40 QR returns "" and the panel falls back to the copy-paste
-// token (the same graceful degradation `teleport-qr.ts` uses).
+// The same tiny, zero-network, pure-JS encoder the Teleport page uses; the page
+// reads its module matrix. Error-correction "L" maximises capacity; a signal
+// too large for even a version-40 QR yields no modules and the panel falls back
+// to the copy-paste token (the same graceful degradation `teleport-qr.ts` uses).
 
 let private qrGen: obj = importDefault "qrcode-generator"
 
@@ -352,8 +351,10 @@ let private pairJoinProbe () : bool = jsNative
 
 let isPairJoinRequested () : bool = pairJoinProbe ()
 
-/// A GIF `data:` URL for `text` as a QR code, or "" if it will not fit one QR.
-let qrDataUrl (text: string) (cellSize: int) : string =
+/// The modules of `text` as a QR code, row by row (true is dark), or an empty
+/// array if it will not fit one QR. The page draws them as a `Drawing`, so the
+/// code is part of the page's own tree rather than an image URL.
+let qrModules (text: string) : bool array array =
   emitJsExpr
-    (qrGen, text, cellSize)
-    """(function(gen,t,c){ try { var q = gen(0,'L'); q.addData(t); q.make(); return q.createDataURL(c,4); } catch(e){ return ''; } })($0,$1,$2)"""
+    (qrGen, text)
+    """(function(gen,t){ try { var q = gen(0,'L'); q.addData(t); q.make(); var n = q.getModuleCount(), rows = []; for (var r = 0; r < n; r++) { var row = []; for (var c = 0; c < n; c++) row.push(q.isDark(r, c)); rows.push(row); } return rows; } catch(e){ return []; } })($0,$1)"""

@@ -2677,27 +2677,6 @@ body.rcv {
   max-width: 78ch;
 }
 
-/* ── The Situation Room (1112) ── */
-.sr-readback {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.6rem;
-}
-.sr-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-.sr-stat-n {
-  font-family: var(--ds-font-mono);
-  font-size: 1.5rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.sr-stat-l {
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-
 /* ── The Intake Form (1113 / 1121 / 1130) ── */
 .ik-split {
   display: grid;
@@ -2762,45 +2741,8 @@ body.rcv {
   direction: rtl;
 }
 
-/* ── The Invoice (1124 / 1473) ── */
-.inv-actions {
-  display: flex;
-  gap: 0.6rem;
-}
-.inv-sheet {
-  padding: 1rem 1.1rem;
-  border: var(--ds-border);
-  border-radius: var(--ds-radius-md, 0.5rem);
-  background: var(--fuaran-color-surface, #efe9dc);
-}
-.inv-decls {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1rem;
-}
-.inv-decl {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-}
-.inv-decl-t {
-  font-family: var(--ds-font-mono);
-  font-size: 0.78rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.inv-decl-w {
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.inv-decl-b {
-  margin: 0.2rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-
-/* The chrome around the exhibit is not part of the invoice. The renderer ships
+/* ── The Invoice (1124 / 1473) ──
+   The chrome around the exhibit is not part of the invoice. The renderer ships
    the break rules themselves; this only keeps the site's own furniture off the
    paper, so the four declarations are what a reader actually sees working. */
 @media print {
@@ -2809,14 +2751,15 @@ body.rcv {
   body:has([data-fuaran-node-id='px-page-invoice']) [data-fuaran-node-id='ds-status-strip'],
   body:has([data-fuaran-node-id='px-page-invoice']) [data-fuaran-node-id='ds-footer'],
   [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='px-lede-invoice'],
-  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id^='px-honesty-'],
-  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id^='px-wire-'],
-  .px-invoice .inv-actions,
-  .px-invoice .inv-decls {
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='px-honesty-invoice'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-document-panel-note'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-actions'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-decls-panel'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-action-panel'] {
     display: none !important;
   }
-  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id^='px-panel-'],
-  .px-invoice .inv-sheet {
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-document-panel'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-sheet'] {
     border: none;
     padding: 0;
     background: none;
@@ -2824,58 +2767,8 @@ body.rcv {
 }
 
 /* ── The Catalogue (1122) ── */
-.ct-stage {
+[data-ct-stage] {
   min-height: 13rem;
-}
-.ct-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.7rem;
-  margin-top: 0.7rem;
-  padding-top: 0.6rem;
-  border-top: var(--ds-border);
-  font-size: 0.78rem;
-}
-.ct-bar-l {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-family: var(--ds-font-mono);
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-bar-c {
-  font-family: var(--ds-font-mono);
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-chip {
-  font-family: var(--ds-font-mono);
-  font-size: 0.7rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: 0.25rem;
-  border: 1px solid currentColor;
-}
-.ct-chip-run {
-  color: var(--fuaran-color-success, #2e7d5b);
-}
-.ct-chip-pause {
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.ct-chip-stop {
-  color: var(--fuaran-color-critical, #b8442f);
-}
-.ct-chip-inert {
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-explain {
-  margin: 0.5rem 0 0;
-  max-width: 74ch;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
 }
 
 /* ── The Outline (1120) ── */

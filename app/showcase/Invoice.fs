@@ -39,12 +39,11 @@ module Fuaran.Showcase.Invoice
 //  row keeps them out of the language.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.OpStream.Abstractions
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -231,69 +230,86 @@ let private wire: string = CJson.encodeNode invoice
 
 // ─── the panels ──────────────────────────────────────────────────────────────
 
-let private documentPanel: ReactElement =
-  Exhibit.panel
+let private documentPanel: Node<obj> =
+  Exhibit.panelTree
+    "inv-document-panel"
     "The document"
     "On screen this is an ordinary invoice, and it is byte-for-byte the rendering it would have been before any of these declarations existed. Press the button and the four of them come into effect at once."
-    [ Html.div
-        [ prop.className "inv-actions"
-          prop.children [ Exhibit.renderLive printButton ] ]
-      Html.div [ prop.className "inv-sheet"; prop.children [ Exhibit.renderStatic invoice ] ] ]
+    [ Fuaran.box
+        "inv-actions"
+        { Defaults.box with
+            Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
+            Role = BoxRole.Group
+            Children = [ printButton ] }
+      Fuaran.box
+        "inv-sheet"
+        { Defaults.box with
+            Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+            Role = BoxRole.Group
+            Children = [ invoice ] }
+      |> Node.withSurface SurfaceRole.Sunken ]
 
-let private declaration (title: string) (where: string) (body: string) : ReactElement =
-  Html.div
-    [ prop.className "inv-decl"
-      prop.children
-        [ Html.div [ prop.className "inv-decl-t"; prop.text title ]
-          Html.div [ prop.className "inv-decl-w"; prop.text where ]
-          Html.p [ prop.className "inv-decl-b"; prop.text body ] ] ]
+let private declaration (id: string) (title: string) (where: string) (body: string) : Node<obj> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 4)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.badge (id + "-t") { Label = TextSource.Literal title }
+            |> Node.withTone ToneVariant.Info
+            Fuaran.markdown (id + "-w") where |> Node.withRole StyleRole.Caption
+            Fuaran.markdown (id + "-b") body ] }
 
-let private declarationsPanel: ReactElement =
-  Exhibit.panel
+let private declarationsPanel: Node<obj> =
+  Exhibit.panelTree
+    "inv-decls-panel"
     "The four things this document says about being printed"
     "Every one of them is a fact about the TREE, not about paper. That is the test the charter applies: a host laying out pages sees boxes and rows, and cannot recover any of these from the rendering."
-    [ Html.div
-        [ prop.className "inv-decls"
-          prop.children
-            [ declaration
-                "keepTogether"
-                "on the totals block"
-                "It and everything under it stay on one page. Three label/value rows are one statement, and a statement split across a sheet boundary reads wrong — but nothing in the layout says so."
-              declaration
-                "breakBefore"
-                "on the terms"
-                "The terms start a fresh page. There is deliberately no break-after in the language: a break after the totals is a break before the terms, and a second spelling would be a permanent near-synonym for no gain."
-              declaration
-                "keepRowsTogether"
-                "on the line-item table"
-                "A row is one thing. Split across a page, a line item becomes two half-rows that each look like a whole one."
-              declaration
-                "repeatHeader"
-                "on the line-item table"
-                "The column headers come back at the top of every page the table continues onto — because on the second sheet, a column of numbers with no heading is a column of numbers." ] ] ]
+    [ Fuaran.gridLayoutTemplated
+        "inv-decls"
+        "repeat(auto-fit, minmax(min(15rem, 100%), 1fr))"
+        { Defaults.gridLayout<obj> with
+            Cols = 2
+            Children =
+              [ declaration
+                  "inv-decl-keep"
+                  "keepTogether"
+                  "on the totals block"
+                  "It and everything under it stay on one page. Three label/value rows are one statement, and a statement split across a sheet boundary reads wrong — but nothing in the layout says so."
+                declaration
+                  "inv-decl-break"
+                  "breakBefore"
+                  "on the terms"
+                  "The terms start a fresh page. There is deliberately no break-after in the language: a break after the totals is a break before the terms, and a second spelling would be a permanent near-synonym for no gain."
+                declaration
+                  "inv-decl-rows"
+                  "keepRowsTogether"
+                  "on the line-item table"
+                  "A row is one thing. Split across a page, a line item becomes two half-rows that each look like a whole one."
+                declaration
+                  "inv-decl-header"
+                  "repeatHeader"
+                  "on the line-item table"
+                  "The column headers come back at the top of every page the table continues onto — because on the second sheet, a column of numbers with no heading is a column of numbers." ] } ]
 
-let private actionPanel: ReactElement =
-  let point (text: string) = Html.li [ prop.text text ]
-
-  Exhibit.panel
+let private actionPanel: Node<obj> =
+  Exhibit.panelTree
+    "inv-action-panel"
     "Print, as data"
     ""
-    [ Html.ul
-        [ prop.className "px-points"
-          prop.children
-            [ point
-                "It is the first payload-free action case, and the emptiness IS the ruling. The paged medium is host chrome, so a document may say print now and nothing about how — no page size, no margin, no sheet range, no target subtree."
-              point
-                "It is not an escape hatch. It opens a dialogue the reader operates and can cancel, hands the page to no third party, and returns nothing the tree can read — strictly less disclosure than the clipboard write on the page next door."
-              point
-                "It is gated all the same. A host rendering trees it did not write must be able to refuse an unbidden dialogue, so Print carries its own action descriptor like every other effect." ] ]
-      Exhibit.wireDrawer "Show the invoice's wire — four declarations, no medium" wire
-      Exhibit.wireDrawer "Show the print button's wire" (CJson.encodeNode printButton) ]
+    [ Exhibit.pointsTree
+        "inv-points"
+        [ "It is the first payload-free action case, and the emptiness IS the ruling. The paged medium is host chrome, so a document may say print now and nothing about how — no page size, no margin, no sheet range, no target subtree."
+          "It is not an escape hatch. It opens a dialogue the reader operates and can cancel, hands the page to no third party, and returns nothing the tree can read — strictly less disclosure than the clipboard write on the page next door."
+          "It is gated all the same. A host rendering trees it did not write must be able to refuse an unbidden dialogue, so Print carries its own action descriptor like every other effect." ]
+      Exhibit.wireDrawerTree "inv-wire" "Show the invoice's wire — four declarations, no medium" wire
+      Exhibit.wireDrawerTree "inv-wire-print" "Show the print button's wire" (CJson.encodeNode printButton) ]
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-let page: ReactElement =
-  Exhibit.shell
+let private pageTree: Node<obj> =
+  Exhibit.shellTree
     "invoice"
     "The Invoice"
     "A document that says which of its own parts are indivisible — and nothing at all about paper. Print it and watch four declarations take effect that were invisible a moment ago."
@@ -308,3 +324,9 @@ let page: ReactElement =
         "Whether a preview shows a page break depends on your paper size and margins, which are yours and which the document deliberately says nothing about. On a very large sheet nothing needs to break, and the declarations correctly do nothing."
       Exhibit.Claim.Limit
         "The invoice is invented. The bank details are the published test-vector IBAN and a sort code from the reserved range — they name no account anywhere." ]
+
+let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<obj>> =
+  Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () -> TreeView.ofTree pageTree)
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> = ChildBody.erasePlain componentSpec

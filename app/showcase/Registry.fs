@@ -167,6 +167,12 @@ let private agentReadableManifest: ChildManifest =
       pageKind "agent-readable/read-page" Shape.Call false [ "read" ]
       pageKind "agent-readable/registration" Shape.Stream false [ "registered" ] ]
 
+let private catalogManifest: ChildManifest =
+  pageManifest "catalog" [ pageKind "catalog/read-stage" Shape.Stream true [ "read" ] ]
+
+let private situationManifest: ChildManifest =
+  pageManifest "situation-room" [ pageKind "situation-room/read-described" Shape.Call false [ "read" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -292,7 +298,7 @@ let pages: Page list =
       None
       false
       "A document that says which of its own parts are indivisible — and nothing at all about paper. Press print and four declarations take effect that were invisible a moment before."
-      (legacy (fun () -> importValueDynamic Invoice.page))
+      (child (ChildManifest.usingHost "invoice" []) (fun () -> importValueDynamic Invoice.childBody))
     page
       "roster"
       "The Roster Board"
@@ -530,7 +536,7 @@ let pages: Page list =
       gControls
       false
       "A carousel from one number on the wire. Swipe, arrow keys, pause on hover and a one-way stop the moment you take control — none of which the document says, and all of which it gets."
-      (legacy (fun () -> importValueDynamic Catalog.page))
+      (child catalogManifest (fun () -> importValueDynamic Catalog.childBody))
     page
       "outline"
       "The Outline"
@@ -546,7 +552,7 @@ let pages: Page list =
       gControls
       false
       "Eleven payment numbers, eleven definitions two teams have argued about, none of which fits in a label — so each one carries its own hint, on the node, on the wire, and in the accessibility tree."
-      (legacy (fun () -> importValueDynamic Situation.page))
+      (child situationManifest (fun () -> importValueDynamic Situation.childBody))
     page
       "handover"
       "The Handover"

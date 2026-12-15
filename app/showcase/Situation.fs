@@ -28,11 +28,10 @@ module Fuaran.Showcase.Situation
 // ============================================================================
 
 open Fable.Core
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.OpStream.Abstractions
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -40,7 +39,7 @@ module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 /// wiring, and how many distinct hint elements they point at. Read from the
 /// live DOM after mount — the renderer's own emission, not this page's record
 /// of what it asked for.
-[<Emit("(function(){ var root=document.querySelector('.sr-board'); if(!root) return [0,0]; var described=root.querySelectorAll('[aria-describedby]'); var ids={}; described.forEach(function(el){ (el.getAttribute('aria-describedby')||'').split(/\\s+/).forEach(function(id){ if(id) ids[id]=1; }); }); return [described.length, Object.keys(ids).length]; })()")>]
+[<Emit("(function(){ var root=document.querySelector('[data-sr-board]'); if(!root) return [0,0]; var described=root.querySelectorAll('[aria-describedby]'); var ids={}; described.forEach(function(el){ (el.getAttribute('aria-describedby')||'').split(/\\s+/).forEach(function(id){ if(id) ids[id]=1; }); }); return [described.length, Object.keys(ids).length]; })()")>]
 let private readDescribed () : int[] = jsNative
 
 // ─── the board ───────────────────────────────────────────────────────────────
@@ -222,49 +221,95 @@ let private wire: string = CJson.encodeNode board
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private SituationView () : ReactElement =
-  let counts, setCounts = React.useState ([| 0; 0 |]: int[])
+type private Model = { Described: int; Hints: int }
 
-  // Read AFTER the board has mounted: the numbers are the renderer's emission
-  // into this document, not this page's account of what it asked for.
-  React.useEffectOnce (fun () -> setCounts (readDescribed ()))
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Read of described: int * hints: int
+  | NoOp
 
-  let describedCount = if counts.Length > 0 then counts[0] else 0
-  let hintCount = if counts.Length > 1 then counts[1] else 0
+[<RequireQualifiedAccess>]
+type private SituationEffect =
+  /// Count the description wiring in the rendered board, after it has painted.
+  | ReadDescribed
 
+// Two animation frames: the first lands after the board is committed, the
+// second after the browser has laid it out and painted it.
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
+
+let private handle (eff: SituationEffect) : Handled<Msg> =
+  match eff with
+  | SituationEffect.ReadDescribed ->
+    { Invocation =
+        { Kind = "situation-room/read-described"
+          Args = None
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            afterPaint (fun () ->
+              let counts = readDescribed ()
+
+              let at i =
+                if counts.Length > i then counts[i] else 0
+
+              deliver "read" (Msg.Read(at 0, at 1)))) }
+
+// Read AFTER the board has mounted: the numbers are the renderer's emission
+// into this document, not this page's account of what it asked for.
+let private init (_flags: string) : Model * Step<Msg, SituationEffect> list =
+  { Described = 0; Hints = 0 }, [ Do SituationEffect.ReadDescribed ]
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, SituationEffect> list =
+  match msg with
+  | Msg.Read(described, hints) -> { Described = described; Hints = hints }, []
+  | Msg.NoOp -> model, []
+
+let private stat (id: string) (value: int) (label: string) : Node<Msg> =
+  Fuaran.factSpec
+    id
+    { Defaults.fact with
+        Label = TextSource.Literal label
+        Value = TextSource.Literal(string value) }
+
+let private view (model: Model) : TreeView<Msg> =
   let boardPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sr-board-panel"
       "Eleven numbers, eleven arguments"
       "Hover or focus any tile. Every definition here is one two teams have disagreed about, and none of them fits in a label — which is the whole case for a hint being a slot on the node rather than prose somewhere else."
-      [ Html.div [ prop.className "sr-board"; prop.children [ Exhibit.renderStatic board ] ] ]
+      [ Fuaran.box
+          "sr-board"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+              Role = BoxRole.Group
+              Children = [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) board ] }
+        |> Node.withExtraAttribute "data-sr-board" "true" ]
 
   let actionPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sr-action-panel"
       "A hint describes; it does not name"
       "The first two buttons carry a hint that supplements a name they already have. The third has no text of its own — so its name is declared separately, and the language refuses it at pre-emit if it is not."
-      [ Exhibit.renderStatic actions ]
+      [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) actions ]
 
   let readbackPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sr-readback-panel"
       "What the renderer actually emitted"
       "Counted from this page's live DOM after mount, not from the tree above."
-      [ Html.div
-          [ prop.className "sr-readback"
-            prop.children
-              [ Html.div
-                  [ prop.className "sr-stat"
-                    prop.children
-                      [ Html.span [ prop.className "sr-stat-n"; prop.text (string describedCount) ]
-                        Html.span [ prop.className "sr-stat-l"; prop.text "elements carrying aria-describedby" ] ] ]
-                Html.div
-                  [ prop.className "sr-stat"
-                    prop.children
-                      [ Html.span [ prop.className "sr-stat-n"; prop.text (string hintCount) ]
-                        Html.span [ prop.className "sr-stat-l"; prop.text "distinct hint elements they point at" ] ] ] ] ]
-        Exhibit.wireDrawer "Show the board's wire — every hint is a slot on its node" wire ]
+      [ Fuaran.box
+          "sr-readback"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 24)
+              Role = BoxRole.Group
+              Children =
+                [ stat "sr-stat-described" model.Described "elements carrying aria-describedby"
+                  stat "sr-stat-hints" model.Hints "distinct hint elements they point at" ] }
+        Exhibit.wireDrawerTree "sr-wire" "Show the board's wire — every hint is a slot on its node" wire ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "situation"
     "The Situation Room"
     "A payments board dense enough that every number needs a definition, and short enough that none of them can carry one. The hints are on the nodes, on the wire, and in the accessibility tree — the same fact three ways, because it is one fact."
@@ -280,4 +325,15 @@ let private SituationView () : ReactElement =
       Exhibit.Claim.Limit
         "The buttons do nothing. Freezing a routing table needs a host with a routing table, and this page has no server of any kind; a button that pretended to act would be the one dishonest thing on a page about saying what you mean." ]
 
-let page: ReactElement = SituationView()
+  |> TreeView.ofTree
+
+let private componentSpec: Component<string, Model, Msg, SituationEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

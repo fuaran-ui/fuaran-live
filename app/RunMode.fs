@@ -37,9 +37,10 @@ module Fuaran.Live.RunMode
 //  playground whose whole subject is what a generated app may do has to show
 //  the difference.
 //
-//  The panes are pure `Node` views over `State` (Phase 2078). The running app
-//  is the program's resolved tree drawn inside them; a click on it reaches the
-//  bounded loop through one delegated listener the page installs after paint.
+//  The posture and the run's records are pure `Node` views over `State`
+//  (Phase 2078). The running app between them is the emission itself, drawn
+//  apart in its own state scope (`draw`); a click on it reaches the bounded
+//  loop through the page's one listener on the element that holds it.
 // ============================================================================
 
 open Fable.Core
@@ -70,19 +71,13 @@ let private focusNode (nodeId: string) : unit = jsNative
 [<Emit("(function(v){ try { return JSON.stringify(v); } catch (e) { return String(v); } })($0)")>]
 let private showValue (value: obj) : string = jsNative
 
-/// The clicked element's nearest Fuaran-addressed ancestor, or `null`. The
-/// renderer stamps `data-fuaran-node-id` on every node it draws, which is how a
-/// delegated listener recovers the node identity an event belongs to.
-/// The node id of the clicked element's nearest Fuaran-addressed ancestor below`n/// the running app's own surface, or `null`. The renderer stamps
-/// `data-fuaran-node-id` on every node it draws, which is how a delegated listener
-/// recovers the node identity an event belongs to.
-[<Emit("(function(ev, surface){ var t = ev && ev.target; var el = t && t.closest ? t.closest('[data-fuaran-node-id]') : null; var id = el ? el.getAttribute('data-fuaran-node-id') : null; return id === surface ? null : id; })($0, $1)")>]
-let private nodeIdBelow (ev: obj) (surface: string) : string = jsNative
-
-/// Listen for clicks on the element `surface` names, once per element: the mark
-/// stops a second listener when the page installs again after a later paint.
-[<Emit("(function(surface, f){ var el = document.querySelector('[data-fuaran-node-id=\"' + surface + '\"]'); if (el && !el.__fuaranRun) { el.__fuaranRun = true; el.addEventListener('click', function(ev){ f(ev); }); } })($0, $1)")>]
-let private listenOn (surface: string) (onClick: obj -> unit) : unit = jsNative
+/// The node id a click on the running app belongs to: the nearest element that
+/// carries `data-fuaran-node-id`, walking up from the click's target and
+/// stopping at the element the listener sits on. The walk never leaves the app,
+/// so an emission whose ids copy the page's own cannot name a node outside it,
+/// nor hide one of its own; `null` for a click on the app's bare surface.
+[<Emit("(function(ev){ var stop = ev && ev.currentTarget; for (var el = ev && ev.target; el && el !== stop; el = el.parentElement) { var id = el.getAttribute ? el.getAttribute('data-fuaran-node-id') : null; if (id !== null) return id; } return null; })($0)")>]
+let private nodeIdBelow (ev: obj) : string = jsNative
 
 // ─── the host's declared posture ─────────────────────────────────────────────
 
@@ -244,21 +239,36 @@ let step (state: State) (nodeId: string) (event: string) : State =
 
 // ─── the panes ───────────────────────────────────────────────────────────────
 
-/// The id of the node that holds the running app.
-let surfaceId = "fl-run-surface"
+/// The node a click on the running app belongs to, if any. Read off the browser
+/// event by the page's listener on the element that holds the app.
+let interaction (browserEvent: obj) : string option =
+  match nodeIdBelow browserEvent with
+  | null -> None
+  | nodeId -> Some nodeId
 
-/// What the running app's own handlers send: nothing. Interactivity here
-/// belongs to the bounded loop, which hears a click through `listen`.
-[<RequireQualifiedAccess>]
-type Msg = | Inert
+/// The state scope the running app is drawn in, apart from the page's own.
+let private scopeId = "fuaran-live-run"
 
-/// Install the delegated listener on the running app, after the paint that drew
-/// it. Idempotent per element, so the page may run it after every paint.
-let listen (onInteract: string -> unit) : unit =
-  listenOn surfaceId (fun ev ->
-    match nodeIdBelow ev surfaceId with
-    | null -> ()
-    | nodeId -> onInteract nodeId)
+/// Empty the running app's state scope. The page calls it as a run starts and
+/// as it stops, so nothing a run's controls wrote outlives it.
+let resetScope () : unit = StateStore.resetScope scopeId
+
+/// The running app itself: the program's resolved tree, drawn in its own state
+/// scope with the program's store as its `State` source, under the diagnostic
+/// runtime this page has always drawn it under (every action effect-inert).
+///
+/// It is drawn apart from the page's `Node` views, as an ask's question is,
+/// because it is a model's output: in its own scope, a control's write-back
+/// lands in the run's scope instead of the page's store. Its own handlers go
+/// nowhere (`ignore`): interactivity belongs to the bounded loop, which hears a
+/// click through the page's listener (`interaction`), so there is one answer to
+/// "what did that click do".
+let draw (state: State) : RenderedElement =
+  let sources =
+    { BindingResolver.empty with
+        State = state.Program.Store.State }
+
+  Render.renderWithSourcesInScope scopeId sources Fuaran.UI.Renderer.Runtime.diagnostic ignore state.Program.Resolved
 
 let private role (name: string) : Node<'Msg> -> Node<'Msg> =
   Node.withAccessibility (
@@ -267,21 +277,15 @@ let private role (name: string) : Node<'Msg> -> Node<'Msg> =
           Role = Some(AriaRole.Custom name) }
   )
 
-let private column (id: string) (gap: int) (children: Node<Msg> list) : Node<Msg> =
+let private column (id: string) (gap: int) (children: Node<unit> list) : Node<unit> =
   Fuaran.box
     id
     { Defaults.box with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, Some gap)
         Children = children }
 
-/// The running app itself, resolved against the live store. Two dispatch paths
-/// over one tree would mean two answers to "what did that click do", so the
-/// tree's own handlers send `Inert` and the bounded loop hears the click.
-let private runningApp (state: State) : Node<Msg> =
-  column surfaceId 0 [ state.Program.Resolved |> Node.mapMsg (fun _ -> Msg.Inert) ]
-
 /// The live `$state` map — the bounded algebra's whole memory, on screen.
-let private statePanel (state: State) : Node<Msg> =
+let private statePanel (state: State) : Node<unit> =
   let entries = state.Program.Store.State |> Map.toList
 
   column
@@ -309,12 +313,13 @@ let private statePanel (state: State) : Node<Msg> =
 /// about it. A denial is shown as a first-class outcome rather than an error,
 /// because it IS one: the host declining a capability is the default-deny
 /// posture working, not the app breaking.
-let private stepLines (record: StepRecord) : Node<Msg> list =
+let private stepLines (record: StepRecord) : Node<unit> list =
   let at (part: string) (i: int) =
     sprintf "fl-run-step-%d-%s-%d" record.Seq part i
 
+  // The head names a node by its id, which is data: it keeps its case.
   [ Fuaran.text (at "head" 0) (sprintf "%d · %s on %s" record.Seq record.Event record.NodeId)
-    |> Node.withRole StyleRole.Eyebrow
+    |> Node.withEmphasis Emphasis.Loud
     match record.Rejected with
     | Some reason ->
       Fuaran.text (at "reject" 0) ("refused — " + reason)
@@ -330,7 +335,7 @@ let private stepLines (record: StepRecord) : Node<Msg> list =
       Fuaran.text (at "diagnostic" i) ("inert · " + d)
       |> Node.withRole StyleRole.Caption ]
 
-let private journal (state: State) : Node<Msg> =
+let private journal (state: State) : Node<unit> =
   column
     "fl-run-journal"
     4
@@ -347,10 +352,10 @@ let private journal (state: State) : Node<Msg> =
               |> role "listitem" ]
         |> role "list" ]
 
-/// The one-line statement of what this host will and will not do, shown beside
+/// The one-line statement of what this host will and will not do, shown above
 /// the running app so the posture is legible BEFORE a denial appears rather
 /// than only after one.
-let private posture: Node<Msg> =
+let posture: Node<unit> =
   Fuaran.box
     "fl-run-posture"
     { Defaults.box with
@@ -363,6 +368,6 @@ let private posture: Node<Msg> =
               { Label = TextSource.Literal "refuses: Navigate, PushState, Download, ReadFileBody" }
             |> Node.withTone ToneVariant.Warning ] }
 
-/// Run mode: the posture, the running app, its store and its journal.
-let view (state: State) : Node<Msg> =
-  column "fl-run" 10 [ posture; runningApp state; statePanel state; journal state ]
+/// The run's two records, below the running app: its store and its journal.
+let records (state: State) : Node<unit> =
+  column "fl-run-records" 10 [ statePanel state; journal state ]

@@ -943,14 +943,17 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   // leaving drops it. The denial sink is wired to the console as WELL as the
   // journal that renders it: the journal is what the visitor reads, the console
   // line is what someone debugging their own emission greps for.
+  //
+  // The running app's state scope is emptied as a run starts and as it stops,
+  // so nothing a run's controls wrote reaches the next one.
   | ToggleRun ->
     match model.Run, model.Session.Tree with
-    | Some _, _ -> { model with Run = None }, Cmd.none
+    | Some _, _ -> { model with Run = None }, Cmd.ofEffect (fun _ -> RunMode.resetScope ())
     | None, None -> model, Cmd.none
     | None, Some tree ->
       { model with
           Run = Some(RunMode.start RunMode.consoleDenialSink tree) },
-      Cmd.none
+      Cmd.ofEffect (fun _ -> RunMode.resetScope ())
   | RunInteract nodeId ->
     match model.Run with
     | None -> model, Cmd.none
@@ -1754,6 +1757,24 @@ let private PanelRow (panel: Panels.Panel) : ReactElement =
                     panel.Tree
                   |> Rendered.toReact ] ] ] ]
 
+/// Run mode (Phase 2078): the posture and the run's records are `Node` views,
+/// and the running app between them is the emission, drawn apart in its own
+/// state scope (`RunMode.draw`). A click on it reaches the bounded loop through
+/// this one listener, on the element that holds it.
+let private runView (run: RunMode.State) (dispatch: Msg -> unit) : ReactElement =
+  Html.div
+    [ prop.className "fl-run"
+      prop.children
+        [ RunMode.posture |> drawNode ignore
+          Html.div
+            [ prop.className "fl-run-surface"
+              prop.onClick (fun ev ->
+                match RunMode.interaction (box ev) with
+                | Some nodeId -> dispatch (RunInteract nodeId)
+                | None -> ())
+              prop.children [ RunMode.draw run |> Rendered.toReact ] ]
+          RunMode.records run |> drawNode ignore ] ]
+
 /// An ask row (Phase 465 §18): the head and the answer controls drawn as
 /// `Node` views, the decoded question between them rendered in the ask's own
 /// state scope under its deny-by-default runtime — see `Ask.runtime`.
@@ -2082,7 +2103,7 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Rea
         let body =
           match model.Run with
           | None -> renderStatic ()
-          | Some run -> RunMode.view run |> drawNode ignore
+          | Some run -> runView run dispatch
 
         [ runToggle model dispatch; body ]
 
@@ -2713,7 +2734,7 @@ let private toolDetails
   : ReactElement =
   Disclosure.ToolDetails
     {| title = title
-       openByDefault = Disclosure.isOpen title byDefault model.Tools
+       isOpen = Disclosure.isOpen title byDefault model.Tools
        body = body
        onToggle = fun now -> dispatch (ToolToggled(Disclosure.Msg.Toggled(title, byDefault, now))) |}
 
@@ -3119,17 +3140,7 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       []
 
-  // The running app's clicks reach the bounded loop through one delegated
-  // listener, installed after the paint that drew the app.
-  let listen =
-    if next.Run.IsSome then
-      [ Cmd.ofEffect (fun dispatch ->
-          window.setTimeout ((fun () -> RunMode.listen (RunInteract >> dispatch)), 0)
-          |> ignore) ]
-    else
-      []
-
-  match reveal @ outline @ listen with
+  match reveal @ outline with
   | [] -> next, cmd
   | effects -> next, Cmd.batch (cmd :: effects)
 

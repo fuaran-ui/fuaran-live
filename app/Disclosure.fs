@@ -59,29 +59,29 @@ let private isOpenTarget (ev: Browser.Types.Event) : bool =
   let target = ev.currentTarget
   not (isNull target) && (target?``open``: bool) = true
 
-/// A collapsible tool panel, drawn open exactly when `openByDefault` says so.
-/// `body` is called only while it is open; `onToggle` hears every change of the
-/// element's own `open` attribute, whether a click or a withdrawn default made it.
+/// A collapsible tool panel, drawn open exactly when `isOpen` says so. `body` is
+/// called only while it is open; `onToggle` hears every change of the element's
+/// own `open` attribute, whether a click or a withdrawn default made it.
 let ToolDetails
   (props:
     {| title: string
-       openByDefault: bool
+       isOpen: bool
        body: unit -> ReactElement
        onToggle: bool -> unit |})
   : ReactElement =
   Html.details
     [ prop.className "pg-tool"
-      if props.openByDefault then
+      if props.isOpen then
         prop.custom ("open", true)
       prop.custom (
         "onToggle",
         (fun (ev: Browser.Types.Event) ->
           let now = isOpenTarget ev
 
-          if now <> props.openByDefault && not (isNull (box props.onToggle)) then
+          if now <> props.isOpen then
             props.onToggle now)
       )
       prop.children
         [ Html.summary [ prop.text props.title ]
-          if props.openByDefault then
+          if props.isOpen then
             Html.div [ prop.className "pg-tool-body"; prop.children [ props.body () ] ] ] ]

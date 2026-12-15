@@ -12,7 +12,6 @@ module Fuaran.Live.Testing.ContributeProbes
 open Fable.Core
 open Fuaran.Live
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.Live.Ports
 

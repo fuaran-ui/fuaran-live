@@ -1082,15 +1082,48 @@ body {
 }
 
 /* ── The Pattern Bank fast path (Phase 512 – deterministic findBySignature) ──
-   A `Node` view (Phase 2078): a rule above it, and a scroll limit on its list. */
+   A `Node` view (Phase 2078): a rule above it, and each match a card whose
+   title button's hit area is stretched over the whole card, so the card is one
+   control a click or a Tab reaches. The list's height bound is the scroll
+   area's own. */
 [data-fuaran-node-id='fl-pb'] {
   margin-top: var(--fuaran-space-md, 0.75rem);
   padding-top: var(--fuaran-space-md, 0.75rem);
   border-top: 1px solid var(--fuaran-surface-rule);
 }
-[data-fuaran-node-id='fl-pb-list'] {
-  max-height: 16rem;
-  overflow-y: auto;
+[data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region {
+  position: relative;
+  padding: var(--fuaran-space-xs, 0.35rem) var(--fuaran-space-sm, 0.6rem);
+  cursor: pointer;
+}
+[data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region:hover {
+  border-color: var(--fl-accent);
+}
+[data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-title'] > .fuaran-button {
+  padding: 0;
+  border: 0;
+  min-height: 0;
+  background: none;
+  color: var(--fl-fg);
+  font-weight: 600;
+  text-align: start;
+}
+[data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-title'] > .fuaran-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+[data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-title'] > .fuaran-button:focus-visible {
+  outline: none;
+}
+[data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-title']
+  > .fuaran-button:focus-visible::after {
+  outline: 2px solid var(--fl-accent);
+  outline-offset: 1px;
+}
+[data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-summary'] {
+  font-size: 0.78rem;
 }
 
 /* ── live panel rows in the transcript (Phase 466) ──
@@ -1583,14 +1616,25 @@ body {
   cursor: default;
 }
 
-/* The running app and its two records are `Node` views (Phase 2078); the page
-   frames the three boxes and nothing else. */
-[data-fuaran-node-id='fl-run-surface'],
+/* The posture and the run's two records are `Node` views (Phase 2078), and the
+   running app between them is the emission; the page frames the three boxes,
+   and sets a step's head (an event on a node id, which is data) in mono. */
+.fl-run {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.fl-run-surface,
 [data-fuaran-node-id='fl-run-state'],
 [data-fuaran-node-id='fl-run-journal'] {
   border: 1px solid var(--fuaran-surface-rule);
   border-radius: var(--fuaran-radius-md, 0.4rem);
   padding: var(--fuaran-space-sm, 0.55rem) var(--fuaran-space-md, 0.7rem);
+}
+[data-fuaran-node-id='fl-run-journal'] [data-fuaran-node-id$='-head-0'] {
+  font-family: var(--fuaran-font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
 }
 
 /* ── the Console pane (Phase 94) ─────────────────────────────────────────────
@@ -1604,4 +1648,37 @@ body {
   padding: var(--fuaran-space-sm, 0.55rem) var(--fuaran-space-md, 0.7rem);
   max-height: 22rem;
   overflow-y: auto;
+}
+
+/* Each entry has a bar at its left, and a refusal or a failure a heavier bar in
+   its tone beside the word that names it. The call is mono; a JSON result is a
+   code block whose lines wrap under a copy control that has a band of its own;
+   prose (a refusal's message) is text that wraps. */
+[data-fuaran-node-id^='fl-console-entry-'][role='listitem'] {
+  border-left: 2px solid var(--fuaran-surface-rule);
+  padding-left: 0.55rem;
+}
+[data-fuaran-node-id^='fl-console-entry-'][role='listitem'].fuaran-tone-warning {
+  border-left: 4px solid var(--fuaran-tone-warning-fg, #b45309);
+}
+[data-fuaran-node-id^='fl-console-entry-'][role='listitem'].fuaran-tone-critical {
+  border-left: 4px solid var(--fuaran-tone-critical-fg, #b91c1c);
+}
+[data-fuaran-node-id='fl-console-log'] [data-fuaran-node-id$='-head'] {
+  font-family: var(--fuaran-font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+[data-fuaran-node-id='fl-console-log'] .fuaran-codeblock {
+  margin: 0;
+}
+[data-fuaran-node-id='fl-console-log'] .fuaran-codeblock-pre {
+  padding-top: 2.6rem;
+}
+[data-fuaran-node-id='fl-console-log'] .fuaran-codeblock-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-fuaran-node-id='fl-console-log'] .fuaran-kind-text[data-fuaran-node-id$='-detail'] {
+  overflow-wrap: anywhere;
 }

@@ -26,6 +26,8 @@
 
 import { test, expect, type Page, type TestInfo, type Locator } from '@playwright/test';
 
+import { lowContrastTexts, worstContrast } from './contrast';
+
 const shotsDir = process.env.PLAYGROUND_SHOTS;
 
 /** Watch a page for uncaught exceptions; console errors are printed. */
@@ -93,58 +95,6 @@ async function shoot(page: Page, info: TestInfo, name: string): Promise<void> {
   await setTheme(page, wasDark);
 }
 
-/** The lowest text contrast ratio among `elements`; runs in the page. */
-function worstContrast(elements: Element[]): number {
-  const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
-  const luminance = ([r, g, b]: number[]) => {
-    const f = (v: number) =>
-      v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-  };
-  const background = (el: Element | null): number[] => {
-    for (let e = el; e; e = e.parentElement) {
-      const c = rgba(getComputedStyle(e).backgroundColor);
-      if (c.length === 3 || c[3] === 1) return c;
-    }
-    return [255, 255, 255];
-  };
-  const ratios = elements
-    .filter((e) => (e.textContent ?? '').trim() !== '' && e.children.length === 0)
-    .filter((e) => e.checkVisibility())
-    .map((e) => {
-      const [a, b] = [luminance(rgba(getComputedStyle(e).color)), luminance(background(e))];
-      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    });
-  return ratios.length === 0 ? 21 : Math.min(...ratios);
-}
-
-/** Every visible text below 4.5 in the page, for the printed report. */
-function lowContrastTexts(elements: Element[]): string[] {
-  const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
-  const luminance = ([r, g, b]: number[]) => {
-    const f = (v: number) =>
-      v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-  };
-  const background = (el: Element | null): number[] => {
-    for (let e = el; e; e = e.parentElement) {
-      const c = rgba(getComputedStyle(e).backgroundColor);
-      if (c.length === 3 || c[3] === 1) return c;
-    }
-    return [255, 255, 255];
-  };
-  return elements
-    .filter((e) => (e.textContent ?? '').trim() !== '' && e.children.length === 0)
-    .filter((e) => e.checkVisibility())
-    .map((e) => {
-      const [a, b] = [luminance(rgba(getComputedStyle(e).color)), luminance(background(e))];
-      const r = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      return { r, t: (e.textContent ?? '').trim().slice(0, 48) };
-    })
-    .filter((x) => x.r < 4.5)
-    .map((x) => `${x.r.toFixed(2)}  ${x.t}`);
-}
-
 /** The pane a level-2 heading titles: the heading's own container. */
 const paneOf = (page: Page, heading: string): Locator =>
   page.getByRole('heading', { name: heading, exact: true }).locator('xpath=..');
@@ -168,6 +118,22 @@ async function loadExample(page: Page, name: string): Promise<void> {
 }
 
 const preview = (page: Page): Locator => paneOf(page, 'Live preview');
+
+/** The width of an element's left border: the bar a log entry carries. */
+const barWidth = (entry: Locator): Promise<number> =>
+  entry.evaluate((e) => parseFloat(getComputedStyle(e).borderLeftWidth));
+
+/** How many lines an inline text runs to: one box per line. */
+const lines = (text: Locator): Promise<number> => text.evaluate((e) => e.getClientRects().length);
+
+/** Where an element ends on the right. */
+const rightEdge = async (element: Locator): Promise<number> => {
+  const box = (await element.boundingBox())!;
+  return box.x + box.width;
+};
+
+/** An op the edit gate refuses on the Mode toggle example, laid over several lines. */
+const pastedApply = 'apply({\n  "$type": "RemoveNode",\n  "target": "ex-toggle"\n})';
 
 test.beforeEach(async ({ context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -349,17 +315,68 @@ test('Run mode runs the emission: one interaction steps it, Inspect returns', as
   await expect(pane).toContainText('Click something in the running app');
   await pane.getByRole('button', { name: 'Bold' }).click();
   await expect(pane).toContainText(/1 · click on ex-toggle-bold/);
+  // A step names its node by id, which is data: it reads in its own case.
+  expect(await pane.innerText()).toContain('1 · click on ex-toggle-bold');
   await expect(pane.getByRole('term')).toHaveText('gallery.mode');
   await expect(pane.getByRole('definition')).toHaveText('"bold"');
-  // FINDING (2078 round A): the step writes `gallery.mode` = "bold" into the
-  // bounded store, but the running app's Switch still shows the "Calm" branch,
-  // and the renderer logs a policy-gate refusal of the button's own SetState.
-  // Not asserted either way: the store and the journal are the run's record.
+  // FINDING (2078 round A, a package's): the step writes `gallery.mode` = "bold"
+  // into the bounded store, but the running app's Switch still shows "Calm". The
+  // program's re-resolution does not lower a Switch's `On` binding, and the
+  // renderer's Switch reads only its state store, never the State source the page
+  // furnishes. Today's behaviour is asserted, so the fix reddens this line.
+  await expect(pane.getByRole('alert')).toContainText('Calm');
   await shoot(page, info, '08-run-mode');
   await pane.getByRole('button', { name: 'Inspect' }).click();
   await expect(pane.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
   await expect(pane).not.toContainText('performs: WriteToClipboard, Focus');
   await noOverflow(page, 'run mode');
+  expect(errors).toEqual([]);
+});
+
+// A model's emission, run: a button whose id copies the page's own run-mode
+// ids, and a fact whose text is bound to the state the button writes.
+const runProbe = {
+  id: 'probe',
+  kind: {
+    $type: 'Box',
+    children: [
+      {
+        id: 'fl-run-surface',
+        kind: {
+          $type: 'Button',
+          label: 'Make it bold',
+          onClick: { $type: 'SetState', key: 'probe.word', value: 'bold' },
+        },
+      },
+      {
+        id: 'probe-fact',
+        kind: {
+          $type: 'Fact',
+          label: 'The word',
+          value: { $type: 'Bound', binding: { $type: 'State', key: 'probe.word' } },
+        },
+      },
+    ],
+    layout: { $type: 'Flex', direction: 'Vertical' },
+  },
+};
+
+test('Run mode draws the app from its own state, and names the node a model named', async ({
+  page,
+}) => {
+  const errors = watch(page);
+  const wire = Buffer.from(JSON.stringify(runProbe), 'utf8').toString('base64');
+  await page.goto(`/index.html#t=${encodeURIComponent(wire)}`);
+  const pane = preview(page);
+  await expect(pane.getByRole('button', { name: 'Make it bold' })).toBeVisible();
+  await pane.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(pane).toContainText('Click something in the running app');
+  await pane.getByRole('button', { name: 'Make it bold' }).click();
+  // The step names the button the model emitted, though its id is the page's.
+  await expect(pane).toContainText('1 · click on fl-run-surface');
+  await expect(pane.getByRole('definition')).toHaveText('"bold"');
+  // The app is drawn from the program's store: the bound text reads it.
+  await expect(pane).toContainText(/The word\s*bold/);
   expect(errors).toEqual([]);
 });
 
@@ -371,8 +388,11 @@ test('the Console answers a query and records a refusal', async ({ page }, info)
   await expect(consoleTool).toContainText('Nothing yet — run a call');
   const input = consoleTool.getByRole('textbox', { name: 'Console call' });
   const run = consoleTool.getByRole('button', { name: 'Run', exact: true });
-  // An empty call runs nothing: the form refuses it, and the log stays empty.
+  // An empty call runs nothing: the form refuses it at the field, which takes
+  // the focus and says why, and the log stays empty.
   await run.click();
+  await expect(input).toBeFocused();
+  expect(await input.evaluate((e) => (e as HTMLInputElement).validationMessage)).not.toBe('');
   await expect(consoleTool).toContainText('Nothing yet — run a call');
   await expect(consoleTool.getByRole('listitem')).toHaveCount(0);
   await consoleTool.getByRole('button', { name: 'inspectTree()' }).click();
@@ -384,14 +404,36 @@ test('the Console answers a query and records a refusal', async ({ page }, info)
   // A call the console does not take is refused by name, and nothing applies.
   await input.fill('window.alert(1)');
   await input.press('Enter');
-  await expect(log.getByRole('listitem').first()).toContainText(
-    "is not one of this console's calls",
-  );
+  const failed = log.getByRole('listitem').first();
+  const message = failed.getByText(/is not one of this console's calls/);
+  await expect(message).toBeVisible();
+  // A failure says so in words, beside a heavier bar than a result's: not by
+  // colour alone. Its message is prose: it wraps inside the entry, in no code block.
+  await expect(failed.getByText('failed', { exact: true })).toBeVisible();
+  expect(await barWidth(failed)).toBeGreaterThan(await barWidth(log.getByRole('listitem').nth(1)));
+  expect(await message.evaluate((e) => e.closest('pre') === null)).toBe(true);
+  expect(await lines(message)).toBeGreaterThan(1);
+  expect(await rightEdge(message)).toBeLessThanOrEqual((await rightEdge(failed)) + 1);
   // An op the edit gate refuses is a logged refusal, and the tree is unchanged.
-  await input.fill('apply({"$type":"RemoveNode","target":"ex-toggle"})');
+  // The call is pasted over several lines, as a JSON op usually is, and still runs.
+  await input.fill('');
+  await input.focus();
+  await page.evaluate((call) => navigator.clipboard.writeText(call), pastedApply);
+  await page.keyboard.press('ControlOrMeta+V');
   await run.click();
-  await expect(log.getByRole('listitem').first()).toContainText(/"status": "(rejected|denied)"/);
+  const refused = log.getByRole('listitem').first();
+  await expect(refused).toContainText('apply({');
+  await expect(refused).toContainText(/"status": "(rejected|denied)"/);
+  await expect(refused.getByText('refused', { exact: true })).toBeVisible();
   await expect(preview(page).getByRole('region')).toContainText('Pick a mode');
+  // The JSON result is a code block whose lines wrap inside it, and its copy
+  // control sits above the text rather than over it.
+  const copy = refused.getByRole('button', { name: 'Copy' });
+  const code = refused.getByText(/"status": "(rejected|denied)"/);
+  expect((await code.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await copy.boundingBox())!.y + (await copy.boundingBox())!.height,
+  );
+  expect(await code.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
   await shoot(page, info, '09-console');
   await noOverflow(page, 'console');
   expect(errors).toEqual([]);
@@ -413,7 +455,38 @@ test('the pattern bank filters by kind and holes, and loads a pattern', async ({
   await expect(bank.getByRole('button', { name: 'numbers', exact: true })).toBeVisible();
   await bank.getByRole('button', { name: 'numbers', exact: true }).click();
   await shoot(page, info, '10-pattern-bank');
-  await bank.getByRole('button', { name: /^KPI card / }).click();
+  // Each match is a card: its title over its summary, two texts, and the list
+  // keeps a bounded height and scrolls.
+  const title = bank.getByText('KPI card', { exact: true });
+  const summary = bank.getByText('A single big value inside a titled card.', { exact: true });
+  await expect(title).toBeVisible();
+  await expect(summary).toBeVisible();
+  expect((await summary.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await title.boundingBox())!.y + (await title.boundingBox())!.height - 1,
+  );
+  const list = bank
+    .getByRole('region')
+    .filter({ has: page.getByRole('button', { name: /^KPI card / }) });
+  expect((await list.boundingBox())!.height).toBeLessThanOrEqual(260);
+  // The whole card is the control: a click on its summary loads the pattern.
+  await summary.scrollIntoViewIfNeeded();
+  const at = (await summary.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(preview(page)).not.toContainText('Your generated UI renders here.');
+  await expect(page.getByRole('tabpanel', { name: 'Wire JSON' })).toContainText('"$type"');
+  // And the keyboard reaches it as one control.
+  await page.goto('/index.html');
+  const again = await openTool(page, /Examples & pattern bank/);
+  await again.getByRole('button', { name: 'Metric', exact: true }).focus();
+  let reached = false;
+  for (let i = 0; i < 30 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await again
+      .getByRole('button', { name: /^KPI card / })
+      .evaluate((e) => e === document.activeElement);
+  }
+  expect(reached, 'Tab reaches the KPI card').toBe(true);
+  await page.keyboard.press('Enter');
   await expect(preview(page)).not.toContainText('Your generated UI renders here.');
   await expect(page.getByRole('tabpanel', { name: 'Wire JSON' })).toContainText('"$type"');
   await noOverflow(page, 'pattern bank');
@@ -540,7 +613,7 @@ for (const dark of [false, true]) {
     await expect(ask.getByRole('button', { name: 'Send typed answer' })).toBeVisible({
       timeout: 60_000,
     });
-    readings['the ask row'] = await ask.locator('*').evaluateAll(worstContrast);
+    readings['the ask row'] = await worstContrast(ask.locator('*'));
     await ask.getByRole('button', { name: 'Send typed answer' }).click();
     await expect(page.getByText('Loop complete – the model is satisfied.')).toBeVisible({
       timeout: 60_000,
@@ -553,8 +626,8 @@ for (const dark of [false, true]) {
       name: /^(Any|Layout|Metric|Card|Callout|Text|(✓ )?(text|numbers|data))$/,
     });
     readings['the pattern bank'] = Math.min(
-      await bankControls.evaluateAll(worstContrast),
-      await bank.getByText(/match · deterministic/).evaluateAll(worstContrast),
+      await worstContrast(bankControls),
+      await worstContrast(bank.getByText(/match · deterministic/)),
     );
 
     await loadExample(page, 'Mode toggle');
@@ -563,23 +636,22 @@ for (const dark of [false, true]) {
     await consoleTool.getByRole('button', { name: 'treeRevision()' }).click();
     await consoleTool.getByRole('button', { name: 'Run', exact: true }).click();
     await expect(consoleTool.getByRole('listitem').first()).toContainText('treeRevision()');
-    readings['the Console'] = await consoleTool.locator('*').evaluateAll(worstContrast);
+    readings['the Console'] = await worstContrast(consoleTool.locator('*'));
 
     // Run mode, after one step.
     const pane = preview(page);
     await pane.getByRole('button', { name: 'Run', exact: true }).click();
     await pane.getByRole('button', { name: 'Bold' }).click();
     await expect(pane).toContainText(/1 · click on ex-toggle-bold/);
-    readings['Run mode'] = await pane.locator('*').evaluateAll(worstContrast);
+    readings['Run mode'] = await worstContrast(pane.locator('*'));
 
-    readings['the tool summaries'] = await page
-      .getByRole('group')
-      .locator('summary')
-      .evaluateAll(worstContrast);
+    readings['the tool summaries'] = await worstContrast(
+      page.getByRole('group').locator('summary'),
+    );
 
     for (const [pane, reading] of Object.entries(readings))
       console.log(`  ${theme} · ${pane}: lowest ${reading.toFixed(2)}`);
-    for (const low of await page.locator('body *').evaluateAll(lowContrastTexts))
+    for (const low of await lowContrastTexts(page.locator('body *')))
       console.log(`  ${theme} · below 4.5 on the page: ${low}`);
     for (const [pane, reading] of Object.entries(readings)) {
       expect(reading, `${pane} in the ${theme} theme`).toBeGreaterThanOrEqual(floors[pane][theme]);

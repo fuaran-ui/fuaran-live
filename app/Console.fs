@@ -268,13 +268,14 @@ let empty: State = { Input = ""; Log = []; Seq = 0 }
 let examples =
   [ "inspectTree()"; "findNodes(\"Button\")"; "treeRevision()"; "help()" ]
 
-/// How an entry's level reads: a refusal is a warning, a failure is critical,
-/// and a result is plain.
-let private levelTone (level: Level) : ToneVariant option =
+/// How an entry's level reads: a refusal is a warning and a failure is
+/// critical, each with a word that says so, so the colour is never the only
+/// mark; a result is plain.
+let private levelMark (level: Level) : (string * ToneVariant) option =
   match level with
   | Level.Info -> None
-  | Level.Refused -> Some ToneVariant.Warning
-  | Level.Failed -> Some ToneVariant.Critical
+  | Level.Refused -> Some("refused", ToneVariant.Warning)
+  | Level.Failed -> Some("failed", ToneVariant.Critical)
 
 // ─── driving the shipped surface ─────────────────────────────────────────────
 
@@ -293,6 +294,11 @@ let private statusOf (value: obj) : string = jsNative
 
 [<Emit("(function(v){ try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); } })($0)")>]
 let private pretty (value: obj) : string = jsNative
+
+/// Whether a logged detail is a JSON object or array (a result, an envelope,
+/// an op) rather than prose (a refusal's message, `help()`).
+[<Emit("(function(s){ try { var v = JSON.parse(s); return v !== null && typeof v === 'object'; } catch (e) { return false; } })($0)")>]
+let private isJsonDocument (text: string) : bool = jsNative
 
 /// Render a surface result for the log: a string comes back as itself (`help()`
 /// is prose), everything else as pretty JSON.
@@ -542,20 +548,38 @@ let private intro: Node<Msg> =
      + "Every call runs against the tree on screen right now, in this tab: nothing is sent anywhere, "
      + "nothing is stored, and the box below takes this fixed set of calls rather than JavaScript.")
 
+/// One log entry: the call (or the record's head), marked when it was refused or
+/// failed, then its detail — a JSON document as a code block, prose as text that
+/// wraps.
 let private entryView (entry: Entry) : Node<Msg> =
   let nodeId = sprintf "fl-console-entry-%d" entry.Seq
+  let mark = levelMark entry.Level
 
   Fuaran.box
     nodeId
     { Defaults.box with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 4)
         Children =
-          [ Fuaran.text (nodeId + "-head") entry.Head
-            if entry.Detail <> "" then
-              Fuaran.codeBlock (nodeId + "-detail") "json" entry.Detail ] }
+          [ Fuaran.box
+              (nodeId + "-line")
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+                  Children =
+                    [ match mark with
+                      | Some(word, tone) ->
+                        Fuaran.badge (nodeId + "-mark") { Label = TextSource.Literal word }
+                        |> Node.withTone tone
+                      | None -> ()
+                      Fuaran.text (nodeId + "-head") entry.Head ] }
+            if entry.Detail = "" then
+              ()
+            elif isJsonDocument entry.Detail then
+              Fuaran.codeBlock (nodeId + "-detail") "json" entry.Detail
+            else
+              Fuaran.text (nodeId + "-detail") entry.Detail ] }
   |> role "listitem"
-  |> (match levelTone entry.Level with
-      | Some tone -> Node.withTone tone
+  |> (match mark with
+      | Some(_, tone) -> Node.withTone tone
       | None -> id)
 
 /// The log — every call this console made and every telemetry record the apply
@@ -611,7 +635,8 @@ let private inputPane (state: State) : Node<Msg> =
                         // A blank call is refused at submission by the renderer's
                         // declared-rule gate, and by `update` besides.
                         Required = true
-                        Help = Some(TextSource.Literal("Accepted: " + accepted))
+                        Help =
+                          Some(TextSource.Literal("For example getNodeState(\"submit-btn\"). Accepted: " + accepted))
                         Rule = None
                         Affordance = None } ] } ] }
 

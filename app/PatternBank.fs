@@ -111,6 +111,34 @@ module PatternBank =
           Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
           Children = children }
 
+  /// A match, drawn as a card: its title over its summary. The title is the
+  /// card's one control, and the page stretches its hit area over the whole card,
+  /// so a click anywhere on the card loads the pattern and Tab reaches it once.
+  /// The control's name is the title and the summary, as the card reads.
+  let private card (p: Pattern<obj>) : Node<Msg> =
+    let nodeId = "fl-pb-item-" + p.Id
+
+    Fuaran.box
+      nodeId
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 2)
+          Children =
+            [ Fuaran.button
+                (nodeId + "-title")
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal p.Title
+                    OnClick = Action.dispatch (Msg.Load p.Id) }
+              |> Node.withAppearance Appearance.Plain
+              |> Node.withAccessibility (
+                Defaults.Accessibility.button
+                |> Option.map (fun a ->
+                  { a with
+                      Label = Some(Binding.Static(Some(p.Title + " – " + p.Summary))) })
+              )
+              Fuaran.text (nodeId + "-summary") p.Summary |> Node.withEmphasis Emphasis.Quiet ] }
+    |> Node.withSurface SurfaceRole.Region
+    |> Node.withAppearance Appearance.Outline
+
   /// The pattern-bank panel – pick a pattern and it loads into the playground.
   let view (model: Model) : Node<Msg> =
     let found = matches model
@@ -133,15 +161,13 @@ module PatternBank =
                     choice ("fl-pb-group-" + group) on ((if on then "✓ " else "") + label) (Msg.Toggle group) ]
               Fuaran.text "fl-pb-count" (sprintf "%d match · deterministic · 0 ms" (List.length found))
               |> Node.withRole StyleRole.Caption
-              Fuaran.box
+              Fuaran.scrollArea
                 "fl-pb-list"
-                { Defaults.box with
-                    Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 4)
+                { Defaults.scrollArea with
+                    MaxHeight = Some 256
                     Children =
-                      [ for p in found ->
-                          Fuaran.button
-                            ("fl-pb-item-" + p.Id)
-                            { Defaults.button<Msg> with
-                                Label = TextSource.Literal(p.Title + " " + p.Summary)
-                                OnClick = Action.dispatch (Msg.Load p.Id) }
-                          |> Node.withAppearance Appearance.Subtle ] } ] }
+                      [ Fuaran.box
+                          "fl-pb-items"
+                          { Defaults.box with
+                              Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+                              Children = [ for p in found -> card p ] } ] } ] }

@@ -698,7 +698,8 @@ let pages: Page list =
       None
       false
       "K-means++ clustering, bootstrap percentile intervals, SplitMix64 streams, and Normal/Chi-Square/Fisher-F quantiles — all replayed byte for byte from one declared integer seed, with a live SHA-256 fingerprint and typed k > rows refusal."
-      (legacy (fun () -> importValueDynamic SeededReproducibility.page))
+      (child (ChildManifest.usingHost "seeded-reproducibility" []) (fun () ->
+        importValueDynamic SeededReproducibility.childBody))
     page
       "solver-and-units-bench"
       "The Solver & Units Bench"

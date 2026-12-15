@@ -17,15 +17,12 @@ module Fuaran.Showcase.SeededReproducibility
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.Compute.Elementary
 open Fuaran.Compute.Distributions
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -493,7 +490,11 @@ let evaluate (p: LabParams) : LabResult =
 // ─── pure-SVG Drawing visualisation (100% Fuaran.UI DrawingSpec) ─────────────
 
 let private clusterPalette: string array =
-  [| "#2563eb"; "#d97706"; "#059669"; "#9333ea"; "#dc2626" |]
+  [| "var(--fuaran-chart-series-1)"
+     "var(--fuaran-chart-series-2)"
+     "var(--fuaran-chart-series-4)"
+     "var(--fuaran-chart-series-5)"
+     "var(--fuaran-chart-series-8)" |]
 
 let private clusterColour (clusterIndex: int) : string =
   let idx = abs (clusterIndex - 1) % clusterPalette.Length
@@ -524,7 +525,7 @@ let private textStyle (colour: string) (size: float) (anchor: TextAnchor) : Draw
 let private diamondPolygon (cx: float) (cy: float) (r: float) (fill: string) : Shape =
   Shape.Polygon(
     [ pt cx (cy - r); pt (cx + r) cy; pt cx (cy + r); pt (cx - r) cy ],
-    paint (Some fill) (Some "#ffffff") (Some 0.45) (Some 0.96)
+    paint (Some fill) (Some "var(--fuaran-surface-bg)") (Some 0.45) (Some 0.96)
   )
 
 /// Build the pure-SVG `Drawing` node showing:
@@ -553,28 +554,31 @@ let figure (res: LabResult) : Node<obj> =
           sxMax - sxMin,
           syMax - syMin,
           Some 1.0,
-          paint (Some "#f8fafc") (Some "#cbd5e1") (Some 0.35) None
+          paint (Some "var(--fuaran-tone-subdued-bg)") (Some "var(--fuaran-surface-rule)") (Some 0.35) None
         )
       yield
         Shape.Label(
           sxMin,
           6.5,
           TextSource.Literal(sprintf "K-Means++ scatter (seed %d, k = %d)" res.Params.Seed res.Params.K),
-          textStyle "#0f172a" 2.5 TextAnchor.Start
+          textStyle "var(--fuaran-surface-ink)" 2.5 TextAnchor.Start
         )
       for tick in [ 2.0; 4.0; 6.0; 8.0 ] do
         let gx = mapX tick
         let gy = mapY tick
 
-        yield Shape.Line(round2 gx, syMin, round2 gx, syMax, paint None (Some "#e2e8f0") (Some 0.2) None)
-        yield Shape.Line(sxMin, round2 gy, sxMax, round2 gy, paint None (Some "#e2e8f0") (Some 0.2) None)
+        yield
+          Shape.Line(round2 gx, syMin, round2 gx, syMax, paint None (Some "var(--fuaran-surface-rule)") (Some 0.2) None)
+
+        yield
+          Shape.Line(sxMin, round2 gy, sxMax, round2 gy, paint None (Some "var(--fuaran-surface-rule)") (Some 0.2) None)
 
         yield
           Shape.Label(
             round2 gx,
             syMax + 3.2,
             TextSource.Literal(sprintf "%.0f" tick),
-            textStyle "#64748b" 2.0 TextAnchor.Middle
+            textStyle "var(--fuaran-surface-muted-ink)" 2.0 TextAnchor.Middle
           )
 
         yield
@@ -582,14 +586,14 @@ let figure (res: LabResult) : Node<obj> =
             sxMin - 1.5,
             round2 gy + 0.7,
             TextSource.Literal(sprintf "%.0f" tick),
-            textStyle "#64748b" 2.0 TextAnchor.End
+            textStyle "var(--fuaran-surface-muted-ink)" 2.0 TextAnchor.End
           )
       yield
         Shape.Label(
           (sxMin + sxMax) * 0.5,
           55.2,
           TextSource.Literal "feature x",
-          textStyle "#475569" 2.1 TextAnchor.Middle
+          textStyle "var(--fuaran-surface-secondary-ink)" 2.1 TextAnchor.Middle
         ) ]
 
   let scatterContent: Shape list =
@@ -617,7 +621,7 @@ let figure (res: LabResult) : Node<obj> =
             round2 (mapX a.X),
             round2 (mapY a.Y),
             1.15,
-            paint (Some(clusterColour a.Cluster)) (Some "#ffffff") (Some 0.3) (Some 0.92)
+            paint (Some(clusterColour a.Cluster)) (Some "var(--fuaran-surface-bg)") (Some 0.3) (Some 0.92)
           ))
 
       let centroids =
@@ -645,7 +649,7 @@ let figure (res: LabResult) : Node<obj> =
             round2 (mapX o.X),
             round2 (mapY o.Y),
             1.0,
-            paint (Some "#94a3b8") (Some "#ffffff") (Some 0.25) (Some 0.55)
+            paint (Some "var(--fuaran-chart-neutral)") (Some "var(--fuaran-surface-bg)") (Some 0.25) (Some 0.55)
           ))
 
       let banner =
@@ -655,19 +659,23 @@ let figure (res: LabResult) : Node<obj> =
             sxMax - sxMin - 4.0,
             11.5,
             Some 1.2,
-            paint (Some "#fef2f2") (Some "#dc2626") (Some 0.4) (Some 0.95)
+            paint
+              (Some "var(--fuaran-tone-critical-bg)")
+              (Some "var(--fuaran-tone-critical-border)")
+              (Some 0.4)
+              (Some 0.95)
           )
           Shape.Label(
             (sxMin + sxMax) * 0.5,
             27.6,
             TextSource.Literal "KMeansError: typed refusal",
-            textStyle "#991b1b" 2.4 TextAnchor.Middle
+            textStyle "var(--fuaran-tone-critical-fg)" 2.4 TextAnchor.Middle
           )
           Shape.Label(
             (sxMin + sxMax) * 0.5,
             31.6,
             TextSource.Literal refusal,
-            textStyle "#7f1d1d" 1.85 TextAnchor.Middle
+            textStyle "var(--fuaran-tone-critical-fg)" 1.85 TextAnchor.Middle
           ) ]
 
       mutedDots @ banner
@@ -684,19 +692,19 @@ let figure (res: LabResult) : Node<obj> =
         bxMax - bxMin,
         byMax - byMin,
         Some 1.0,
-        paint (Some "#f8fafc") (Some "#cbd5e1") (Some 0.35) None
+        paint (Some "var(--fuaran-tone-subdued-bg)") (Some "var(--fuaran-surface-rule)") (Some 0.35) None
       )
       Shape.Label(
         bxMin,
         6.5,
         TextSource.Literal(sprintf "Bootstrap %d%% CI (B = %d)" ciPct res.Params.Replicates),
-        textStyle "#0f172a" 2.5 TextAnchor.Start
+        textStyle "var(--fuaran-surface-ink)" 2.5 TextAnchor.Start
       )
       Shape.Label(
         (bxMin + bxMax) * 0.5,
         55.2,
         TextSource.Literal(sprintf "SHA-256: %s…" (res.Fingerprint.Substring(0, 16))),
-        textStyle "#475569" 2.0 TextAnchor.Middle
+        textStyle "var(--fuaran-surface-secondary-ink)" 2.0 TextAnchor.Middle
       ) ]
 
   let bootContent: Shape list =
@@ -728,20 +736,20 @@ let figure (res: LabResult) : Node<obj> =
             trackLeft,
             round2 (laneY - 3.2),
             TextSource.Literal r.Aggregate,
-            textStyle "#0f172a" 2.15 TextAnchor.Start
+            textStyle "var(--fuaran-surface-ink)" 2.15 TextAnchor.Start
           )
           Shape.Label(
             trackRight,
             round2 (laneY - 3.2),
             TextSource.Literal(sprintf "%.2f [%.2f, %.2f]" r.Estimate r.Lower r.Upper),
-            textStyle "#475569" 1.9 TextAnchor.End
+            textStyle "var(--fuaran-surface-secondary-ink)" 1.9 TextAnchor.End
           )
           Shape.Line(
             round2 trackLeft,
             round2 laneY,
             round2 trackRight,
             round2 laneY,
-            paint None (Some "#cbd5e1") (Some 0.3) None
+            paint None (Some "var(--fuaran-surface-rule)") (Some 0.3) None
           )
           Shape.Line(round2 xLo, round2 laneY, round2 xHi, round2 laneY, paint None (Some col) (Some 1.2) (Some 0.9))
           Shape.Line(
@@ -758,16 +766,26 @@ let figure (res: LabResult) : Node<obj> =
             round2 (laneY + 1.6),
             paint None (Some col) (Some 0.55) None
           )
-          Shape.Circle(round2 xEst, round2 laneY, 1.35, paint (Some col) (Some "#ffffff") (Some 0.35) None)
+          Shape.Circle(
+            round2 xEst,
+            round2 laneY,
+            1.35,
+            paint (Some col) (Some "var(--fuaran-surface-bg)") (Some 0.35) None
+          )
           Shape.Label(
             trackRight,
             round2 (laneY + 3.4),
             TextSource.Literal(sprintf "SE = %.3f" r.StdError),
-            textStyle "#64748b" 1.75 TextAnchor.End
+            textStyle "var(--fuaran-surface-muted-ink)" 1.75 TextAnchor.End
           ) ])
       |> List.concat
     | Error msg ->
-      [ Shape.Label((bxMin + bxMax) * 0.5, 29.0, TextSource.Literal msg, textStyle "#991b1b" 2.0 TextAnchor.Middle) ]
+      [ Shape.Label(
+          (bxMin + bxMax) * 0.5,
+          29.0,
+          TextSource.Literal msg,
+          textStyle "var(--fuaran-tone-critical-fg)" 2.0 TextAnchor.Middle
+        ) ]
 
   let desc =
     match res.KMeans with
@@ -802,9 +820,6 @@ let figure (res: LabResult) : Node<obj> =
         Description = Some(TextSource.Literal desc) }
 
 // ─── pure Fuaran.UI composition helpers ──────────────────────────────────────
-
-let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
 let private uiButton
   (id: string)
@@ -884,42 +899,48 @@ type private Msg =
 
 let private clamp (lo: int) (hi: int) (v: int) : int = max lo (min hi v)
 
-[<ReactComponent>]
-let private SeededReproducibilityView () : ReactElement =
-  let labParams, setLabParams = React.useState defaultParams
+/// The lab at one set of parameters: the run, an independent replay of it, and
+/// the run at the next seed.
+type private Model =
+  { Params: LabParams
+    Res: LabResult
+    Replay: LabResult
+    Shifted: LabResult }
 
-  let res = evaluate labParams
-  let replay = evaluate labParams
+let private modelAt (p: LabParams) : Model =
+  { Params = p
+    Res = evaluate p
+    Replay = evaluate p
+    Shifted = evaluate { p with Seed = p.Seed + 1L } }
 
-  let shifted =
-    evaluate
-      { labParams with
-          Seed = labParams.Seed + 1L }
+let private update (msg: Msg) (model: Model) : Model =
+  let labParams = model.Params
 
-  let replayMatches = replay.Fingerprint = res.Fingerprint
+  match msg with
+  | Msg.SetSeed s -> { labParams with Seed = s }
+  | Msg.StepSeed d ->
+    { labParams with
+        Seed = labParams.Seed + d }
+  | Msg.SetK k -> { labParams with K = k }
+  | Msg.SetReplicates b -> { labParams with Replicates = b }
+  | Msg.SetAlpha a -> { labParams with Alpha = a }
+  | Msg.SetDist d -> { labParams with Dist = d }
+  | Msg.StepDf1 d ->
+    { labParams with
+        Df1 = clamp 1 30 (labParams.Df1 + d) }
+  | Msg.StepDf2 d ->
+    { labParams with
+        Df2 = clamp 2 60 (labParams.Df2 + d) }
+  | Msg.Reset -> defaultParams
+  |> modelAt
+
+let private view (model: Model) : Node<Msg> =
+  let labParams = model.Params
+  let res = model.Res
+  let replayMatches = model.Replay.Fingerprint = res.Fingerprint
+  let shifted = model.Shifted
   let seedDistinct = shifted.Fingerprint <> res.Fingerprint
   let drawingNode = figure res
-
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.SetSeed s -> setLabParams { labParams with Seed = s }
-    | Msg.StepSeed d ->
-      setLabParams
-        { labParams with
-            Seed = labParams.Seed + d }
-    | Msg.SetK k -> setLabParams { labParams with K = k }
-    | Msg.SetReplicates b -> setLabParams { labParams with Replicates = b }
-    | Msg.SetAlpha a -> setLabParams { labParams with Alpha = a }
-    | Msg.SetDist d -> setLabParams { labParams with Dist = d }
-    | Msg.StepDf1 d ->
-      setLabParams
-        { labParams with
-            Df1 = clamp 1 30 (labParams.Df1 + d) }
-    | Msg.StepDf2 d ->
-      setLabParams
-        { labParams with
-            Df2 = clamp 2 60 (labParams.Df2 + d) }
-    | Msg.Reset -> setLabParams defaultParams
 
   let activeVariant (isOn: bool) =
     if isOn then
@@ -1070,7 +1091,7 @@ let private SeededReproducibilityView () : ReactElement =
         datasetRowCount
         res.Fingerprint
 
-  let summaryFacts: Node<obj> =
+  let summaryFacts: Node<Msg> =
     let kmSummaryText =
       match res.KMeans with
       | Ok km -> sprintf "k=%d · withinSS=%.3f · sil=%.3f" km.Summary.K km.Summary.WithinSS km.Summary.Silhouette
@@ -1095,12 +1116,13 @@ let private SeededReproducibilityView () : ReactElement =
             uiFact "sr-fact-crit" distCritLabel (sprintf "%.6f" res.CriticalQuantile) false ] ]
 
   let controlsPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sr-controls-panel"
       "Declared seed, controls & SHA-256 replay proof"
       "Every clustering seeding, bootstrap resample, and SplitMix64 stream is derived from the single integer seed below. Re-running the same seed reproduces the exact 64-character SHA-256 digest; incrementing the seed by 1 changes it."
-      [ renderTree dispatch controlsTree; renderTree ignore summaryFacts ]
+      [ controlsTree; summaryFacts ]
 
-  let kmeansTableNode: Node<obj> =
+  let kmeansTableNode: Node<Msg> =
     match res.KMeans with
     | Ok km ->
       let rows =
@@ -1120,7 +1142,7 @@ let private SeededReproducibilityView () : ReactElement =
         (Some "KMeans step refused")
         (sprintf "%s — choose k between 2 and 5 to inspect cluster centroids." refusal)
 
-  let bootstrapTableNode: Node<obj> =
+  let bootstrapTableNode: Node<Msg> =
     match res.Bootstrap with
     | Ok(rows, _) ->
       let tableRows =
@@ -1143,11 +1165,12 @@ let private SeededReproducibilityView () : ReactElement =
     | Error refusal -> uiCallout "sr-boot-refusal" ToneVariant.Critical (Some "Bootstrap step refused") refusal
 
   let visualPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sr-visual-panel"
       "Cluster assignments, centroids & bootstrap percentile intervals"
       "Left: DataFrame KMeans (Assignments + Centres) over the 18 inline observations. Right: DataFrame Bootstrap (Summary) percentile confidence intervals at 1 − α coverage."
-      [ Exhibit.renderStatic drawingNode
-        renderTree ignore (uiStack "sr-tables-stack" 10 [ kmeansTableNode; bootstrapTableNode ]) ]
+      [ Node.mapMsg (fun _ -> Msg.Reset) drawingNode
+        uiStack "sr-tables-stack" 10 [ kmeansTableNode; bootstrapTableNode ] ]
 
   let rngRows =
     res.RngDraws
@@ -1175,42 +1198,44 @@ let private SeededReproducibilityView () : ReactElement =
         sprintf "`%s`" r.QuantileBits ])
 
   let rngAndDistPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sr-rng-dist-panel"
       "SplitMix64 streams & bit-exact statistical distributions"
       (sprintf
         "Top: first 6 draws from Fuaran.Compute.Elementary.Rng streams 0, 1, 2 for seed %d. Bottom: %s."
         labParams.Seed
         distTitle)
-      [ renderTree
-          ignore
-          (uiStack
-            "sr-rng-dist-stack"
-            10
-            [ uiTable
-                "sr-rng-table"
-                [ "Draw"
-                  "Stream 0: Rng.next (64-bit hex)"
-                  "Stream 1: Rng.uniform53"
-                  "Stream 2: Rng.below 18" ]
-                rngRows
-              uiTable
-                "sr-dist-table"
-                [ "Probability p"
-                  "Quantile Q(p)"
-                  "Round-trip CDF(Q(p))"
-                  "|CDF(Q(p)) − p|"
-                  "IEEE-754 bits of Q(p)" ]
-                distTableRows ]) ]
+      [ (uiStack
+          "sr-rng-dist-stack"
+          10
+          [ uiTable
+              "sr-rng-table"
+              [ "Draw"
+                "Stream 0: Rng.next (64-bit hex)"
+                "Stream 1: Rng.uniform53"
+                "Stream 2: Rng.below 18" ]
+              rngRows
+            uiTable
+              "sr-dist-table"
+              [ "Probability p"
+                "Quantile Q(p)"
+                "Round-trip CDF(Q(p))"
+                "|CDF(Q(p)) − p|"
+                "IEEE-754 bits of Q(p)" ]
+              distTableRows ]) ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "seeded-reproducibility"
     "Seeded Reproducibility Lab"
     "Stochastic-looking workflows do not have to drift across hosts or reloads. From one declared integer seed, this lab runs k-means++ clustering and bootstrap percentile confidence intervals through DataFrame.evalPipeline, previews indexed SplitMix64 streams from Fuaran.Compute.Elementary.Rng, evaluates bit-exact Normal, Chi-Square and Fisher-F quantiles from Fuaran.Compute.Distributions, and hashes the canonical output bytes with SHA-256."
     [ controlsPanel
       visualPanel
       rngAndDistPanel
-      Exhibit.wireDrawer "The SVG figure, as the Drawing node the renderer drew" (CJson.encodeNode drawingNode)
-      Exhibit.wireDrawer "The canonical compute payload hashed by SHA-256" res.CanonicalBytes ]
+      Exhibit.wireDrawerTree
+        "sr-figure-wire"
+        "The SVG figure, as the Drawing node the renderer drew"
+        (CJson.encodeNode drawingNode)
+      Exhibit.wireDrawerTree "sr-payload-wire" "The canonical compute payload hashed by SHA-256" res.CanonicalBytes ]
     [ Exhibit.Claim.Verified
         "K-Means++ clustering (Assignments, Centres, Summary with silhouette) and Bootstrap percentile confidence intervals execute directly in your browser via DataFrame.evalPipeline in Fuaran.Compute.DataFrame."
       Exhibit.Claim.Verified
@@ -1224,4 +1249,16 @@ let private SeededReproducibilityView () : ReactElement =
       Exhibit.Claim.Limit
         "This zero-egress page proves replay determinism inside your browser runtime; cross-host bit parity against .NET is certified by the published compute packages' own conformance suites rather than by calling a remote .NET server." ]
 
-let page: ReactElement = SeededReproducibilityView()
+open Fuaran.MVU
+open Fuaran.UI.MVU
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain
+    (fun _ -> modelAt defaultParams, [])
+    (fun msg model -> update msg model, [])
+    (fun _ -> Map.empty)
+    (view >> TreeView.ofTree)
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

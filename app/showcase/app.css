@@ -2755,39 +2755,11 @@ body.rcv {
   color: var(--fuaran-color-text-muted, #55606b);
 }
 
-/* ── Right to Left (1114 / 1472) ── */
-.bd-pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-  gap: 1.2rem;
-}
-.bd-col {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  min-width: 0;
-}
-.bd-col-tag {
-  align-self: flex-start;
-  font-family: var(--ds-font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.04em;
-  padding: 0.15rem 0.45rem;
-  border-radius: 0.25rem;
-}
-.bd-col-no {
-  color: var(--fuaran-color-critical, #b8442f);
-  border: 1px solid currentColor;
-}
-.bd-col-yes {
-  color: var(--fuaran-color-success, #2e7d5b);
-  border: 1px solid currentColor;
-}
-.bd-col-note {
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
+/* ── Right to Left (1114 / 1472) ──
+   The page plays an Arabic host: the container, never a tree, sets the
+   document direction the cards inside are laid out under. */
+[data-bd-rtl-host] {
+  direction: rtl;
 }
 
 /* ── The Invoice (1124 / 1473) ── */
@@ -2851,61 +2823,6 @@ body.rcv {
   }
 }
 
-/* ── The Roster Board (1123 / 1125) ── */
-.rs-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.6rem;
-  margin-bottom: 0.3rem;
-}
-.rs-count {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-.rs-count-n {
-  font-family: var(--ds-font-mono);
-  font-size: 1.4rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.rs-count-l {
-  font-size: 0.76rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.rs-board {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
-  gap: 1.2rem;
-  align-items: start;
-}
-.rs-pane {
-  min-width: 0;
-}
-.rs-pane h4 {
-  margin: 0 0 0.5rem;
-  font-size: 0.86rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.rs-how {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.35rem 0.9rem;
-  margin: 0.9rem 0 0;
-  font-size: 0.85rem;
-}
-.rs-how dt {
-  font-weight: 600;
-}
-.rs-how dd {
-  margin: 0;
-}
-.rs-note {
-  margin: 0.6rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-
 /* ── The Catalogue (1122) ── */
 .ct-stage {
   min-height: 13rem;
@@ -2962,33 +2879,8 @@ body.rcv {
 }
 
 /* ── The Outline (1120) ── */
-.ol-tree {
+[data-fuaran-node-id='ol-tree'] {
   max-width: 34rem;
-}
-.ol-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem 0.8rem;
-  margin-top: 0.7rem;
-  padding-top: 0.6rem;
-  border-top: var(--ds-border);
-}
-.ol-bar-k {
-  font-family: var(--ds-font-mono);
-  font-size: 0.7rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ol-bar-v {
-  font-family: var(--ds-font-mono);
-  font-size: 0.74rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.ol-note {
-  margin: 0.55rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
 }
 
 /* ── Data in the interface (1887): Linked Brushing and the Pivot Sandbox ── */

@@ -300,7 +300,7 @@ let pages: Page list =
       None
       false
       "Two grids exchange rows because they name the same channel; a third, identical and adjacent, cannot — because adjacency is layout and the permission is a name. And the rows are yours to take away."
-      (legacy (fun () -> importValueDynamic Roster.page))
+      (child (ChildManifest.usingHost "roster" []) (fun () -> importValueDynamic Roster.childBody))
 
     // ── 2. One wire, many worlds (7) ─────────────────────────────────────────
     page
@@ -514,7 +514,7 @@ let pages: Page list =
       gTheme
       false
       "An Arabic invoice with an English reference on it. The bidirectional algorithm gets almost all of it right unaided — and exactly one thing wrong, every time, which one slot on one node fixes."
-      (legacy (fun () -> importValueDynamic Bidi.page))
+      (child (ChildManifest.usingHost "bidi" []) (fun () -> importValueDynamic Bidi.childBody))
     page
       "briefing"
       "The Briefing"
@@ -538,7 +538,7 @@ let pages: Page list =
       gControls
       false
       "A hierarchy that is ONE tab stop and six keys — beside the disclosure composition it is not, so you can feel the difference that made it a kind rather than read about it."
-      (legacy (fun () -> importValueDynamic Outline.page))
+      (child (ChildManifest.usingHost "outline" []) (fun () -> importValueDynamic Outline.childBody))
     page
       "situation-room"
       "The Situation Room"

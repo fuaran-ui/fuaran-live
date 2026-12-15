@@ -27,6 +27,7 @@ open Browser
 open Elmish
 open Elmish.React
 open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
@@ -104,35 +105,6 @@ type ChatError = { Source: string; Message: string }
 /// it re-encode the decoded tree to (None when the decode failed).
 type HostReport = { Ok: bool; Canonical: string option }
 
-/// Which side of a cross-device pairing this window is (Phase 295 Stage 2).
-[<RequireQualifiedAccess>]
-type PairRole =
-  | Presenter
-  | Joiner
-
-/// The cross-device pairing handshake state (Phase 295 Stage 2). `Role` is set
-/// once the visitor opts in; the token fields carry the SDP offer/answer blobs
-/// exchanged out-of-band (QR + copy-paste); `Status` mirrors the live WebRTC
-/// connection. `Offer`/`Answer` are the tokens THIS side produced to hand over;
-/// `OfferInput`/`AnswerInput` are the paste boxes for the token from the peer.
-type PairState =
-  { Role: PairRole option
-    Offer: string
-    OfferInput: string
-    Answer: string
-    AnswerInput: string
-    Status: WebRtc.PeerState
-    Error: string option }
-
-let pairEmpty: PairState =
-  { Role = None
-    Offer = ""
-    OfferInput = ""
-    Answer = ""
-    AnswerInput = ""
-    Status = WebRtc.PeerState.New
-    Error = None }
-
 /// The left column's two author surfaces (the 2026-07-30 workspace
 /// recomposition): talk to the model, or hand-edit the tree. Tabbed because the
 /// two are modal in practice — you prompt or you edit, not both at once.
@@ -145,27 +117,19 @@ type Model =
   {
     Session: Session.SessionState
     Prompt: string
-    /// Client-only voice input (Phase 401). `VoiceSupported` gates the mic (the
-    /// Web Speech API is absent in some browsers); `Listening` is dictation in
-    /// flight; `VoiceBase` is the prompt text captured when dictation began, so
-    /// recognised speech is appended to what the visitor already typed.
-    VoiceSupported: bool
-    Listening: bool
-    VoiceBase: string
-    /// Serverless live-drive (Phase 295). `IsAudience` – this window booted as a
-    /// live-drive audience (`?live=audience`): it renders received updates and
-    /// hides the authoring chrome. `Presenting` – this (authoring) window is
-    /// broadcasting its tree + ops to an audience window.
-    IsAudience: bool
-    Presenting: bool
+    /// Client-only voice input (Phase 401): the `Voice` child component.
+    Voice: Voice.Model
+    /// Serverless live-drive to another window (Phase 295): the `Live` child
+    /// component.
+    Live: Live.Model
     ProviderId: string
     KeyPresent: bool
     AgentRunning: bool
     Error: ChatError option
     Model: string
     Dark: bool
-    Comparing: bool
-    Compare: Compare.CompareResult option
+    /// The Fuaran-vs-conventional comparison: the `Compare` child component.
+    Compare: Compare.Model
     /// The streamed transcript of the unified loop – user prompts, model text,
     /// tool calls, emissions, halts – accumulated ACROSS runs (so a resumed
     /// conversation stays visible).
@@ -177,24 +141,9 @@ type Model =
     /// The accumulated provider-message context, carried across runs so a
     /// follow-up prompt resumes with prior context (Phase 328 resumability).
     AgentMessages: AgentMessage list
-    /// This run's token counts + latest call number (reset on each Send) – the
-    /// per-run readout reports these against the hard budget (Phase 115). In/out
-    /// are tracked separately because output tokens price ~5× input.
-    RunTokensIn: int
-    RunTokensOut: int
-    RunIteration: int
-    /// Cumulative token count across the whole session (every run).
-    SessionTokens: int
-    /// Indicative session spend in USD, accumulated per call at that call's
-    /// model pricing; `SessionCostKnown` drops to false if any call ran a model
-    /// the price table doesn't know (the readout then omits the session cost).
-    SessionCostUsd: float
-    SessionCostKnown: bool
-    /// Elapsed seconds of the current / most-recent run (reset on each Send).
-    Elapsed: int
-    /// Monotonic run epoch; `Tick` carries the epoch of the run that scheduled it
-    /// so a stale tick chain from an earlier run is dropped.
-    RunEpoch: int
+    /// The run counters and the elapsed clock (Phase 2078): the `RunStats`
+    /// child component.
+    Stats: RunStats.Model
     /// The selected tab of the source-projection Output box (Phase 329).
     OutputTab: Projection.Target
     /// The Navigator tab's own state: its cursor and the state keyed to the
@@ -208,8 +157,9 @@ type Model =
     /// entry (canonical node or §16 lenient shorthand), or None for the
     /// current session tree.
     ParityFixture: ParityFixture option
-    /// Cross-device WebRTC pairing handshake (Phase 295 Stage 2).
-    Pair: PairState
+    /// Cross-device WebRTC pairing (Phase 295 Stage 2): the `Pair` child
+    /// component.
+    Pair: Pair.Model
     /// The live elicitations (Phase 465 §18 via the askUser tool): every
     /// question the agent has asked this conversation, keyed by elicitation
     /// id – pending ones render as live form rows in the transcript; resolved
@@ -276,8 +226,8 @@ type Msg =
   | ToggleTheme
   | LoadTree of Node<obj>
   | Share
-  | RunCompare
-  | CompareDone of Compare.CompareResult
+  // The comparison's own messages.
+  | ComparePane of Compare.Msg
   | AgentEmit of Agent.TimelineEntry
   | AgentSession of Session.SessionState
   // A Navigator property-panel commit (Phase 711). It carries the SAME payload
@@ -311,7 +261,8 @@ type Msg =
   | DemoSend
   | StopAgent
   | ClearConversation
-  | Tick of epoch: int
+  // The run counters' own messages (Phase 2078).
+  | Stats of RunStats.Msg
   // The askUser elicitation surface (Phase 465 §18 in the live loop).
   | AskOpened of envelopeWire: string
   | AskResolved of elicitationId: string * outcome: ElicitationOutcome
@@ -324,26 +275,17 @@ type Msg =
   | Nav of Navigator.Msg
   // The left column's Conversation | Editor tab (2026-07-30 recomposition).
   | SelectWorkspaceTab of WorkspaceTab
-  // Client-only voice input (Phase 401).
-  | ToggleMic
-  | VoiceUpdate of finalText: string * interimText: string
-  | VoiceError of string
-  | VoiceEnded
+  // Client-only voice input (Phase 401): the voice child's own messages.
+  | VoicePane of Voice.Msg
+  // The page's error line set, or cleared, on a child's behalf.
+  | ReportError of ChatError option
   // Serverless live-drive (Phase 295).
-  | TogglePresent
+  // Live-drive to another window: the live child's own messages.
+  | LivePane of Live.Msg
+  /// A live-drive message received from either transport, for the page to apply.
   | LiveReceive of LiveDriveMessage
-  // Cross-device WebRTC pairing (Phase 295 Stage 2).
-  | StartPairing
-  | JoinPairing
-  | PairOfferReady of string
-  | SetPairOfferInput of string
-  | SubmitPairOffer
-  | PairAnswerReady of string
-  | SetPairAnswerInput of string
-  | SubmitPairAnswer
-  | PairStateChanged of WebRtc.PeerState
-  | PairError of string
-  | CancelPairing
+  // Cross-device WebRTC pairing (Phase 295 Stage 2): the pair child's own messages.
+  | PairPane of Pair.Msg
   // Dual-host wire-parity pane (Phase 85 surfaced in-app).
   /// The Console pane's own messages: the composed call, and the request to run it.
   | ConsolePane of Console.Msg
@@ -455,19 +397,6 @@ let private startAgentCmd
       }
     ))
 
-/// A one-shot ~1s tick: while a run is in flight the `Tick` handler advances the
-/// elapsed timer and re-issues this, giving a live clock without a subscription.
-/// Carries the run's epoch so a tick left pending across `AgentDone` -> `Send`
-/// is dropped instead of starting a second parallel tick chain.
-let private tickCmd (epoch: int) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    Async.StartImmediate(
-      async {
-        do! Async.Sleep 1000
-        dispatch (Tick epoch)
-      }
-    ))
-
 // ─── client-only developer-content enhancers (Phase 294) ─────────────────────
 //
 // `CodeBlock` and `Math` render deterministic markup; their interactive layer
@@ -514,16 +443,155 @@ let private copyEnhanceCmd: Cmd<Msg> =
 // the same renderer route the panel and intro trees take. Nothing else in the
 // shell renders a navigator view.
 
-/// Draw a navigator view inside this Feliz shell, its messages going to
-/// `dispatch`.
+// The showcase (the demo gallery) is a separate site entry / origin. Use a
+// build-time VITE_SHOWCASE_ORIGIN when set (two-origin production), else fall
+// back to the same-origin showcase.html (works in dev + a single-origin deploy).
+// Mirrors how the showcase links back via VITE_PLAYGROUND_ORIGIN.
+let private showcaseHref: string =
+  let configured: string =
+    emitJsExpr () "((import.meta.env && import.meta.env.VITE_SHOWCASE_ORIGIN) || '')"
+
+  if configured = "" then "showcase.html" else configured
+
+/// The host an absolute http(s) URL names, or None for a relative one.
+[<Emit("(function(u){try{var p=new URL(u);return (p.protocol==='https:'||p.protocol==='http:')?p.hostname:null;}catch(e){return null;}})($0)")>]
+let private absoluteHost (url: string) : string option = jsNative
+
+/// Where the PAGE's own trees may link (Phase 2078): the docs site, and the
+/// gallery's origin when the build names one, for hyperlinks only — exactly the
+/// allowance the gallery's shell makes for the docs site and the playground.
+/// Every other destination stays refused. A model's tree never reads this:
+/// the preview, Run mode, a panel, an ask and the audience window render under
+/// the renderer's own default-deny, so an emitted link to these hosts is
+/// refused exactly as before.
+let private pageEgress: Sanitize.EgressPolicy =
+  let link host policy =
+    Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost host) [ Sanitize.EgressClass.Hyperlink ] policy
+
+  let docs = Sanitize.denyNonLocalEgress |> link "fuaran-ui.io"
+
+  match absoluteHost showcaseHref with
+  | Some host -> link host docs
+  | None -> docs
+
+/// Draw one of the page's own views inside this Feliz shell, its messages going
+/// to `dispatch`, under the page's link policy. Never a model's tree.
 let private drawNode (dispatch: 'Msg -> unit) (node: Node<'Msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
+  Render.renderWithSourcesAndEgress BindingResolver.empty pageEgress dispatch node
+  |> Rendered.toReact
 
 /// Run a navigator DOM effect after React's synchronous commit (a macrotask,
 /// for the reason `mathEnhanceCmd` gives below), so it sees the frame it
 /// follows.
 let private afterPaint (effect: unit -> unit) : Cmd<'Msg> =
   Cmd.ofEffect (fun _ -> window.setTimeout (effect, 0) |> ignore)
+
+// ─── the child-component host seam (Phase 2078) ──────────────────────────────
+//
+// The playground's features are `Fuaran.MVU` components: each child module has
+// its own model, messages, a pure `update` returning steps, a `handle` that
+// interprets its effects, and resources for its long-lived subscriptions. This
+// Elmish shell hosts them the way the MVU runtime does, so the shell that
+// replaces it takes each child unchanged: a child's message is wrapped, its
+// effect is either an up-call the page binds to a page message (`Then`) or the
+// child's own interpreted effect (`Do`), a follow-up is processed in the same
+// update, and its resources run while its model lists them.
+
+/// Every effect performed here is handed the same placement: this shell keeps
+/// no step log, so nothing keys on it.
+let private placement: Placement = { Sequence = 0L; Position = 0 }
+
+/// Perform one interpreted effect as a command.
+let private perform (handled: Handled<Msg>) : Cmd<Msg> =
+  Cmd.ofEffect (fun dispatch ->
+    match handled.Perform placement with
+    | Reply run -> run (fun _ msg -> dispatch msg)
+    | Signal run -> run ())
+
+/// A child's steps in the page's terms: `up` binds the child's up-calls to page
+/// messages, and every other effect is the child's own, interpreted by `handle`.
+let private lift
+  (wrap: 'cmsg -> Msg)
+  (handle: 'ceffect -> Handled<'cmsg>)
+  (up: 'ceffect -> Msg option)
+  (steps: Step<'cmsg, 'ceffect> list)
+  : Step<Msg, Handled<Msg>> list =
+  steps
+  |> List.map (
+    Step.bind wrap (fun effect ->
+      match up effect with
+      | Some msg -> Then msg
+      | None -> Do(Handled.mapMsg wrap (handle effect)))
+  )
+
+/// A child that binds no up-call.
+let private noUp (_: 'ceffect) : Msg option = None
+
+/// One child's resources in the page's terms, each keyed under the child's own
+/// key and started on demand.
+let private childResources
+  (key: string)
+  (wrap: 'cmsg -> Msg)
+  (start: 'resource -> Started<'cmsg>)
+  (resources: Map<ResourceKey, 'resource>)
+  : (ResourceKey * (unit -> Started<Msg>)) list =
+  resources
+  |> Map.toList
+  |> List.map (fun (k, r) -> ResourceKey.prefix key k, (fun () -> Started.mapMsg wrap (start r)))
+
+/// Every resource the children list now.
+let private resourcesOf (model: Model) : Map<ResourceKey, unit -> Started<Msg>> =
+  [ yield! childResources "voice" VoicePane Voice.startResource (Voice.resources model.Voice)
+    yield! childResources "live" LivePane Live.startResource (Live.resources model.Live)
+    yield! childResources "pair" PairPane Pair.startResource (Pair.resources model.Pair) ]
+  |> Map.ofList
+
+/// Push a present→audience delta over every open live-drive channel – the
+/// same-machine audience window's and the paired device's – by asking each
+/// child to send it (a no-op for a child whose channel is closed). One command,
+/// and none when there is nothing to send.
+let private presentDeltaCmd (msgs: LiveDriveMessage list) : Cmd<Msg> =
+  if List.isEmpty msgs then
+    Cmd.none
+  else
+    Cmd.ofEffect (fun dispatch ->
+      [ Handled.mapMsg LivePane (Live.handle (Live.Effect.Send msgs))
+        Handled.mapMsg PairPane (Pair.handle (Pair.Effect.Send msgs)) ]
+      |> List.iter (fun handled ->
+        match handled.Perform placement with
+        | Reply run -> run (fun _ msg -> dispatch msg)
+        | Signal run -> run ()))
+
+/// The resources running now, and what stops each: effect state, held here
+/// because a running subscription is something the page must be able to stop.
+let private runningResources: Map<ResourceKey, System.IDisposable> ref =
+  ref Map.empty
+
+/// Bring the running resources in line with what the children list: stop each
+/// one no longer listed, start each one newly listed.
+let private reconcileCmd (wanted: Map<ResourceKey, unit -> Started<Msg>>) : Cmd<Msg> =
+  Cmd.ofEffect (fun dispatch ->
+    let running = runningResources.Value
+
+    for KeyValue(key, stop) in running do
+      if not (wanted.ContainsKey key) then
+        stop.Dispose()
+
+    let kept = running |> Map.filter (fun key _ -> wanted.ContainsKey key)
+
+    runningResources.Value <-
+      wanted
+      |> Map.fold
+        (fun acc key start ->
+          if Map.containsKey key acc then
+            acc
+          else
+            Map.add key ((start ()).Start(fun _ msg -> dispatch msg)) acc)
+        kept)
+
+/// The keys of the resources a model lists.
+let private resourceKeys (model: Model) : Set<ResourceKey> =
+  resourcesOf model |> Map.keys |> Set.ofSeq
 
 /// The listeners on each held ask's scoped store, by elicitation id: effect
 /// state, held here rather than in the model because a listener is a function
@@ -579,171 +647,6 @@ let private askEffectsCmd (effects: Ask.Effect list) : Cmd<Msg> =
 let private mathEnhanceCmd: Cmd<Msg> =
   Cmd.ofEffect (fun _ -> window.setTimeout ((fun () -> MathEnhance.enhanceDocument ()), 0) |> ignore)
 
-// ─── client-only voice input (Phase 401) ─────────────────────────────────────
-//
-// The live recognition handle lives in a module-level ref (like `agentAbort`),
-// so it never enters the model. Dictation streams transcripts back through
-// `dispatch`; a committed transcript then runs the shipped Send loop unchanged.
-
-let private voiceHandle: obj option ref = ref None
-
-/// Start dictation, wiring the Web Speech callbacks to `dispatch`. The demo sends
-/// audio nowhere itself; recognition is the browser's own.
-let private startVoiceCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let handle =
-      Voice.start
-        (System.Action<string, string>(fun final interim -> dispatch (VoiceUpdate(final, interim))))
-        (System.Action<string>(fun err -> dispatch (VoiceError err)))
-        (System.Action(fun () -> dispatch VoiceEnded))
-
-    voiceHandle.Value <- Some handle)
-
-/// Stop the live recognition (if any).
-let private stopVoiceCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    match voiceHandle.Value with
-    | Some h ->
-      Voice.stop h
-      voiceHandle.Value <- None
-    | None -> ())
-
-// ─── serverless live-drive (Phase 295) ───────────────────────────────────────
-//
-// The live channel lives in a module ref (like the voice handle / abort flag),
-// so it never enters the model. On the presenting side it is opened by
-// `TogglePresent`; on the audience side by `init` (which subscribes).
-
-let private liveChannel: ILiveDriveChannel option ref = ref None
-
-// Stage 2 (Phase 295) – the cross-device WebRTC transport. A separate channel ref
-// so a presenter can drive a same-machine audience window (BroadcastChannel) AND a
-// paired device (WebRTC) at once; a delta pushes to whichever channels are open.
-// The offerer/answerer handles live here too (like the voice handle / abort flag),
-// never in the model.
-let private pairChannel: ILiveDriveChannel option ref = ref None
-let private webrtcOfferer: WebRtc.IWebRtcOfferer option ref = ref None
-let private webrtcAnswerer: WebRtc.IWebRtcAnswerer option ref = ref None
-
-/// Push a computed present→audience delta over every open live-drive channel – the
-/// same-machine `BroadcastChannel` and/or the cross-device WebRTC data channel
-/// (no-op when there is nothing to send or no channel is open).
-let private presentDeltaCmd (msgs: LiveDriveMessage list) : Cmd<Msg> =
-  if List.isEmpty msgs then
-    Cmd.none
-  else
-    Cmd.ofEffect (fun _ ->
-      let send (r: ILiveDriveChannel option ref) =
-        match r.Value with
-        | Some ch -> msgs |> List.iter ch.Send
-        | None -> ()
-
-      send liveChannel
-      send pairChannel)
-
-/// Begin presenting: open the channel + an audience window, then (after the
-/// audience has had a moment to subscribe) send the current full tree as the
-/// initial sync. Subsequent changes ride `presentDeltaCmd` from the update loop.
-let private startPresentCmd (session: Session.SessionState) : Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    let ch = Live.createBroadcastChannel ignore
-    liveChannel.Value <- Some ch
-    Live.openAudienceWindow ()
-
-    Async.StartImmediate(
-      async {
-        do! Async.Sleep 600
-
-        match session.Tree with
-        | Some _ -> ch.Send(LiveDriveMessage.FullTree(Session.treeJson session))
-        | None -> ()
-      }
-    ))
-
-/// Stop presenting: close + drop the channel.
-let private stopPresentCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    match liveChannel.Value with
-    | Some ch ->
-      ch.Close()
-      liveChannel.Value <- None
-    | None -> ())
-
-/// Audience-side subscription: open the channel wired to dispatch each received
-/// message into the loop. Registered once at boot when in audience mode.
-let private audienceSubscribeCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let ch = Live.createBroadcastChannel (fun m -> dispatch (LiveReceive m))
-    liveChannel.Value <- Some ch)
-
-// ─── Stage 2 pairing commands (WebRTC) ────────────────────────────────────────
-
-/// Presenter side: create the offerer, keep its transport as the pair channel,
-/// and generate the offer token (ICE-complete) to hand to the other device.
-let private startOffererCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let offerer = WebRtc.createOfferer ignore (fun s -> dispatch (PairStateChanged s))
-
-    webrtcOfferer.Value <- Some offerer
-    pairChannel.Value <- Some offerer.Channel
-
-    Async.StartImmediate(
-      async {
-        let! token = offerer.GenerateOffer()
-        dispatch (PairOfferReady token)
-      }
-    ))
-
-/// Presenter side: apply the answer token pasted back from the joiner.
-let private acceptAnswerCmd (token: string) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    match webrtcOfferer.Value with
-    | Some offerer ->
-      if not (offerer.AcceptAnswer token) then
-        dispatch (PairError "That isn't a valid answer code.")
-    | None -> ())
-
-/// Joiner side: build the answerer from the pasted offer token and generate the
-/// answer token to hand back. A malformed offer dispatches an error.
-let private startAnswererCmd (offerToken: string) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    match
-      WebRtc.createAnswerer offerToken (fun m -> dispatch (LiveReceive m)) (fun s -> dispatch (PairStateChanged s))
-    with
-    | Some answerer ->
-      webrtcAnswerer.Value <- Some answerer
-      pairChannel.Value <- Some answerer.Channel
-
-      Async.StartImmediate(
-        async {
-          let! token = answerer.GenerateAnswer()
-          dispatch (PairAnswerReady token)
-        }
-      )
-    | None -> dispatch (PairError "That isn't a valid pairing code."))
-
-/// Presenter side: once the data channel opens, push the current full tree as the
-/// initial sync (subsequent edits ride `presentDeltaCmd`).
-let private pairSyncCmd (session: Session.SessionState) : Cmd<Msg> =
-  match session.Tree with
-  | Some _ ->
-    Cmd.ofEffect (fun _ ->
-      match pairChannel.Value with
-      | Some ch -> ch.Send(LiveDriveMessage.FullTree(Session.treeJson session))
-      | None -> ())
-  | None -> Cmd.none
-
-/// Tear the pairing down on either side: close the transport + drop every handle.
-let private stopPairCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    match pairChannel.Value with
-    | Some ch -> ch.Close()
-    | None -> ()
-
-    pairChannel.Value <- None
-    webrtcOfferer.Value <- None
-    webrtcAnswerer.Value <- None)
-
 /// The parity pane's current drive: the wire posted to both hosts + the
 /// canonical bytes each host's re-encoding must equal. A selected corpus
 /// fixture wins over the session tree; for the session tree the two coincide
@@ -798,12 +701,15 @@ let private parityListenCmd: Cmd<Msg> =
 [<Emit("(window.location.hash || '')")>]
 let private locationHash () : string = jsNative
 
+/// The current tree as a live-drive first sync, or nothing when there is none.
+let private fullTree (session: Session.SessionState) : LiveDriveMessage list =
+  match session.Tree with
+  | Some _ -> [ LiveDriveMessage.FullTree(Session.treeJson session) ]
+  | None -> []
+
 let private withSession (broadcast: bool) (nextSession: Session.SessionState) (model: Model) : Model * Cmd<Msg> =
   let delta =
-    if
-      broadcast
-      && (model.Presenting || model.Pair.Status = WebRtc.PeerState.Connected)
-    then
+    if broadcast && (model.Live.Presenting || Pair.connected model.Pair) then
       Live.liveDriveDelta model.Session nextSession
     else
       []
@@ -813,22 +719,7 @@ let private withSession (broadcast: bool) (nextSession: Session.SessionState) (m
       Run = None },
   Cmd.batch [ mathEnhanceCmd; presentDeltaCmd delta ]
 
-let private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
-  let epoch = model.RunEpoch + 1
-
-  { model with
-      AgentRunning = true
-      RunEpoch = epoch
-      Error = None
-      RunTokensIn = 0
-      RunTokensOut = 0
-      RunIteration = 0
-      Elapsed = 0
-      WorkspaceTab = WorkspaceTab.Conversation
-      ConvUnseen = false },
-  Cmd.batch [ agentCmd; tickCmd epoch ]
-
-let private init () : Model * Cmd<Msg> =
+let private initial () : Model * Cmd<Msg> =
   // Restore a shared creation from the URL fragment on load (client-only – the
   // link IS the data). A fresh session otherwise, surfacing any permalink
   // decode/validator refusal in `Error`.
@@ -842,8 +733,6 @@ let private init () : Model * Cmd<Msg> =
     | Some(Error msg) -> Session.empty, Some { Source = "permalink"; Message = msg }
     | None -> Session.empty, None
 
-  let isAudience = Live.isAudience ()
-
   // A join link carries the presenter's offer in the `#offer=` fragment
   // (2026-07-30): scanning the presenter's QR opens this page on the phone and
   // the answer code is generated automatically — no paste step on the joiner.
@@ -855,30 +744,19 @@ let private init () : Model * Cmd<Msg> =
 
   { Session = session
     Prompt = ""
-    VoiceSupported = Voice.isSupported ()
-    Listening = false
-    VoiceBase = ""
-    IsAudience = isAudience
-    Presenting = false
+    Voice = Voice.init (Voice.isSupported ())
+    Live = Live.init (Live.isAudience ())
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
     AgentRunning = false
     Error = permalinkError
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = Brand.initialDark ()
-    Comparing = false
-    Compare = None
+    Compare = Compare.Idle
     AgentTimeline = []
     Panels = Panels.empty
     AgentMessages = []
-    RunTokensIn = 0
-    RunTokensOut = 0
-    RunIteration = 0
-    SessionTokens = 0
-    SessionCostUsd = 0.0
-    SessionCostKnown = true
-    Elapsed = 0
-    RunEpoch = 0
+    Stats = RunStats.init
     OutputTab = Projection.Target.Json
     Nav = Navigator.init
     ParityTs = None
@@ -886,18 +764,7 @@ let private init () : Model * Cmd<Msg> =
     ParityFixture = None
     // A device that followed a `?live=pair` link lands straight in the joiner
     // panel — and one that followed a full join link starts answering at once.
-    Pair =
-      (if WebRtc.isPairJoinRequested () then
-         { pairEmpty with
-             Role = Some PairRole.Joiner
-             OfferInput = joinOffer
-             Status =
-               (if joinOffer <> "" then
-                  WebRtc.PeerState.Connecting
-                else
-                  WebRtc.PeerState.New) }
-       else
-         pairEmpty)
+    Pair = Pair.init (WebRtc.isPairJoinRequested ()) joinOffer
     Asks = Map.empty
     RefineBaseline = None
     Refine = Refine.init
@@ -917,20 +784,19 @@ let private init () : Model * Cmd<Msg> =
     PatternBank = PatternBank.init
     Tools = Disclosure.init },
   // Register the client-only enhancers once; run an initial KaTeX pass in case a
-  // permalink restored a tree carrying an equation. In audience mode also
-  // subscribe to the live-drive channel.
+  // permalink restored a tree carrying an equation. (An audience window's
+  // subscription and a join link's answerer are resources `init` starts.)
   Cmd.batch
     [ parityListenCmd
       copyEnhanceCmd
       mathEnhanceCmd
-      Cmd.ofEffect (fun _ -> Interop.applyDarkClass (Brand.initialDark ()))
-      (if isAudience then audienceSubscribeCmd else Cmd.none)
-      // The join-link auto-answer: the scanned offer starts the handshake
-      // immediately, so the phone lands directly on its answer code.
-      (if joinOffer <> "" then
-         startAnswererCmd joinOffer
-       else
-         Cmd.none) ]
+      Cmd.ofEffect (fun _ -> Interop.applyDarkClass (Brand.initialDark ())) ]
+
+/// The first model, with the resources it already lists running (an audience
+/// window's subscription, a join link's answerer).
+let private init () : Model * Cmd<Msg> =
+  let model, cmd = initial ()
+  model, Cmd.batch [ reconcileCmd (resourcesOf model); cmd ]
 
 // ─── update – the unified loop ───────────────────────────────────────────────
 
@@ -968,45 +834,33 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     Cmd.ofEffect (fun _ ->
       Brand.persistDark dark
       Interop.applyDarkClass dark)
-  | ToggleMic ->
-    if not model.VoiceSupported then
-      model, Cmd.none
-    elif model.Listening then
-      { model with Listening = false }, stopVoiceCmd
-    else
-      // Capture what the visitor already typed so speech is appended to it.
-      { model with
-          Listening = true
-          VoiceBase = model.Prompt
-          Error = None },
-      startVoiceCmd
-  | VoiceUpdate(final, interim) ->
-    { model with
-        Prompt = Voice.composePrompt model.VoiceBase final interim },
-    Cmd.none
-  | VoiceError code ->
-    // "aborted" (user stop) / "no-speech" are benign – end quietly; surface only
-    // genuine failures (permission denied, no mic, service unreachable).
-    let benign = code = "aborted" || code = "no-speech"
+  | VoicePane msg ->
+    let voice, steps = Voice.update msg model.Voice
 
-    { model with
-        Listening = false
-        Error =
-          if benign then
-            model.Error
-          else
-            Some
-              { Source = "voice"
-                Message = Voice.friendlyError code } },
-    stopVoiceCmd
-  | VoiceEnded -> { model with Listening = false }, Cmd.none
-  | TogglePresent ->
-    if model.IsAudience then
-      model, Cmd.none
-    elif model.Presenting then
-      { model with Presenting = false }, stopPresentCmd
-    else
-      { model with Presenting = true }, startPresentCmd model.Session
+    follow
+      { model with Voice = voice }
+      (lift
+        VoicePane
+        Voice.handle
+        (function
+        | Voice.Effect.Prompt prompt -> Some(SetPrompt prompt)
+        | Voice.Effect.Error error ->
+          Some(ReportError(error |> Option.map (fun message -> { Source = "voice"; Message = message }))))
+        steps)
+  | ReportError error -> { model with Error = error }, Cmd.none
+  | LivePane msg ->
+    let live, steps = Live.update msg model.Live
+
+    follow
+      { model with Live = live }
+      (lift
+        LivePane
+        Live.handle
+        (function
+        | Live.Effect.Received m -> Some(LiveReceive m)
+        | Live.Effect.Sync -> Some(LivePane(Live.Msg.Send(fullTree model.Session)))
+        | _ -> None)
+        steps)
   | LiveReceive m ->
     // Audience side: apply the received tree/op through the same engine the
     // authoring loop uses (surgical for ops, wholesale for a full tree).
@@ -1018,76 +872,19 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     match Session.ingest model.Session payload with
     | Session.Ingested(_, next) -> withSession false next model
     | Session.IngestFailed _ -> model, Cmd.none
-  | StartPairing ->
-    { model with
-        Pair =
-          { pairEmpty with
-              Role = Some PairRole.Presenter
-              Status = WebRtc.PeerState.Connecting } },
-    startOffererCmd
-  | JoinPairing ->
-    { model with
-        Pair =
-          { pairEmpty with
-              Role = Some PairRole.Joiner } },
-    Cmd.none
-  | PairOfferReady token ->
-    { model with
-        Pair = { model.Pair with Offer = token } },
-    Cmd.none
-  | SetPairOfferInput s ->
-    { model with
-        Pair = { model.Pair with OfferInput = s } },
-    Cmd.none
-  | SubmitPairOffer ->
-    // The paste box takes a bare pairing code OR a full join link — the
-    // presenter's share surface hands out links now.
-    let token = WebRtc.offerTokenOf model.Pair.OfferInput
+  | PairPane msg ->
+    let pair, steps = Pair.update msg model.Pair
 
-    if token = "" then
-      model, Cmd.none
-    else
-      { model with
-          Pair =
-            { model.Pair with
-                Status = WebRtc.PeerState.Connecting
-                Error = None } },
-      startAnswererCmd token
-  | PairAnswerReady token ->
-    { model with
-        Pair = { model.Pair with Answer = token } },
-    Cmd.none
-  | SetPairAnswerInput s ->
-    { model with
-        Pair = { model.Pair with AnswerInput = s } },
-    Cmd.none
-  | SubmitPairAnswer ->
-    let token = model.Pair.AnswerInput.Trim()
-
-    if token = "" then
-      model, Cmd.none
-    else
-      { model with
-          Pair = { model.Pair with Error = None } },
-      acceptAnswerCmd token
-  | PairStateChanged st ->
-    let model =
-      { model with
-          Pair = { model.Pair with Status = st } }
-
-    // Presenter side: once the data channel connects, push the current tree as the
-    // initial sync so the joiner starts from the live creation.
-    match st, model.Pair.Role with
-    | WebRtc.PeerState.Connected, Some PairRole.Presenter -> model, pairSyncCmd model.Session
-    | _ -> model, Cmd.none
-  | PairError msg ->
-    { model with
-        Pair =
-          { model.Pair with
-              Error = Some msg
-              Status = WebRtc.PeerState.Failed } },
-    Cmd.none
-  | CancelPairing -> { model with Pair = pairEmpty }, stopPairCmd
+    follow
+      { model with Pair = pair }
+      (lift
+        PairPane
+        Pair.handle
+        (function
+        | Pair.Effect.Received m -> Some(LiveReceive m)
+        | Pair.Effect.Sync -> Some(PairPane(Pair.Msg.Send(fullTree model.Session)))
+        | _ -> None)
+        steps)
   | LoadTree tree ->
     // Loading an example re-points the parity pane at the session tree (a
     // previously picked corpus fixture would otherwise keep overriding it).
@@ -1110,22 +907,25 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
         effects.WriteToClipboard(Permalink.shareUrl tree)
         Permalink.writeToHash tree)
     | None -> model, Cmd.none
-  | RunCompare ->
-    if model.Comparing || model.Prompt.Trim() = "" || not model.KeyPresent then
-      model, Cmd.none
-    else
+  | ComparePane msg ->
+    let compare, steps = Compare.update msg model.Compare
+
+    // A comparison needs a prompt and a key; asked without both, it stays put.
+    follow
       { model with
-          Comparing = true
-          Error = None },
-      Cmd.OfAsync.perform
-        (fun () -> Compare.compareEmissions (providerFor model.ProviderId) model.Model model.Prompt)
-        ()
-        CompareDone
-  | CompareDone result ->
-    { model with
-        Comparing = false
-        Compare = Some result },
-    Cmd.none
+          Compare = compare
+          Error =
+            match msg with
+            | Compare.Msg.Start _ -> None
+            | _ -> model.Error }
+      (lift
+        ComparePane
+        Compare.handle
+        (function
+        | Compare.Effect.Requested when model.Prompt.Trim() <> "" && model.KeyPresent ->
+          Some(ComparePane(Compare.Msg.Start(providerFor model.ProviderId, model.Model, model.Prompt)))
+        | _ -> None)
+        steps)
   | SetKey k ->
     let providerId = model.ProviderId
 
@@ -1150,17 +950,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Panels = Panels.empty
           Asks = Map.empty
           AgentMessages = []
-          RunTokensIn = 0
-          RunTokensOut = 0
-          RunIteration = 0
-          SessionTokens = 0
-          SessionCostUsd = 0.0
-          SessionCostKnown = true
-          Elapsed = 0
-          RunEpoch = model.RunEpoch + 1
+          Stats = RunStats.update false RunStats.Msg.Clear model.Stats |> fst
           Error = None
           ConvUnseen = false
-          Compare = None
+          Compare = Compare.Idle
           RefineBaseline = None
           Site = None
           ParityFixture = None
@@ -1172,10 +965,9 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     let next, cmd = withSession true Session.empty cleared
     next, Cmd.batch [ cmd; Cmd.ofEffect (fun _ -> askUnwatchAll ()) ]
   | AgentEmit e ->
-    // Accumulate the run + session tallies live as each model call reports its
-    // usage; append the entry to the streamed transcript. Session cost is priced
-    // per call at the model in effect for that call, so a provider switch
-    // between runs never re-prices earlier spend.
+    // Append the entry to the streamed transcript; a model call's usage feeds
+    // the run counters, priced at the model in effect for that call, so a
+    // provider switch between runs never re-prices earlier spend.
     let model =
       match e with
       | Agent.TimelineEntry.ModelCall(_, iteration, usage) ->
@@ -1184,15 +976,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           | Some u -> u.InputTokens, u.OutputTokens
           | None -> 0, 0
 
-        let callCost = Byok.estimateCostUsd model.Model tIn tOut
-
         { model with
-            RunIteration = iteration
-            RunTokensIn = model.RunTokensIn + tIn
-            RunTokensOut = model.RunTokensOut + tOut
-            SessionTokens = model.SessionTokens + tIn + tOut
-            SessionCostUsd = model.SessionCostUsd + (callCost |> Option.defaultValue 0.0)
-            SessionCostKnown = model.SessionCostKnown && callCost.IsSome }
+            Stats =
+              RunStats.update model.AgentRunning (RunStats.Msg.Called(iteration, tIn, tOut, model.Model)) model.Stats
+              |> fst }
       | _ -> model
 
     { model with
@@ -1253,7 +1040,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
        { model with
            Asks = Map.add env.ElicitationId record model.Asks },
-       Cmd.batch [ askOpenCmd record; askEffectsCmd (Ask.start model.RunEpoch record) ]
+       Cmd.batch [ askOpenCmd record; askEffectsCmd (Ask.start model.Stats.RunEpoch record) ]
      | Error _ ->
        model,
        Cmd.ofEffect (fun _ ->
@@ -1309,15 +1096,20 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       | Some id when pendingAskResolve.Value.IsSome -> dispatch (AskResolved(id, ElicitationOutcome.Declined))
       | _ -> ())
   | AskPane msg ->
-    let asks, effects = Ask.update model.RunEpoch msg model.Asks
+    let asks, effects = Ask.update model.Stats.RunEpoch msg model.Asks
     { model with Asks = asks }, askEffectsCmd effects
-  | Tick epoch ->
-    if model.AgentRunning && epoch = model.RunEpoch then
-      { model with
-          Elapsed = model.Elapsed + 1 },
-      tickCmd epoch
-    else
-      model, Cmd.none
+  | Stats msg ->
+    let stats, steps = RunStats.update model.AgentRunning msg model.Stats
+
+    follow
+      { model with Stats = stats }
+      (lift
+        Stats
+        RunStats.handle
+        (function
+        | RunStats.Effect.Stop -> Some StopAgent
+        | _ -> None)
+        steps)
   | SourceCard(ProjectionSync.Msg.Select t) -> { model with OutputTab = t }, Cmd.none
   | SourceCard(ProjectionSync.Msg.Copy text) -> model, Cmd.ofEffect (fun _ -> effects.WriteToClipboard text)
   | Nav msg ->
@@ -1532,18 +1324,38 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
                   Message = "Set your API key to send." } },
         Cmd.none
 
+/// Fold a child's steps: a follow-up message is processed now, in this same
+/// update, as the MVU runtime processes one; an effect becomes a command.
+and private follow (model: Model) (steps: Step<Msg, Handled<Msg>> list) : Model * Cmd<Msg> =
+  let model, cmds =
+    steps
+    |> List.fold
+      (fun (m, cmds) step ->
+        match step with
+        | Then msg ->
+          let m, cmd = update msg m
+          m, cmd :: cmds
+        | Do handled -> m, perform handled :: cmds)
+      (model, [])
+
+  model, Cmd.batch (List.rev cmds)
+
+/// A run begins: the loop starts, the counters move to a new epoch and the
+/// clock starts, and the Conversation comes to the front.
+and private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
+  let started, statsCmd =
+    update
+      (Stats RunStats.Msg.Begin)
+      { model with
+          AgentRunning = true
+          Error = None
+          WorkspaceTab = WorkspaceTab.Conversation
+          ConvUnseen = false }
+
+  started, Cmd.batch [ agentCmd; statsCmd ]
+
 // The chrome header is now the branded `topbar` (Feliz) defined near the view –
 // brand mark + BYOK badge + provider/key controls + theme toggle.
-
-// The showcase (the demo gallery) is a separate site entry / origin. Use a
-// build-time VITE_SHOWCASE_ORIGIN when set (two-origin production), else fall
-// back to the same-origin showcase.html (works in dev + a single-origin deploy).
-// Mirrors how the showcase links back via VITE_PLAYGROUND_ORIGIN.
-let private showcaseHref: string =
-  let configured: string =
-    emitJsExpr () "((import.meta.env && import.meta.env.VITE_SHOWCASE_ORIGIN) || '')"
-
-  if configured = "" then "showcase.html" else configured
 
 // A short project intro rendered as a Fuaran tree (exhibit zero – the playground
 // chrome is Fuaran too). Mirrors the showcase landing's intro so a visitor who
@@ -1880,63 +1692,6 @@ let private timelineEntryView
 
     tlRow key "fl-tl fl-tl-halt" "halt" body
 
-/// Compact token count for the status bar: 850 / 12.4k / 2.0M.
-let private fmtTokens (n: int) : string =
-  if n >= 1_000_000 then
-    sprintf "%.1fM" (float n / 1_000_000.0)
-  elif n >= 1_000 then
-    sprintf "%.1fk" (float n / 1_000.0)
-  else
-    string n
-
-/// An indicative dollar figure: "≈$0.12", or "<$0.01" for a nonzero sliver.
-let private fmtUsd (c: float) : string =
-  if c >= 0.005 then sprintf "≈$%.2f" c
-  elif c > 0.0 then "<$0.01"
-  else "≈$0.00"
-
-/// The live telemetry status bar (Phase 328, budget-aware since Phase 115): the
-/// current run's call count + token tally reported against the hard budget
-/// backstop, an indicative run cost, the session total, the elapsed timer, and
-/// the Stop button (visible only while a run is in flight). Rendered before the
-/// first prompt too, so the caps are visible up front.
-let private statusBar (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  let budget = Agent.defaultBudget
-  let runTokens = model.RunTokensIn + model.RunTokensOut
-
-  let runCost =
-    match Byok.estimateCostUsd model.Model model.RunTokensIn model.RunTokensOut with
-    | Some c when runTokens > 0 -> " · " + fmtUsd c
-    | _ -> ""
-
-  let sessionCost =
-    if model.SessionCostKnown && model.SessionTokens > 0 then
-      " · " + fmtUsd model.SessionCostUsd
-    else
-      ""
-
-  let item (text: string) =
-    Html.span [ prop.className "fl-status-item"; prop.text text ]
-
-  Html.div
-    [ prop.className "fl-status"
-      prop.children
-        [ item (sprintf "call %d/%d" model.RunIteration budget.MaxIterations)
-          item (sprintf "run %s / %s tokens%s" (fmtTokens runTokens) (fmtTokens budget.MaxTokens) runCost)
-          item (sprintf "session %s tokens%s" (fmtTokens model.SessionTokens) sessionCost)
-          item (sprintf "%ds" model.Elapsed)
-          (if model.AgentRunning then
-             Html.span [ prop.className "fl-status-item fl-status-live"; prop.text "● running" ]
-           else
-             Html.none)
-          (if model.AgentRunning then
-             Html.button
-               [ prop.className "fl-btn ghost fl-status-stop"
-                 prop.text "◼ Stop"
-                 prop.onClick (fun _ -> dispatch StopAgent) ]
-           else
-             Html.none) ] ]
-
 let private transcriptView (model: Model) (dispatch: Msg -> unit) : ReactElement =
   if List.isEmpty model.AgentTimeline then
     Html.div
@@ -1981,7 +1736,8 @@ let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactEleme
   Html.div
     [ prop.className "fl-chat"
       prop.children
-        [ statusBar model dispatch
+        [ RunStats.statusBar model.AgentRunning model.Model model.Stats
+          |> drawNode (Stats >> dispatch)
           TranscriptPane model dispatch
           Html.textarea
             [ prop.className "fl-prompt"
@@ -1998,22 +1754,10 @@ let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactEleme
                       prop.text (if model.AgentRunning then "Running…" else "Send")
                       prop.onClick (fun _ -> dispatch Send) ]
                   // Client-only voice input (Phase 401) – shown only where the
-                  // browser supports it; a graceful no-op otherwise.
-                  (if model.VoiceSupported then
-                     Html.button
-                       [ prop.className (if model.Listening then "fl-mic fl-mic-live" else "fl-mic")
-                         prop.disabled model.AgentRunning
-                         prop.title
-                           "Dictate your prompt – the demo sends audio nowhere; your browser does the speech recognition"
-                         prop.text (
-                           if model.Listening then
-                             "● Listening… tap to stop"
-                           else
-                             "🎤 Speak"
-                         )
-                         prop.onClick (fun _ -> dispatch ToggleMic) ]
-                   else
-                     Html.none)
+                  // browser supports it.
+                  match Voice.micButton model.Prompt model.AgentRunning model.Voice with
+                  | Some mic -> drawNode (VoicePane >> dispatch) mic
+                  | None -> Html.none
                   Html.button
                     [ prop.className "fl-btn ghost"
                       prop.disabled (model.AgentRunning || conversationEmpty)
@@ -2028,17 +1772,9 @@ let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactEleme
                          prop.onClick (fun _ -> dispatch StopAgent) ]
                    else
                      Html.none) ] ]
-          (if model.VoiceSupported then
-             Html.p
-               [ prop.className "fl-voice-note"
-                 prop.text (
-                   if model.Listening then
-                     "Listening… speak your prompt, then tap Send. Your audio never reaches our servers – there are none."
-                   else
-                     "Or tap Speak and say it – e.g. \"build me a dashboard with a revenue chart and a filter\". Audio stays in your browser."
-                 ) ]
-           else
-             Html.none)
+          (match Voice.note model.Voice with
+           | Some note -> drawNode (VoicePane >> dispatch) note
+           | None -> Html.none)
           // The keyless panel-turns demo (Phase 466): a scripted agent drives
           // the real loop, streaming live panels into this transcript.
           Html.div
@@ -2119,171 +1855,6 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Rea
 // across out-of-band (there is no signalling server). A single STUN server does
 // NAT traversal; the UI data itself flows peer-to-peer over the data channel.
 
-let private pairStatusText (s: WebRtc.PeerState) : string =
-  match s with
-  | WebRtc.PeerState.New -> ""
-  | WebRtc.PeerState.Connecting -> "Connecting…"
-  | WebRtc.PeerState.Connected -> "✓ Connected – driving live, peer-to-peer"
-  | WebRtc.PeerState.Disconnected -> "Disconnected – the peer may have closed their tab"
-  | WebRtc.PeerState.Failed -> "Connection failed – cancel and try again"
-  | WebRtc.PeerState.Closed -> "Connection closed"
-
-/// A generated handshake token shown as a scannable QR (when it fits one) plus a
-/// read-only copy box – the thing the operator carries to the other device.
-let private pairTokenShare (step: string) (token: string) : ReactElement =
-  let qr = WebRtc.qrDataUrl token 4
-
-  Html.div
-    [ prop.className "fl-pair-token"
-      prop.children
-        [ Html.p [ prop.className "fl-pair-step"; prop.text step ]
-          (if token = "" then
-             Html.p [ prop.className "fl-pair-wait"; prop.text "Generating pairing code…" ]
-           else
-             Html.div
-               [ prop.className "fl-pair-share"
-                 prop.children
-                   [ (if qr <> "" then
-                        Html.img [ prop.className "fl-pair-qr"; prop.src qr; prop.alt "Pairing QR code" ]
-                      else
-                        Html.none)
-                     Html.textarea
-                       [ prop.className "fl-pair-code"
-                         prop.readOnly true
-                         prop.rows 3
-                         prop.value token ]
-                     Html.button
-                       [ prop.className "fl-btn ghost"
-                         prop.text "Copy code"
-                         prop.onClick (fun _ -> effects.WriteToClipboard token) ] ] ]) ] ]
-
-/// A paste box for the peer's token + the button that consumes it.
-let private pairTokenPaste
-  (step: string)
-  (value: string)
-  (placeholder: string)
-  (btnLabel: string)
-  (onInput: string -> unit)
-  (onSubmit: unit -> unit)
-  : ReactElement =
-  Html.div
-    [ prop.className "fl-pair-paste"
-      prop.children
-        [ Html.p [ prop.className "fl-pair-step"; prop.text step ]
-          Html.textarea
-            [ prop.className "fl-pair-code"
-              prop.rows 3
-              prop.placeholder placeholder
-              prop.value value
-              prop.onChange (fun (v: string) -> onInput v) ]
-          Html.button
-            [ prop.className "fl-btn"
-              prop.disabled (value.Trim() = "")
-              prop.text btnLabel
-              prop.onClick (fun _ -> onSubmit ()) ] ] ]
-
-let private pairPanel (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  let p = model.Pair
-
-  let statusLine =
-    let text = pairStatusText p.Status
-
-    if text = "" then
-      Html.none
-    else
-      Html.p
-        [ prop.className (
-            if p.Status = WebRtc.PeerState.Connected then
-              "fl-pair-status fl-pair-status-ok"
-            elif p.Status = WebRtc.PeerState.Failed then
-              "fl-pair-status fl-pair-status-bad"
-            else
-              "fl-pair-status"
-          )
-          prop.text text ]
-
-  let errorLine =
-    match p.Error with
-    | Some e -> Html.p [ prop.className "fl-pair-status fl-pair-status-bad"; prop.text e ]
-    | None -> Html.none
-
-  let cancelBtn =
-    Html.button
-      [ prop.className "fl-btn ghost fl-pair-cancel"
-        prop.text (
-          if p.Status = WebRtc.PeerState.Connected then
-            "◼ End session"
-          else
-            "Cancel"
-        )
-        prop.onClick (fun _ -> dispatch CancelPairing) ]
-
-  match p.Role with
-  | None ->
-    Html.div
-      [ prop.className "fl-pair-entry"
-        prop.children
-          [ Html.div
-              [ prop.className "fl-pair-entry-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className "fl-pair-entry-title"
-                        prop.text "📱 Live-drive across devices" ]
-                    Html.button
-                      [ prop.className "fl-present"
-                        prop.text "🔗 Pair a device"
-                        prop.onClick (fun _ -> dispatch StartPairing) ]
-                    Html.button
-                      [ prop.className "fl-btn ghost"
-                        prop.text "Join a paired session →"
-                        prop.onClick (fun _ -> dispatch JoinPairing) ] ] ]
-            Html.p
-              [ prop.className "fl-livedrive-note"
-                prop.text
-                  "Drive a second device's UI live over a peer-to-peer WebRTC link – scan a QR to connect, no server, no account. The UI travels as data; a STUN server only helps the two find each other, and your API key never crosses the link." ] ] ]
-  | Some PairRole.Presenter ->
-    Html.div
-      [ prop.className "fl-pair"
-        prop.children
-          [ Html.h3
-              [ prop.className "fl-pair-title"
-                prop.text "Pair a device – you are presenting" ]
-            pairTokenShare
-              "1. Scan this QR with the other device's camera – it opens this site and starts joining automatically. \
-(Or send that device the link below – pasting it into “Join a paired session” works too.)"
-              (if p.Offer = "" then "" else WebRtc.joinLinkFor p.Offer)
-            pairTokenPaste
-              "2. Paste the answer code the other device shows back, then connect:"
-              p.AnswerInput
-              "Paste the answer code from the other device…"
-              "Connect"
-              (SetPairAnswerInput >> dispatch)
-              (fun () -> dispatch SubmitPairAnswer)
-            statusLine
-            errorLine
-            cancelBtn ] ]
-  | Some PairRole.Joiner ->
-    Html.div
-      [ prop.className "fl-pair"
-        prop.children
-          [ Html.h3 [ prop.className "fl-pair-title"; prop.text "Join a paired session" ]
-            pairTokenPaste
-              "1. Paste the join link (or pairing code) from the presenting device:"
-              p.OfferInput
-              "Paste the join link or pairing code…"
-              "Generate answer"
-              (SetPairOfferInput >> dispatch)
-              (fun () -> dispatch SubmitPairOffer)
-            (if p.Answer <> "" then
-               pairTokenShare
-                 "2. Send this answer code back to the presenting device (copy it into a chat) and paste it there:"
-                 p.Answer
-             else
-               Html.none)
-            statusLine
-            errorLine
-            cancelBtn ] ]
-
 let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
   Html.div
     [ prop.className "fl-gallery"
@@ -2325,69 +1896,8 @@ let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
           // Serverless live-drive (Phase 295) – drive another window's UI live,
           // no server: the tree + each edit stream over a same-origin channel and
           // re-render there. Stage 1 opens a second window on this machine.
-          Html.div
-            [ prop.className "fl-livedrive"
-              prop.children
-                [ Html.button
-                    [ prop.className (
-                        if model.Presenting then
-                          "fl-present fl-present-live"
-                        else
-                          "fl-present"
-                      )
-                      prop.disabled model.Session.Tree.IsNone
-                      prop.text (
-                        if model.Presenting then
-                          "◼ Stop presenting"
-                        else
-                          "▶ Present live to another window"
-                      )
-                      prop.onClick (fun _ -> dispatch TogglePresent) ]
-                  Html.p
-                    [ prop.className "fl-livedrive-note"
-                      prop.text (
-                        if model.Presenting then
-                          "Live – a second window is mirroring this UI. Every prompt/edit streams to it as data; no server, and your key stays here in this tab."
-                        else
-                          "Opens a second window and drives its UI live from here – the UI travels as data over a same-origin channel, not pixels. Your API key never crosses it. To drive another DEVICE, use “Live-drive across devices” near the top."
-                      ) ] ] ] ] ]
-
-let private armView (label: string) (arm: Compare.ArmResult) : ReactElement =
-  Html.div
-    [ prop.className "fl-arm"
-      prop.children
-        [ Html.h3 [ prop.className "fl-arm-title"; prop.text label ]
-          Html.div
-            [ prop.className (if arm.Valid then "fl-valid" else "fl-invalid")
-              prop.text ((if arm.Valid then "✓ " else "✗ ") + arm.ValidityReason) ]
-          Html.pre [ prop.className "fl-arm-text"; prop.text arm.Text ] ] ]
-
-let private comparePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-compare"
-      prop.children
-        [ Html.button
-            [ prop.className "fl-compare-run"
-              prop.disabled (model.Comparing || not model.KeyPresent)
-              prop.text (
-                if model.Comparing then
-                  "Comparing…"
-                else
-                  "Compare on the current prompt"
-              )
-              prop.onClick (fun _ -> dispatch RunCompare) ]
-          (match model.Compare with
-           | Some r ->
-             Html.div
-               [ prop.className "fl-compare-results"
-                 prop.children
-                   [ armView "Fuaran (typed, verified)" r.Fuaran
-                     armView "Conventional JS" r.Conventional ] ]
-           | None ->
-             Html.p
-               [ prop.className "fl-compare-intro"
-                 prop.text
-                   "Runs the current prompt twice – typed Fuaran vs conventional HTML/JS – and checks each emission for validity. The typed arm is verifiably valid or rejected; the freeform arm only plausibly so." ]) ] ]
+          Live.presentPanel model.Session.Tree.IsSome model.Live
+          |> drawNode (LivePane >> dispatch) ] ]
 
 // The former Output box (Phase 329's tabbed `CodeBlock` projection) is
 // superseded by the Source card (`ProjectionSync.SourceCard`), which renders
@@ -2684,12 +2194,12 @@ let private trustPanel (model: Model) : ReactElement =
                       "What a run costs"
                       [ sprintf
                           "Each prompt runs a multi-call emit → observe → repair loop on your key – typically a handful of model calls, each capped at %s output tokens."
-                          (fmtTokens AgentMaxTokensPerCall)
+                          (RunStats.fmtTokens AgentMaxTokensPerCall)
                         "The status bar shows a live call / token / approximate-cost tally while it runs; Stop halts the loop immediately, and a stopped run is resumable."
                         sprintf
                           "Hard backstop: the loop halts itself at %d calls, %s tokens, or %d minutes – whichever comes first."
                           budget.MaxIterations
-                          (fmtTokens budget.MaxTokens)
+                          (RunStats.fmtTokens budget.MaxTokens)
                           (budget.MaxWallClockMs / 60_000) ]
                   Html.p
                     [ prop.className "fl-trust-note"
@@ -2835,7 +2345,7 @@ let private contributeSection (model: Model) (dispatch: Msg -> unit) : ReactElem
     Html.none
 
 let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  if model.IsAudience then
+  if model.Live.IsAudience then
     audienceView model
   else
     let noTree = Option.isNone model.Session.Tree
@@ -2850,16 +2360,14 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
         prop.children
           [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
             topbar model dispatch
-            Html.div
-              [ prop.className "pg-hero"
-                prop.children
-                  [ Render.renderWithSources BindingResolver.empty ignore heroIntro
-                    |> Rendered.toReact ] ]
+            Html.div [ prop.className "pg-hero"; prop.children [ drawNode ignore heroIntro ] ]
             connectRow model dispatch
             trustPanel model
             // Cross-device live-drive (Phase 295 Stage 2) – lifted to the top so a
             // joiner arriving fresh (or via a ?live=pair link) finds it at once.
-            Html.div [ prop.className "pg-pairing"; prop.children [ pairPanel model dispatch ] ]
+            Html.div
+              [ prop.className "pg-pairing"
+                prop.children [ Pair.pairPanel model.Pair |> drawNode (PairPane >> dispatch) ] ]
             // Primary workspace (2026-07-30 recomposition) – the two author
             // surfaces tabbed on the left (Conversation | Editor), the two
             // artefact views stacked on the right (rendered preview + the
@@ -2890,7 +2398,8 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
                     toolDetails model dispatch "Console: query and poke the live tree" false (fun () ->
                       consolePane model dispatch)
                     toolDetails model dispatch "Compare: Fuaran vs conventional JS" false (fun () ->
-                      comparePane model dispatch)
+                      Compare.comparePane model.KeyPresent model.Compare
+                      |> drawNode (ComparePane >> dispatch))
                     toolDetails
                       model
                       dispatch
@@ -2911,36 +2420,25 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
 let probeEmptyModel () : Model =
   { Session = Session.empty
     Prompt = ""
-    VoiceSupported = false
-    Listening = false
-    VoiceBase = ""
-    IsAudience = false
-    Presenting = false
+    Voice = Voice.init false
+    Live = Live.init false
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
     AgentRunning = false
     Error = None
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = false
-    Comparing = false
-    Compare = None
+    Compare = Compare.Idle
     AgentTimeline = []
     Panels = Panels.empty
     AgentMessages = []
-    RunTokensIn = 0
-    RunTokensOut = 0
-    RunIteration = 0
-    SessionTokens = 0
-    SessionCostUsd = 0.0
-    SessionCostKnown = true
-    Elapsed = 0
-    RunEpoch = 0
+    Stats = RunStats.init
     OutputTab = Projection.Target.Json
     Nav = Navigator.init
     ParityTs = None
     ParityFs = None
     ParityFixture = None
-    Pair = pairEmpty
+    Pair = Pair.empty
     Asks = Map.empty
     RefineBaseline = None
     Refine = Refine.init
@@ -2954,7 +2452,11 @@ let probeEmptyModel () : Model =
     PatternBank = PatternBank.init
     Tools = Disclosure.init }
 
-let probeWithPresenting (presenting: bool) (model: Model) : Model = { model with Presenting = presenting }
+let probeWithPresenting (presenting: bool) (model: Model) : Model =
+  { model with
+      Live =
+        { model.Live with
+            Presenting = presenting } }
 
 let probeStepLoadTree (treeWire: string) (model: Model) : Model =
   match Fuaran.UI.Ops.JsonDecode.decodeNode treeWire with
@@ -3011,7 +2513,7 @@ let probeStepBeginRun
   let nextModel, cmd = update Msg.DemoSend model
 
   {| Model = nextModel
-     Epoch = nextModel.RunEpoch
+     Epoch = nextModel.Stats.RunEpoch
      CmdCount = List.length cmd |}
 
 let probeStepAgentDone (errorMessage: string) (model: Model) : Model =
@@ -3039,7 +2541,7 @@ let probeStepAgentDone (errorMessage: string) (model: Model) : Model =
   update (Msg.AgentDone res) model |> fst
 
 let probeStepTick (epoch: int) (model: Model) : {| Model: Model; Reissued: bool |} =
-  let nextModel, cmd = update (Msg.Tick epoch) model
+  let nextModel, cmd = update (Msg.Stats(RunStats.Msg.Tick epoch)) model
 
   {| Model = nextModel
      Reissued = not (List.isEmpty cmd) |}
@@ -3094,8 +2596,8 @@ let probeSummary
       model.Run
       |> Option.map (fun r -> r.Program.Store.State |> Map.count)
       |> Option.defaultValue 0
-     Elapsed = model.Elapsed
-     RunEpoch = model.RunEpoch
+     Elapsed = model.Stats.Elapsed
+     RunEpoch = model.Stats.RunEpoch
      AgentRunning = model.AgentRunning
      KeyPresent = model.KeyPresent
      HasRefineBaseline = model.RefineBaseline.IsSome
@@ -3140,9 +2642,17 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       []
 
-  match reveal @ outline with
-  | [] -> next, cmd
-  | effects -> next, Cmd.batch (cmd :: effects)
+  // A child's resources start before its effects run, and stop as soon as its
+  // model stops listing them.
+  let resources =
+    if resourceKeys next <> resourceKeys model then
+      [ reconcileCmd (resourcesOf next) ]
+    else
+      []
+
+  match resources, reveal @ outline with
+  | [], [] -> next, cmd
+  | resources, effects -> next, Cmd.batch (resources @ cmd :: effects)
 
 if hasMountRoot "fuaran-live-fs-root" then
   Program.mkProgram init updateRevealing view

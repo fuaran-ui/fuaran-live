@@ -17,6 +17,10 @@ import { defineConfig } from '@playwright/test';
 // harness, where no `RM-PORT-*` check can see it, since a playwright config is not
 // a `ports.json`. base is './', so the host pages are served at /ts-host.html +
 // /fable-host.html.
+//
+// PLAYWRIGHT_CHANNEL drives an installed browser (`msedge`, `chrome`) on a
+// machine where the Playwright browser binaries are not installed; CI installs
+// chromium and leaves it unset.
 
 const PORT = 14071;
 
@@ -28,6 +32,7 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: `http://localhost:${PORT}`,
+    ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
   },
   // `vite preview` just serves the pre-built dist/ (the `parity` script runs
   // `build:dual` first, baking VITE_DUAL_HOST into the artefact), so no build-

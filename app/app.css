@@ -461,24 +461,17 @@ body {
   gap: 0.5rem;
 }
 
-/* ── client-only voice input (Phase 401) ── */
-.fl-mic {
-  padding: 0.5rem 0.85rem;
-  cursor: pointer;
-  border: 1px solid var(--fuaran-border, #d0d0d0);
-  border-radius: 6px;
-  background: transparent;
-  font-size: 0.85rem;
-}
-.fl-mic:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.fl-mic-live {
-  border-color: var(--fuaran-tone-critical-fg, #c0392b);
-  color: var(--fuaran-tone-critical-fg, #c0392b);
-  font-weight: 600;
+/* ── client-only voice input (Phase 401) ──
+   The mic is the voice child's own button (Phase 2078); while it listens it
+   carries the critical tone and pulses, unless the reader asked for less
+   motion. */
+[data-fuaran-node-id='fl-mic'].fuaran-tone-critical > .fuaran-button {
   animation: fl-mic-pulse 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-fuaran-node-id='fl-mic'].fuaran-tone-critical > .fuaran-button {
+    animation: none;
+  }
 }
 @keyframes fl-mic-pulse {
   0%,
@@ -489,44 +482,17 @@ body {
     opacity: 0.55;
   }
 }
-.fl-voice-note {
-  margin: 0.35rem 0 0;
-  font-size: 0.76rem;
-  color: #666;
-}
-.fl-dark .fl-voice-note {
-  color: #aaa;
-}
 
-/* ── serverless live-drive (Phase 295) ── */
-.fl-livedrive {
+/* ── serverless live-drive (Phase 295) ──
+   The present control is the live child's own view (Phase 2078): a rule above
+   it, and its button no wider than its label. */
+[data-fuaran-node-id='fl-livedrive'] {
   margin-top: 0.75rem;
-  border-top: 1px solid var(--fuaran-border, #e0e0e0);
+  border-top: 1px solid var(--fuaran-color-border);
   padding-top: 0.75rem;
 }
-.fl-present {
-  padding: 0.5rem 1rem;
-  cursor: pointer;
-  border: 1px solid var(--fuaran-border, #d0d0d0);
-  border-radius: 6px;
-  background: transparent;
-}
-.fl-present:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.fl-present-live {
-  border-color: var(--fuaran-tone-critical-fg, #c0392b);
-  color: var(--fuaran-tone-critical-fg, #c0392b);
-  font-weight: 600;
-}
-.fl-livedrive-note {
-  margin: 0.35rem 0 0;
-  font-size: 0.76rem;
-  color: #666;
-}
-.fl-dark .fl-livedrive-note {
-  color: #aaa;
+[data-fuaran-node-id='fl-present'] {
+  align-self: flex-start;
 }
 
 /* ── the askUser elicitation rows (Phase 465 §18 in the live loop) ── */
@@ -572,101 +538,45 @@ body {
 .pg-pairing {
   margin: 0.75rem 0 0;
 }
-.fl-pair-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  align-items: flex-start;
+/* The pairing panel is the pair child's own view (Phase 2078). The entry row
+   is dashed, an invitation; a handshake in progress is an outlined card. */
+[data-fuaran-node-id='fl-pair-entry'] {
   padding: 0.6rem 0.85rem;
-  border: 1px dashed var(--fuaran-color-border, #d0d0d0);
+  border: 1px dashed var(--fuaran-color-border);
   border-radius: 8px;
 }
-.fl-pair-entry-head {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-.fl-pair-entry-title {
-  font-weight: 600;
-  font-size: 0.9rem;
-  margin-right: 0.2rem;
-}
-.fl-pair {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+[data-fuaran-node-id='fl-pair'] {
   margin-top: 0.6rem;
   padding: 0.85rem;
-  border: 1px solid var(--fuaran-border, #d0d0d0);
   border-radius: 8px;
 }
-.fl-pair-title {
-  margin: 0;
-  font-size: 0.95rem;
+[data-fuaran-node-id='fl-pair-entry-head'] > * {
+  align-items: center;
 }
-.fl-pair-step {
-  margin: 0 0 0.35rem;
-  font-size: 0.78rem;
-  font-weight: 600;
+[data-fuaran-node-id='fl-pair-cancel'],
+[data-fuaran-node-id$='-copy'][data-fuaran-node-id^='fl-pair-'] {
+  align-self: flex-start;
 }
-.fl-pair-token,
-.fl-pair-paste {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  align-items: flex-start;
-}
-.fl-pair-share {
-  display: flex;
-  gap: 0.75rem;
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-.fl-pair-qr {
+/* The QR: a fixed, scannable size with crisp modules. */
+[data-fuaran-node-id$='-qr'][data-fuaran-node-id^='fl-pair-'] svg {
   width: 132px;
   height: 132px;
-  image-rendering: pixelated;
-  border: 4px solid #fff;
-  border-radius: 4px;
-  background: #fff;
+  shape-rendering: crispEdges;
 }
-.fl-pair-code {
-  flex: 1 1 220px;
-  min-width: 200px;
+/* The token: monospace, wrapping anywhere, since it has no spaces to wrap at. */
+[data-fuaran-node-id$='-code'][data-fuaran-node-id^='fl-pair-'] {
   font-family: var(--ds-font-mono);
   font-size: 0.68rem;
   line-height: 1.3;
-  word-break: break-all;
-  padding: 0.4rem;
-  border: 1px solid var(--fuaran-border, #d0d0d0);
-  border-radius: 6px;
-  background: var(--fuaran-surface, #fafafa);
-  color: inherit;
-  resize: vertical;
+  overflow-wrap: anywhere;
+  /* About three lines, as the copy box it replaces showed; the rest scrolls,
+     and Copy takes the whole token. */
+  max-height: 4.2em;
+  overflow-y: auto;
 }
-.fl-pair-wait {
-  margin: 0;
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-.fl-pair-status {
-  margin: 0;
-  font-size: 0.8rem;
-  opacity: 0.85;
-}
-.fl-pair-status-ok {
-  color: var(--fuaran-tone-success-fg, #1e7e34);
-  font-weight: 600;
-  opacity: 1;
-}
-.fl-pair-status-bad {
-  color: var(--fuaran-tone-critical-fg, #c0392b);
-  font-weight: 600;
-  opacity: 1;
-}
-.fl-pair-cancel {
-  align-self: flex-start;
+[data-fuaran-node-id$='-text'][data-fuaran-node-id^='fl-pair-'] {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 .fl-audience-banner {
   padding: 0.6rem 0.9rem;
@@ -682,25 +592,29 @@ body {
 }
 
 /* ── unified-loop live telemetry status bar (Phase 328) ── */
-.fl-status {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
+/* The status bar (Phase 2078: the run counters' own view). Figures keep their
+   width as they count; Stop sits at the row's end. */
+[data-fuaran-node-id='fl-status'] {
   font-size: 0.78rem;
-  color: #666;
-}
-.fl-status-item {
   font-variant-numeric: tabular-nums;
 }
-.fl-status-live {
-  color: var(--fuaran-tone-brand-fg, #339);
-  font-weight: 600;
+/* The children's one-line notes: small print under the control they explain. */
+[data-fuaran-node-id='fl-voice-note'],
+[data-fuaran-node-id='fl-livedrive-note'],
+[data-fuaran-node-id='fl-pair-note'] {
+  font-size: 0.76rem;
 }
-.fl-status-stop {
+[data-fuaran-node-id='fl-compare-intro'] {
+  font-size: 0.85rem;
+}
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'] {
+  font-size: 0.8rem;
+}
+[data-fuaran-node-id='fl-status'] > * {
+  align-items: center;
+}
+[data-fuaran-node-id='fl-status-stop'] {
   margin-left: auto;
-}
-.fl-dark .fl-status {
-  color: #aaa;
 }
 
 /* ── BYOK trust + spend panel (Phase 115) ── */
@@ -829,53 +743,27 @@ body {
   color: #aaa;
 }
 
-/* ── compare pane ── */
-.fl-compare {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.fl-compare-intro {
-  margin: 0;
-  font-size: 0.85rem;
-  color: #666;
-}
-.fl-compare-run {
+/* ── compare pane: the comparison child's own view (Phase 2078) ── */
+[data-fuaran-node-id='fl-compare-run'] {
   align-self: flex-start;
-  padding: 0.4rem 0.8rem;
-  cursor: pointer;
 }
-.fl-compare-run:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.fl-compare-results {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-.fl-arm {
-  border: 1px solid #ddd;
-  border-radius: 6px;
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-fuaran'],
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-conventional'] {
   padding: 0.5rem;
+  border-radius: 6px;
+  min-width: 0;
 }
-.fl-arm-title {
-  margin: 0 0 0.4rem;
-  font-size: 0.85rem;
-}
-.fl-arm-text {
+/* An arm's emission scrolls inside its card rather than lengthening the pane. */
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-text'] {
   font-size: 0.7rem;
   max-height: 12rem;
   overflow: auto;
+}
+/* An emission is one long line as often as not: wrap it, as the pane did. */
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-text'] pre,
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-text'] code {
   white-space: pre-wrap;
-}
-.fl-valid {
-  color: var(--fuaran-tone-success-fg, #060);
-  font-size: 0.8rem;
-}
-.fl-invalid {
-  color: var(--fuaran-tone-critical-fg, #900);
-  font-size: 0.8rem;
+  overflow-wrap: anywhere;
 }
 
 /* ── agent self-debug loop pane (Phase 326 Stage 6) ── */
@@ -1136,6 +1024,26 @@ body {
 }
 [data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-summary'] {
   font-size: 0.78rem;
+}
+
+/* ── the page's rows of small controls stay rows on a phone (Phase 2078) ──
+   The renderer turns every horizontal stack into a column below 640 px, which
+   is right for a layout and wrong for a row of pills, badges or buttons: each
+   took a line of its own. These rows wrap instead. Keyed to the page's own
+   node ids, so a model's tree keeps the renderer's behaviour. */
+@media (max-width: 640px) {
+  [data-fuaran-node-id='fl-status'] > *,
+  [data-fuaran-node-id='fl-pb-kinds'] > *,
+  [data-fuaran-node-id='fl-pb-groups'] > *,
+  [data-fuaran-node-id='fl-console-examples'] > *,
+  [data-fuaran-node-id^='fl-console-entry-'][data-fuaran-node-id$='-line'] > *,
+  [data-fuaran-node-id='fl-run-posture'] > *,
+  [data-fuaran-node-id^='fl-run-state-'] > *,
+  [data-fuaran-node-id^='fl-ask-head-'] > *,
+  [data-fuaran-node-id^='fl-ask-chrome-'] > *,
+  [data-fuaran-node-id^='fl-ask-refusal-'] > * {
+    flex-direction: row;
+  }
 }
 
 /* ── live panel rows in the transcript (Phase 466) ──
@@ -1587,7 +1495,7 @@ body {
 }
 
 [data-fl-site-load] textarea {
-  font-family: var(--fuaran-font-mono, monospace);
+  font-family: var(--ds-font-mono);
   font-size: 0.72rem;
 }
 

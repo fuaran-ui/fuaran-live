@@ -67,11 +67,13 @@
     <Compile Include="Compare.fs" />
     <Compile Include="Projection.fs" />
     <Compile Include="Agent.fs" />
+    <Compile Include="RunStats.fs" />
     <Compile Include="Ask.fs" />
     <Compile Include="Demo.fs" />
     <Compile Include="Voice.fs" />
     <Compile Include="Live.fs" />
     <Compile Include="WebRtc.fs" />
+    <Compile Include="Pair.fs" />
     <!-- The pattern bank's engine and seed catalogues (Phase 2081): ONE
          definition, generic over the message type, which the showcase project
          links as it links navigator\Cursor.fs. PatternBank.fs is this entry's
@@ -190,6 +192,12 @@
          `Fuaran.Program.*` opens so the adapter's names win (see RunMode.fs). -->
     <PackageReference Include="Fuaran.Program.Runtime" Version="$(FuaranProgramVersion)" />
     <PackageReference Include="Fuaran.UI.Program" Version="$(FuaranUIVersion)" />
+    <!-- The domain-generic MVU core (Phase 2078): each child component of the
+         playground is a Fuaran.MVU component (a model, messages, a pure update
+         returning steps, effects as values interpreted by its own `handle`, and
+         resources for its long-lived subscriptions), so the shell that hosts
+         them can take each as a child without rewriting it. -->
+    <PackageReference Include="Fuaran.MVU" Version="$(FuaranMvuVersion)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -90,3 +90,151 @@ let friendlyError (code: string) : string =
   | "network" -> "Your browser's speech service is unreachable right now."
   | "aborted" -> "Dictation stopped."
   | other -> "Speech recognition error: " + other
+
+// ─── the voice child component (Phase 2078) ──────────────────────────────────
+//
+// A `Fuaran.MVU` component. The live recognition is a RESOURCE held while the
+// model says it is listening: the host starts it when `Listening` turns true and
+// stops it when it turns false, so no handle lives anywhere else and nothing
+// stops it by hand. What is heard is composed with the prompt the visitor had
+// typed when dictation began, and handed to the page (an up-call), which owns
+// the prompt.
+
+open Fuaran.MVU
+open Fuaran.UI
+open Fuaran.UI.Types
+
+type Model =
+  {
+    /// The browser offers speech recognition; without it the mic is absent.
+    Supported: bool
+    /// Dictation is in flight.
+    Listening: bool
+    /// The prompt text captured as dictation began, which speech is appended to.
+    Base: string
+  }
+
+let init (supported: bool) : Model =
+  { Supported = supported
+    Listening = false
+    Base = "" }
+
+[<RequireQualifiedAccess>]
+type Msg =
+  /// The mic button, carrying the prompt as typed now.
+  | Toggle of prompt: string
+  /// Recognition heard this much: the committed text and the text still forming.
+  | Heard of finalText: string * interimText: string
+  /// Recognition reported an error code.
+  | Failed of code: string
+  /// Recognition ended on its own.
+  | Ended
+
+[<RequireQualifiedAccess>]
+type Effect =
+  /// The prompt, recomposed from what was heard (an up-call: the prompt is the page's).
+  | Prompt of string
+  /// The page's error line: a failure to show, or None to clear it (an up-call).
+  | Error of string option
+
+[<RequireQualifiedAccess>]
+type Resource = | Recognition
+
+let update (msg: Msg) (model: Model) : Model * Step<Msg, Effect> list =
+  match msg with
+  | Msg.Toggle _ when not model.Supported -> model, []
+  | Msg.Toggle _ when model.Listening -> { model with Listening = false }, []
+  | Msg.Toggle prompt ->
+    { model with
+        Listening = true
+        Base = prompt },
+    [ Do(Effect.Error None) ]
+  | Msg.Heard(finalText, interimText) -> model, [ Do(Effect.Prompt(composePrompt model.Base finalText interimText)) ]
+  | Msg.Failed code ->
+    // "aborted" (the visitor's own stop) and "no-speech" end quietly; only a
+    // genuine failure (permission, no mic, service unreachable) is shown.
+    { model with Listening = false },
+    (if code = "aborted" || code = "no-speech" then
+       []
+     else
+       [ Do(Effect.Error(Some(friendlyError code))) ])
+  | Msg.Ended -> { model with Listening = false }, []
+
+/// Both effects are up-calls the page binds; a host that lifted this component
+/// without binding them performs nothing.
+let handle (effect: Effect) : Handled<Msg> =
+  { Invocation =
+      { Kind =
+          (match effect with
+           | Effect.Prompt _ -> "voice/prompt"
+           | Effect.Error _ -> "voice/error")
+        Args = None
+        Destination = Local }
+    Perform = fun _ -> Signal ignore }
+
+/// The recognition runs while the model is listening.
+let resources (model: Model) : Map<ResourceKey, Resource> =
+  if model.Listening then
+    Map.ofList [ ResourceKey.constant "recognition", Resource.Recognition ]
+  else
+    Map.empty
+
+/// Start the browser's recognition; disposing it stops it. Audio goes nowhere
+/// this page sends it: recognition is the browser's own.
+let startResource (_: Resource) : Started<Msg> =
+  { Invocation =
+      { Kind = "voice/recognition"
+        Args = None
+        Destination = Local }
+    Start =
+      fun emit ->
+        let handle =
+          start
+            (System.Action<string, string>(fun finalText interimText ->
+              emit "heard" (Msg.Heard(finalText, interimText))))
+            (System.Action<string>(fun code -> emit "failed" (Msg.Failed code)))
+            (System.Action(fun () -> emit "ended" Msg.Ended))
+
+        { new System.IDisposable with
+            member _.Dispose() = stop handle } }
+
+/// The mic button, beside Send (absent where the browser has no recognition).
+/// `prompt` is the prompt as typed now; `busy` is a run in flight.
+let micButton (prompt: string) (busy: bool) (model: Model) : Node<Msg> option =
+  if not model.Supported then
+    None
+  else
+    Fuaran.secondaryButton
+      "fl-mic"
+      { Defaults.button<Msg> with
+          Label =
+            TextSource.Literal(
+              if model.Listening then
+                "● Listening… tap to stop"
+              else
+                "🎤 Speak"
+            )
+          Disabled = Some(Binding.Static(Some busy))
+          OnClick = Action.dispatch (Msg.Toggle prompt) }
+    |> Node.withTooltip (
+      TextSource.Literal "Dictate your prompt – the demo sends audio nowhere; your browser does the speech recognition"
+    )
+    |> (if model.Listening then
+          Node.withTone ToneVariant.Critical
+        else
+          id)
+    |> Some
+
+/// The line under the prompt saying what the mic does, or what it is doing.
+let note (model: Model) : Node<Msg> option =
+  if not model.Supported then
+    None
+  else
+    Fuaran.text
+      "fl-voice-note"
+      (if model.Listening then
+         "Listening… speak your prompt, then tap Send. Your audio never reaches our servers – there are none."
+       else
+         "Or tap Speak and say it – e.g. \"build me a dashboard with a revenue chart and a filter\". Audio stays in your browser.")
+    |> Node.withEmphasis Emphasis.Quiet
+    |> Some

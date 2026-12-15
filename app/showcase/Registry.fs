@@ -498,7 +498,7 @@ let pages: Page list =
       None
       false
       "Run a closure-free reactive program decoded straight from canonical wire JSON: step forward across Janus reversible branches, spend a finite 3-effect budget until Action.Require halts cleanly, hit InteractionBudget.MaxActions before a runaway cascade runs, and undo via Bennett traces."
-      (legacy (fun () -> importValueDynamic BoundedPrograms.page))
+      (child (ChildManifest.usingHost "bounded-programs" []) (fun () -> importValueDynamic BoundedPrograms.childBody))
     page
       "repair-bench"
       "The Repair Bench"
@@ -710,7 +710,7 @@ let pages: Page list =
       None
       false
       "Lift a dataframe pipeline into an id-addressed PipelineTree: edit steps by structural ops, watch the static schema walk refuse a broken reorder as UnknownColumn before evaluation, diff branches with PipelineTree.derive, and replay the SHA-256 OpStream from empty."
-      (legacy (fun () -> importValueDynamic GitForPipelines.page))
+      (child (ChildManifest.usingHost "git-for-pipelines" []) (fun () -> importValueDynamic GitForPipelines.childBody))
 
     // ── 6. Visualisation, geometry & 3D (6) ──────────────────────────────────
     page

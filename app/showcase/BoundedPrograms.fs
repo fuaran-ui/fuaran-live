@@ -27,13 +27,11 @@ module Fuaran.Showcase.BoundedPrograms
 //     honestly because BoundedActions.reversible excludes effect leaves.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.Ops.Introspect
 open Fuaran.UI.OpStream.Replay
@@ -726,9 +724,6 @@ type private Msg =
   | Reset
   | NoOp
 
-let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
-
 let private uiButton
   (id: string)
   (label: string)
@@ -811,18 +806,23 @@ let rec private attachPreviewClicks (node: Node<obj>) : Node<Msg> =
 
 // ─── showcase page component ─────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private BoundedProgramsView () : ReactElement =
-  let session, setSession = React.useState initSession
+// Opened here, after the program runtime's own names are bound above.
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.FireNode nid -> setSession (dispatchNode nid session)
-    | Msg.ExhaustBudget -> setSession (exhaustBudget session)
-    | Msg.ReverseStep -> setSession (reverseLastStep session)
-    | Msg.Reset -> setSession (initSession ())
-    | Msg.NoOp -> ()
+let private init (_flags: string) : ProgramSession * Step<Msg, NoEffect> list = initSession (), []
 
+/// Every button runs the same program evaluation the session functions above
+/// perform, folded here as a pure update.
+let private update (msg: Msg) (session: ProgramSession) : ProgramSession * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.FireNode nid -> dispatchNode nid session, []
+  | Msg.ExhaustBudget -> exhaustBudget session, []
+  | Msg.ReverseStep -> reverseLastStep session, []
+  | Msg.Reset -> initSession (), []
+  | Msg.NoOp -> session, []
+
+let private pageView (session: ProgramSession) : Node<Msg> =
   let store = session.Program.Store
   let curStep = readIntKey "workflow.step" store
   let curStage = readTextKey "workflow.stage" "Draft" store
@@ -939,10 +939,11 @@ let private BoundedProgramsView () : ReactElement =
         attachPreviewClicks session.Program.Resolved ]
 
   let stagePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "bp-stage-panel"
       "Interactive bounded program runtime"
       "Every button dispatches a LiveEvent into Program.handleEvent over a wire-decoded WireTree with MaxActions = 8, MaxNodes = 64, and a declarative 3-effect Action.Require budget."
-      [ renderTree dispatch statusHeader ]
+      [ statusHeader ]
 
   let traceRows =
     if List.isEmpty session.Trace then
@@ -1022,37 +1023,42 @@ let private BoundedProgramsView () : ReactElement =
         strictRegSummary ] ]
 
   let tracePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "bp-trace-panel"
       "Live execution trace & static program contract"
       "Every step records its cascade cost, reversible fragment membership, emitted effects or typed refusal, remaining budget, and log-safe Bennett inverse shape."
-      [ renderTree
-          ignore
-          (uiStack
-            "bp-tables-stack"
-            14
-            [ uiTable
-                "bp-trace-table"
-                [ "Seq"
-                  "Action"
-                  "Cost"
-                  "Fragment"
-                  "Outcome / Refusal"
-                  "Budget"
-                  "Inverse shape" ]
-                traceRows
-              uiTable
-                "bp-contract-table"
-                [ "Surface"; "Budget / Demand"; "Classification"; "Observed guarantee" ]
-                contractRows ]) ]
+      [ uiStack
+          "bp-tables-stack"
+          14
+          [ uiTable
+              "bp-trace-table"
+              [ "Seq"
+                "Action"
+                "Cost"
+                "Fragment"
+                "Outcome / Refusal"
+                "Budget"
+                "Inverse shape" ]
+              traceRows
+            uiTable
+              "bp-contract-table"
+              [ "Surface"; "Budget / Demand"; "Classification"; "Observed guarantee" ]
+              contractRows ] ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "bounded-programs"
     "Bounded Programs as Data"
     "An interactive application does not have to ship JavaScript closures to run in the browser. Here the entire reactive workflow — guards, reversible Janus branches, derived expressions, and gated effects — is serialised as canonical Fuaran wire JSON, decoded into a closure-free WireTree, priced against an explicit budget before running, halted cleanly on exhaustion, and reversed through Bennett traces."
     [ stagePanel
       tracePanel
-      Exhibit.wireDrawer "The target program, as canonical wire JSON decoded into WireTree" programWireJson
-      Exhibit.wireDrawer "Static demanded-effect projection (Demanded.ofTree / Demanded.encode)" demandedWireJson ]
+      Exhibit.wireDrawerTree
+        "bp-wire-program"
+        "The target program, as canonical wire JSON decoded into WireTree"
+        programWireJson
+      Exhibit.wireDrawerTree
+        "bp-wire-demanded"
+        "Static demanded-effect projection (Demanded.ofTree / Demanded.encode)"
+        demandedWireJson ]
     [ Exhibit.Claim.Verified
         "The target UI tree is serialised with CanonicalJson.encodeNode and decoded back through JsonDecode.decodeNode into an opaque WireTree before Program.mkBoundedStrict starts — zero closures survive the wire."
       Exhibit.Claim.Verified
@@ -1066,4 +1072,9 @@ let private BoundedProgramsView () : ReactElement =
       Exhibit.Claim.Limit
         "WriteToClipboard effects are captured by an in-memory host EffectRegistry performer rather than mutating the visitor's OS clipboard or calling a remote server; server-side handlers, SignedEnvelope signing keys, and durable journals belong to the server placement and are not staged here." ]
 
-let page: ReactElement = BoundedProgramsView()
+let private componentSpec: Component<string, ProgramSession, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun session -> TreeView.ofTree (pageView session))
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

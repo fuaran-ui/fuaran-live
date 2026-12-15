@@ -555,6 +555,18 @@ body {
   pointer-events: none;
   opacity: 0.8;
 }
+/* The answer contract is a reference drawer under the controls, not a card of
+   its own: a quiet one-line summary, as it read before the row was a Node view. */
+[data-fuaran-node-id^='fl-ask-drawer-'] .fuaran-layout-disclosure {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+[data-fuaran-node-id^='fl-ask-drawer-'] .fuaran-disclosure-summary {
+  font-size: 0.78rem;
+  font-weight: 400;
+  padding: 0.2rem 0;
+}
 
 /* ── cross-device pairing (Phase 295 Stage 2) ── */
 .pg-pairing {

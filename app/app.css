@@ -897,86 +897,67 @@ body {
 }
 
 /* ── dual-host wire-parity pane (Phase 85 surfaced in-app) ── */
-.fl-parity-intro {
+/* The host-fidelity preview (Phase 2078: a Node view; its tree is drawn apart). */
+[data-fuaran-node-id='fl-hp-sentence'] {
+  font-size: 0.9em;
+}
+[data-fuaran-node-id='fl-hp-meaning'] {
+  font-size: 0.85em;
+}
+[data-fuaran-node-id^='fl-hp-listed-'] button {
+  text-align: left;
+}
+[data-fuaran-node-id^='fl-hp-sp-']:not([data-fuaran-node-id$='-line'])
+  [data-fuaran-node-id^='fl-hp-sp-']:not([data-fuaran-node-id$='-line']) {
+  padding-left: 1.2rem;
+}
+
+[data-fuaran-node-id='fl-parity-intro'] {
   font-size: 0.8rem;
   color: var(--fl-muted);
-  margin: 0 0 0.6rem;
 }
-.fl-parity-verdict {
+[data-fuaran-node-id='fl-parity-verdict'] {
   font-size: 0.85rem;
-  font-weight: 600;
   padding: 0.4rem 0.6rem;
   border-radius: 6px;
-  margin-bottom: 0.6rem;
-}
-.fl-parity-ok {
-  color: var(--fuaran-tone-success-fg, #060);
-  background: var(--fuaran-tone-success-bg, #ecfdf5);
-  border: 1px solid var(--fuaran-tone-success-border, #6ee7b7);
-}
-.fl-parity-bad {
-  color: var(--fuaran-tone-critical-fg, #900);
-  background: var(--fuaran-tone-critical-bg, #fef2f2);
-  border: 1px solid var(--fuaran-tone-critical-border, #fca5a5);
-}
-.fl-parity-pending {
   color: var(--fl-muted);
   background: var(--fl-bg);
   border: 1px solid var(--fl-border);
 }
-.fl-parity-recheck {
-  margin-bottom: 0.6rem;
+[data-fuaran-node-id='fl-parity-verdict'].fuaran-tone-success {
+  color: var(--fuaran-tone-success-fg, #060);
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  border-color: var(--fuaran-tone-success-border, #6ee7b7);
 }
-.fl-parity-picker {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.6rem;
+[data-fuaran-node-id='fl-parity-verdict'].fuaran-tone-critical {
+  color: var(--fuaran-tone-critical-fg, #900);
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  border-color: var(--fuaran-tone-critical-border, #fca5a5);
 }
-.fl-parity-picker-label {
+[data-fuaran-node-id='fl-parity-select'] {
   font-size: 0.8rem;
-  color: var(--fl-muted);
 }
-.fl-parity-select {
-  font-size: 0.8rem;
-  padding: 0.25rem 0.4rem;
-  border: 1px solid var(--fl-border);
-  border-radius: 6px;
-  background: var(--fl-surface);
-  color: inherit;
-}
-.fl-parity-desc {
+[data-fuaran-node-id='fl-parity-desc'] {
   font-size: 0.75rem;
   color: var(--fl-muted);
-  margin: 0 0 0.6rem;
 }
-.fl-parity-wire-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-  margin-bottom: 0.6rem;
-}
-.fl-parity-wire {
+[data-fuaran-node-id='fl-parity-wire-pair'] > * > * {
+  flex: 1 1 0;
   min-width: 0;
 }
-.fl-parity-wire-title {
-  margin: 0 0 0.3rem;
+[data-fuaran-node-id$='-title'][data-fuaran-node-id^='fl-parity-wire-'] {
   font-size: 0.72rem;
-  font-weight: 600;
   color: var(--fl-muted);
 }
-.fl-parity-wire-bytes {
+[data-fuaran-node-id$='-bytes'][data-fuaran-node-id^='fl-parity-wire-'] pre {
   margin: 0;
-  padding: 0.4rem 0.5rem;
   font-size: 0.68rem;
   max-height: 8rem;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  border: 1px solid var(--fl-border);
-  border-radius: 4px;
-  background: var(--fl-bg);
 }
+/* The two host frames: the mount seam, still drawn as HTML. */
 .fl-parity-hosts {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1002,9 +983,6 @@ body {
 }
 @media (max-width: 640px) {
   .fl-parity-hosts {
-    grid-template-columns: 1fr;
-  }
-  .fl-parity-wire-pair {
     grid-template-columns: 1fr;
   }
 }
@@ -1109,6 +1087,8 @@ body {
   [data-fuaran-node-id='fl-status'] > *,
   [data-fuaran-node-id='fl-pair-entry-head'] > *,
   [data-fuaran-node-id='fl-pb-kinds'] > *,
+  [data-fuaran-node-id='fl-hp-hosts'] > *,
+  [data-fuaran-node-id^='fl-prh-'] > *,
   [data-fuaran-node-id='fl-pb-groups'] > *,
   [data-fuaran-node-id='fl-console-examples'] > *,
   [data-fuaran-node-id^='fl-console-entry-'][data-fuaran-node-id$='-line'] > *,
@@ -1129,36 +1109,39 @@ body {
   display: block;
   padding: 0.4rem 0;
 }
-.fl-panel {
+/* A live panel's row (Phase 2078: a Node view, keyed by node id). */
+[data-fuaran-node-id^='fl-pr-'] {
   border: 1px solid var(--fuaran-color-border, #e2e2e8);
   border-left: 3px solid var(--fuaran-color-accent, #4c5bd4);
   border-radius: 0.6rem;
   background: var(--fuaran-color-elevated, #fff);
   overflow: hidden;
 }
-.fl-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.55rem;
+[data-fuaran-node-id^='fl-prh-'] {
   padding: 0.45rem 0.7rem;
   border-bottom: 1px dashed var(--fuaran-color-border, #e2e2e8);
   font-size: 0.78rem;
 }
-.fl-panel-title {
+[data-fuaran-node-id^='fl-prh-'] > * {
+  align-items: baseline;
+  gap: 0.55rem;
+}
+[data-fuaran-node-id^='fl-prt-'] {
   font-weight: 700;
 }
-.fl-panel-id {
+[data-fuaran-node-id^='fl-pri-'],
+[data-fuaran-node-id^='fl-prc-'] {
   font-family: var(--ds-font-mono);
   font-size: 0.72rem;
   color: var(--fuaran-color-text-muted, #5a5a66);
 }
-.fl-panel-chain {
-  font-family: var(--ds-font-mono);
-  font-size: 0.72rem;
+[data-fuaran-node-id^='fl-prc-'] {
   color: var(--fuaran-color-accent, #4c5bd4);
 }
-.fl-panel-verify {
+[data-fuaran-node-id^='fl-prv-'] {
+  margin-left: auto;
+}
+[data-fuaran-node-id^='fl-prv-'] button {
   font: inherit;
   font-size: 0.72rem;
   padding: 0.1rem 0.5rem;
@@ -1167,20 +1150,13 @@ body {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  margin-left: auto;
 }
-.fl-panel-verify:hover {
+[data-fuaran-node-id^='fl-prv-'] button:hover {
   border-color: var(--fuaran-color-accent, #4c5bd4);
 }
-.fl-panel-badge {
+[data-fuaran-node-id^='fl-prk-'] {
   font-size: 0.72rem;
   font-weight: 700;
-}
-.fl-panel-ok {
-  color: var(--fuaran-color-success, #2f9e5f);
-}
-.fl-panel-bad {
-  color: var(--fuaran-color-critical, #c8452f);
 }
 .fl-panel-body {
   padding: 0.6rem 0.7rem;

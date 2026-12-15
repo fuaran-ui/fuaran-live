@@ -35,6 +35,8 @@ open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.Live.Ports
 
+module UiNode = Fuaran.UI.Node
+
 module Elc = Fuaran.UI.OpStream.Abstractions.Elicitation
 
 importSideEffects "@fuaran-ui/renderer/css"
@@ -54,56 +56,9 @@ importSideEffects "./icon-glyphs.css"
 // single shared home, so the chrome and every rendered node re-colour from one
 // definition.
 
-// ─── dual-host wire-parity pane (Phase 85 surfaced in-app) ───────────────────
-//
-// The parity pane embeds the two render-host iframes (ts-host.html /
-// fable-host.html – built only under VITE_DUAL_HOST) and drives them with the
-// current tree's canonical wire JSON. Each host renders it AND reports its
-// `encode(decode(wire))`; the pane asserts the two are byte-identical (and equal
-// to the input), making the implementation-independent wire contract visible.
-// Gated behind the same VITE_DUAL_HOST flag as the host pages themselves.
-
-let private dualHostEnabled: bool =
-  let flag: string =
-    emitJsExpr () "(import.meta.env && import.meta.env.VITE_DUAL_HOST) || ''"
-
-  flag = "1" || flag = "true"
-
-/// Post `{kind:"fuaran:render", wire}` to a host iframe by element id (no-op if
-/// the frame is absent – e.g. VITE_DUAL_HOST off, so the pages were not built).
-/// Done wholly in JS via Emit so no DOM element crosses the F#/obj boundary.
-[<Emit("(function(){var f=document.getElementById($0);if(f&&f.contentWindow)f.contentWindow.postMessage({kind:'fuaran:render',wire:$1},'*');})()")>]
-let private postWireToFrame (frameId: string) (wire: string) : unit = jsNative
-
-[<Literal>]
-let private tsFrameId = "fl-parity-ts-frame"
-
-[<Literal>]
-let private fsFrameId = "fl-parity-fs-frame"
-
-/// One corpus demo input for the parity pane (see src/hosts/parityFixtures.ts,
-/// which inlines the real wire-format-fixtures files at build time). `wire` is
-/// posted to both hosts; `expected` is the canonical bytes each host's
-/// re-encoding must equal. The two differ exactly for the WIRE_FORMAT §16
-/// lenient-accept shorthands, where normalising is the point of the demo.
-type ParityFixture =
-  abstract id: string
-  abstract label: string
-  abstract lenient: bool
-  abstract wire: string
-  abstract expected: string
-  abstract description: string
-
-[<Import("parityFixtures", "../src/hosts/parityFixtures")>]
-let private parityFixtures: ParityFixture array = jsNative
-
 // ─── Model + Msg ─────────────────────────────────────────────────────────────
 
 type ChatError = { Source: string; Message: string }
-
-/// One render host's parity report: did it decode, and what canonical bytes did
-/// it re-encode the decoded tree to (None when the decode failed).
-type HostReport = { Ok: bool; Canonical: string option }
 
 /// The left column's two author surfaces (the 2026-07-30 workspace
 /// recomposition): talk to the model, or hand-edit the tree. Tabbed because the
@@ -149,14 +104,13 @@ type Model =
     /// The Navigator tab's own state: its cursor and the state keyed to the
     /// focused node (Phase 3185). The Source card highlights its id-path.
     Nav: Navigator.Model
-    /// Dual-host wire-parity reports (Phase 85 surfaced in-app): the latest
-    /// `rendered` result from each host iframe. None until the host reports.
-    ParityTs: HostReport option
-    ParityFs: HostReport option
-    /// The parity pane's selected demo input: a wire-format-fixtures corpus
-    /// entry (canonical node or §16 lenient shorthand), or None for the
-    /// current session tree.
-    ParityFixture: ParityFixture option
+    /// Dual-host wire parity (Phase 85 surfaced in-app): the `Parity` child.
+    Parity: HostPreview.Parity.Model
+    /// The host-fidelity preview's chosen tier: the `HostPreview` child.
+    HostView: HostPreview.Model
+    /// Each live panel's last replay check, by panel id (Phase 2078: was the
+    /// panel row's own React state).
+    PanelChecks: Map<string, Panels.VerifyReport>
     /// Cross-device WebRTC pairing (Phase 295 Stage 2): the `Pair` child
     /// component.
     Pair: Pair.Model
@@ -286,7 +240,6 @@ type Msg =
   | LiveReceive of LiveDriveMessage
   // Cross-device WebRTC pairing (Phase 295 Stage 2): the pair child's own messages.
   | PairPane of Pair.Msg
-  // Dual-host wire-parity pane (Phase 85 surfaced in-app).
   /// The Console pane's own messages: the composed call, and the request to run it.
   | ConsolePane of Console.Msg
   // The opt-in corpus contribution (Phase 86). `Contribute.Msg.Consent` carries
@@ -299,10 +252,13 @@ type Msg =
   | PatternBankPane of PatternBank.Msg
   // A "More tools" panel opened or closed (Phase 2078).
   | ToolToggled of Disclosure.Msg
-  | RunParity
-  | ParityReady of string
-  | ParityRendered of host: string * ok: bool * canonical: string option
-  | SelectParityFixture of string
+  // The dual-host parity pane's and the host-fidelity preview's own messages.
+  | ParityPane of HostPreview.Parity.Msg
+  | HostViewPane of HostPreview.Msg
+  // A live panel's replay check was asked for (Phase 2078).
+  | VerifyPanel of panelId: string
+  // A write landed in a live panel's scope: redraw, nothing to fold.
+  | PanelWritten of panelId: string
 
 // Effect seams (the injected F# ports). One memory-only key store per provider
 // (so switching keeps each key independently), and one provider adapter per id –
@@ -477,8 +433,7 @@ let private pageEgress: Sanitize.EgressPolicy =
 /// Draw one of the page's own views inside this Feliz shell, its messages going
 /// to `dispatch`, under the page's link policy. Never a model's tree.
 let private drawNode (dispatch: 'Msg -> unit) (node: Node<'Msg>) : ReactElement =
-  Render.renderWithSourcesAndEgress BindingResolver.empty pageEgress dispatch node
-  |> Rendered.toReact
+  ModelTree.draw pageEgress dispatch node |> Rendered.toReact
 
 /// Run a navigator DOM effect after React's synchronous commit (a macrotask,
 /// for the reason `mathEnhanceCmd` gives below), so it sees the frame it
@@ -543,7 +498,26 @@ let private childResources
 let private resourcesOf (model: Model) : Map<ResourceKey, unit -> Started<Msg>> =
   [ yield! childResources "voice" VoicePane Voice.startResource (Voice.resources model.Voice)
     yield! childResources "live" LivePane Live.startResource (Live.resources model.Live)
-    yield! childResources "pair" PairPane Pair.startResource (Pair.resources model.Pair) ]
+    yield! childResources "pair" PairPane Pair.startResource (Pair.resources model.Pair)
+    yield!
+      childResources "parity" ParityPane HostPreview.Parity.startResource (HostPreview.Parity.resources model.Parity)
+    // Each live panel's scope: a write there redraws the page, so the panel
+    // shows it (Phase 2078: was the panel row's own subscription).
+    for panelId in model.Panels.Order ->
+      ResourceKey.named "panel" panelId,
+      fun () ->
+        { Invocation =
+            { Kind = "panel/watch"
+              Args = None
+              Destination = Local }
+          Start =
+            fun emit ->
+              let stop =
+                (StateStore.forScope (Panels.scopeId panelId))
+                  .Subscribe(fun () -> emit "written" (PanelWritten panelId))
+
+              { new System.IDisposable with
+                  member _.Dispose() = stop () } } ]
   |> Map.ofList
 
 /// Push a present→audience delta over every open live-drive channel – the
@@ -647,54 +621,6 @@ let private askEffectsCmd (effects: Ask.Effect list) : Cmd<Msg> =
 let private mathEnhanceCmd: Cmd<Msg> =
   Cmd.ofEffect (fun _ -> window.setTimeout ((fun () -> MathEnhance.enhanceDocument ()), 0) |> ignore)
 
-/// The parity pane's current drive: the wire posted to both hosts + the
-/// canonical bytes each host's re-encoding must equal. A selected corpus
-/// fixture wins over the session tree; for the session tree the two coincide
-/// (its wire is already canonical), while a §16 lenient fixture posts the
-/// shorthand and expects the normalised form.
-let private parityInput (model: Model) : (string * string) option =
-  match model.ParityFixture with
-  | Some f -> Some(f.wire, f.expected)
-  | None -> Session.canonicalWire model.Session |> Option.map (fun wire -> wire, wire)
-
-/// Post a wire to both host iframes (drives a parity re-check). No-op when
-/// there is nothing to post or the host pages were not built.
-let private parityPostCmd (wire: string option) : Cmd<Msg> =
-  match wire with
-  | Some w ->
-    Cmd.ofEffect (fun _ ->
-      postWireToFrame tsFrameId w
-      postWireToFrame fsFrameId w)
-  | None -> Cmd.none
-
-/// Register the window `message` listener the host iframes post their `ready` /
-/// `rendered` acknowledgements to (mirrors the fable-host's own init listener).
-/// Only wired when the dual-host pages exist.
-let private parityListenCmd: Cmd<Msg> =
-  if not dualHostEnabled then
-    Cmd.none
-  else
-    Cmd.ofEffect (fun dispatch ->
-      window.addEventListener (
-        "message",
-        fun ev ->
-          let data = ev?data
-
-          if not (isNull (box data)) then
-            match data?kind with
-            | "fuaran:ready" -> dispatch (ParityReady(string data?host))
-            | "fuaran:rendered" ->
-              let host = string data?host
-              let ok: bool = unbox data?ok
-
-              let canonical =
-                let c = data?canonical
-                if isNull (box c) then None else Some(string c)
-
-              dispatch (ParityRendered(host, ok, canonical))
-            | _ -> ()
-      ))
-
 /// This tab's current URL fragment, used only to decide whether a deep link
 /// asked for a particular surface. Read once at boot; no listener — arriving at
 /// `#navigator` is a page load, not an in-app navigation.
@@ -759,9 +685,9 @@ let private initial () : Model * Cmd<Msg> =
     Stats = RunStats.init
     OutputTab = Projection.Target.Json
     Nav = Navigator.init
-    ParityTs = None
-    ParityFs = None
-    ParityFixture = None
+    Parity = HostPreview.Parity.init
+    HostView = HostPreview.init
+    PanelChecks = Map.empty
     // A device that followed a `?live=pair` link lands straight in the joiner
     // panel — and one that followed a full join link starts answering at once.
     Pair = Pair.init (WebRtc.isPairJoinRequested ()) joinOffer
@@ -787,8 +713,7 @@ let private initial () : Model * Cmd<Msg> =
   // permalink restored a tree carrying an equation. (An audience window's
   // subscription and a join link's answerer are resources `init` starts.)
   Cmd.batch
-    [ parityListenCmd
-      copyEnhanceCmd
+    [ copyEnhanceCmd
       mathEnhanceCmd
       Cmd.ofEffect (fun _ -> Interop.applyDarkClass (Brand.initialDark ())) ]
 
@@ -889,16 +814,12 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     // Loading an example re-points the parity pane at the session tree (a
     // previously picked corpus fixture would otherwise keep overriding it).
     let nextSession = Session.rebase tree model.Session
+    let nextModel, sessionCmd = withSession true nextSession { model with Error = None }
 
-    let cleared =
-      { model with
-          Error = None
-          ParityTs = None
-          ParityFs = None
-          ParityFixture = None }
+    let nextModel, parityCmd =
+      update (ParityPane HostPreview.Parity.Msg.Reset) nextModel
 
-    let nextModel, sessionCmd = withSession true nextSession cleared
-    nextModel, Cmd.batch [ parityPostCmd (parityInput nextModel |> Option.map fst); sessionCmd ]
+    nextModel, Cmd.batch [ parityCmd; sessionCmd ]
   | Share ->
     match model.Session.Tree with
     | Some tree ->
@@ -956,9 +877,8 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Compare = Compare.Idle
           RefineBaseline = None
           Site = None
-          ParityFixture = None
-          ParityTs = None
-          ParityFs = None }
+          Parity = HostPreview.Parity.init
+          PanelChecks = Map.empty }
 
     // A cleared conversation holds no asks, so nothing listens to their stores;
     // their clocks stop on the epoch the clear moved.
@@ -1211,39 +1131,23 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     { model with
         Tools = Disclosure.update msg model.Tools },
     Cmd.none
-  | RunParity ->
-    match parityInput model with
-    | Some(wire, _) ->
+  | ParityPane msg ->
+    let parity, steps =
+      HostPreview.Parity.update (Session.canonicalWire model.Session) msg model.Parity
+
+    follow { model with Parity = parity } (lift ParityPane HostPreview.Parity.handle noUp steps)
+  | HostViewPane msg ->
+    let hostView, steps = HostPreview.update msg model.HostView
+    follow { model with HostView = hostView } (lift HostViewPane HostPreview.handle noUp steps)
+  | VerifyPanel panelId ->
+    match Map.tryFind panelId model.Panels.Panels with
+    | Some panel ->
       { model with
-          ParityTs = None
-          ParityFs = None },
-      parityPostCmd (Some wire)
+          PanelChecks = Map.add panelId (Panels.verify panel) model.PanelChecks },
+      Cmd.none
     | None -> model, Cmd.none
-  | ParityReady host ->
-    // A host iframe just mounted – feed it the current wire so it renders + reports.
-    let frameId = if host = "ts" then tsFrameId else fsFrameId
-
-    match parityInput model with
-    | Some(wire, _) -> model, Cmd.ofEffect (fun _ -> postWireToFrame frameId wire)
-    | None -> model, Cmd.none
-  | ParityRendered(host, ok, canonical) ->
-    let report = Some { Ok = ok; Canonical = canonical }
-
-    (if host = "ts" then
-       { model with ParityTs = report }
-     else
-       { model with ParityFs = report }),
-    Cmd.none
-  | SelectParityFixture id ->
-    // "" (the "Current tree" option) finds no fixture and falls back to the
-    // session tree; both host reports reset so the verdict re-derives.
-    let model =
-      { model with
-          ParityFixture = parityFixtures |> Array.tryFind (fun f -> f.id = id)
-          ParityTs = None
-          ParityFs = None }
-
-    model, parityPostCmd (parityInput model |> Option.map fst)
+  // The redraw that follows this message is the point of it.
+  | PanelWritten _ -> model, Cmd.none
   | Send ->
     if model.AgentRunning || model.Prompt.Trim() = "" then
       model, Cmd.none
@@ -1497,77 +1401,75 @@ let private panelRuntime: Runtime.IFuaranRuntime =
 
       member _.TryLoadGuest(scopeId) = effects.TryLoadGuest(scopeId) }
 
-[<ReactComponent>]
-let private PanelRow (panel: Panels.Panel) : ReactElement =
-  let tick, setTick = React.useState 0
-
-  let verified, setVerified = React.useState (None: Panels.VerifyReport option)
-
-  // Re-render on any write within this panel's scope (interaction liveness);
-  // re-subscribing per tick keeps the closure fresh, mirroring useStateKeys.
-  React.useEffect (
-    ((fun () -> (StateStore.forScope (Panels.scopeId panel.Id)).Subscribe(fun () -> setTick (tick + 1)))
-    : unit -> unit -> unit),
-    [| box panel.Id; box tick |]
-  )
-
+/// A live panel's row (Phase 2078: a `Node` view; its replay check is model
+/// state, and a write in its scope redraws the page through the panel's watch
+/// resource). The panel's own tree is drawn apart, in the panel's scope under
+/// `panelRuntime`, so its allow-list is the panel's and nothing else's.
+let private panelRow (panel: Panels.Panel) (check: Panels.VerifyReport option) : Node<Msg> =
   let head =
     match List.tryLast panel.Chain with
     | Some entry -> entry.Hash.Substring(0, 8) + "…"
     | None -> panel.BaseHash.Substring(0, 8) + "…"
 
-  Html.div
-    [ prop.className "fl-panel"
-      prop.children
-        [ Html.div
-            [ prop.className "fl-panel-head"
-              prop.children
-                [ Html.span
-                    [ prop.className "fl-panel-title"
-                      prop.text (panel.Title |> Option.defaultValue panel.Id) ]
-                  Html.code [ prop.className "fl-panel-id"; prop.text ("#" + panel.Id) ]
-                  Html.span
-                    [ prop.className "fl-panel-chain"
-                      prop.title
-                        "This panel is its own hash-chained op stream: chain seed = the content hash of its first tree; every op links to its predecessor."
-                      prop.text (sprintf "%d op(s) · head %s" (List.length panel.Chain) head) ]
-                  Html.button
-                    [ prop.className "fl-panel-verify"
-                      prop.title
-                        "Refold the panel from its recorded base tree + op stream through the real apply engine, and recompute its hash chain – proving the rendered panel is exactly its op-stream scope."
-                      prop.text "⟲ verify replay"
-                      prop.onClick (fun _ -> setVerified (Some(Panels.verify panel))) ]
-                  (match verified with
-                   | None -> Html.none
-                   | Some report ->
-                     let ok = report.ReplayOk && report.ChainOk
+  let checked =
+    match check with
+    | None -> []
+    | Some report ->
+      let ok = report.ReplayOk && report.ChainOk
 
-                     Html.span
-                       [ prop.className (
-                           if ok then
-                             "fl-panel-badge fl-panel-ok"
-                           else
-                             "fl-panel-badge fl-panel-bad"
-                         )
-                         prop.text (
-                           if ok then
-                             sprintf "✓ replayed %d op(s) – tree + chain match" report.Steps
-                           else
-                             sprintf
-                               "✗ replay diverged (tree %s, chain %s)"
-                               (if report.ReplayOk then "ok" else "differs")
-                               (if report.ChainOk then "ok" else "differs")
-                         ) ]) ] ]
-          Html.div
-            [ prop.className "fl-panel-body"
-              prop.children
-                [ Render.renderWithSourcesInScope
-                    (Panels.scopeId panel.Id)
-                    BindingResolver.empty
-                    panelRuntime
-                    ignore
-                    panel.Tree
-                  |> Rendered.toReact ] ] ] ]
+      [ Fuaran.text
+          ("fl-prk-" + panel.Id)
+          (if ok then
+             sprintf "✓ replayed %d op(s) – tree + chain match" report.Steps
+           else
+             sprintf
+               "✗ replay diverged (tree %s, chain %s)"
+               (if report.ReplayOk then "ok" else "differs")
+               (if report.ChainOk then "ok" else "differs"))
+        |> UiNode.withTone (if ok then ToneVariant.Success else ToneVariant.Critical) ]
+
+  Fuaran.box
+    ("fl-pr-" + panel.Id)
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children =
+          [ Fuaran.box
+              ("fl-prh-" + panel.Id)
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+                  Children =
+                    [ yield Fuaran.text ("fl-prt-" + panel.Id) (panel.Title |> Option.defaultValue panel.Id)
+                      yield Fuaran.text ("fl-pri-" + panel.Id) ("#" + panel.Id)
+                      yield
+                        Fuaran.text ("fl-prc-" + panel.Id) (sprintf "%d op(s) · head %s" (List.length panel.Chain) head)
+                        |> UiNode.withTooltip (
+                          TextSource.Literal
+                            "This panel is its own hash-chained op stream: chain seed = the content hash of its first tree; every op links to its predecessor."
+                        )
+                      yield
+                        Fuaran.button
+                          ("fl-prv-" + panel.Id)
+                          { Defaults.button<Msg> with
+                              Label = TextSource.Literal "⟲ verify replay"
+                              Tooltip =
+                                Some(
+                                  TextSource.Literal
+                                    "Refold the panel from its recorded base tree + op stream through the real apply engine, and recompute its hash chain – proving the rendered panel is exactly its op-stream scope."
+                                )
+                              OnClick = Action.dispatch (VerifyPanel panel.Id) }
+                      yield! checked ] }
+            ModelTree.slot ("fl-prb-" + panel.Id) (fun () ->
+              Html.div
+                [ prop.className "fl-panel-body"
+                  prop.children
+                    [ Render.renderWithSourcesInScope
+                        (Panels.scopeId panel.Id)
+                        BindingResolver.empty
+                        panelRuntime
+                        ignore
+                        panel.Tree
+                      |> Rendered.toReact ] ]
+              |> Rendered.ofReact) ] }
 
 /// Run mode (Phase 2078): the posture and the run's records are `Node` views,
 /// and the running app between them is the emission, drawn apart in its own
@@ -1616,6 +1518,7 @@ let private askRow (record: Ask.AskRecord) (dispatch: Msg -> unit) : ReactElemen
 
 let private timelineEntryView
   (panels: Panels.PanelStore)
+  (checks: Map<string, Panels.VerifyReport>)
   (asks: Map<string, Ask.AskRecord>)
   (dispatch: Msg -> unit)
   (entry: Agent.TimelineEntry)
@@ -1668,7 +1571,7 @@ let private timelineEntryView
         Html.li
           [ prop.key key
             prop.className "fl-tl fl-tl-panel"
-            prop.children [ PanelRow panel ] ]
+            prop.children [ panelRow panel (Map.tryFind panelId checks) |> drawNode dispatch ] ]
       | None -> tlRow key "fl-tl fl-tl-emit" ("panel " + panelId) summary
     else
       tlRow key "fl-tl fl-tl-emit" ("panel " + mode) summary
@@ -1701,7 +1604,9 @@ let private transcriptView (model: Model) (dispatch: Msg -> unit) : ReactElement
   else
     Html.ol
       [ prop.className "fl-timeline"
-        prop.children [ for entry in model.AgentTimeline -> timelineEntryView model.Panels model.Asks dispatch entry ] ]
+        prop.children
+          [ for entry in model.AgentTimeline ->
+              timelineEntryView model.Panels model.PanelChecks model.Asks dispatch entry ] ]
 
 // The transcript follows the conversation: whenever the timeline changes, the
 // scroll container snaps to the newest row – unless the user has scrolled up
@@ -1902,131 +1807,6 @@ let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
 // The former Output box (Phase 329's tabbed `CodeBlock` projection) is
 // superseded by the Source card (`ProjectionSync.SourceCard`), which renders
 // the same `Projection` walk with the Navigator's cursor highlighted in it.
-
-// ─── dual-host wire-parity pane (Phase 85 surfaced in-app) ────────────────────
-
-let private parityPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  let input = parityInput model
-
-  let verdict =
-    match input with
-    | None ->
-      Html.div
-        [ prop.className "fl-parity-verdict fl-parity-pending"
-          prop.text
-            "Load an example, generate a UI, or pick a corpus fixture – both hosts render it side by side below." ]
-    | Some(wire, expected) ->
-      match model.ParityTs, model.ParityFs with
-      | Some ts, Some fs ->
-        if
-          ts.Ok
-          && fs.Ok
-          && ts.Canonical.IsSome
-          && ts.Canonical = fs.Canonical
-          && ts.Canonical = Some expected
-        then
-          // Two distinct green claims: a canonical input round-trips to its own
-          // bytes; a §16 shorthand input is NORMALISED – both hosts accept it
-          // and re-encode to the same verbose canonical form.
-          if wire = expected then
-            Html.div
-              [ prop.className "fl-parity-verdict fl-parity-ok"
-                prop.text "✓ Both hosts agree – byte-identical canonical re-encoding" ]
-          else
-            Html.div
-              [ prop.className "fl-parity-verdict fl-parity-ok"
-                prop.text "✓ Both hosts agree – §16 shorthand normalised to identical canonical bytes" ]
-        elif not ts.Ok || not fs.Ok then
-          Html.div
-            [ prop.className "fl-parity-verdict fl-parity-bad"
-              prop.text (sprintf "✗ Decode failed on %s" (if not ts.Ok then "the TypeScript host" else "the F# host")) ]
-        elif ts.Canonical = fs.Canonical then
-          Html.div
-            [ prop.className "fl-parity-verdict fl-parity-bad"
-              prop.text "✗ Hosts agree with each other but diverge from the expected canonical bytes" ]
-        else
-          Html.div
-            [ prop.className "fl-parity-verdict fl-parity-bad"
-              prop.text "✗ Hosts diverge – canonical re-encodings differ" ]
-      | _ ->
-        Html.div
-          [ prop.className "fl-parity-verdict fl-parity-pending"
-            prop.text "Rendering in both hosts…" ]
-
-  // Input picker: the session's own tree, or a real wire-format-fixtures corpus
-  // entry (canonical nodes + §16 lenient-accept shorthands).
-  let picker =
-    Html.div
-      [ prop.className "fl-parity-picker"
-        prop.children
-          [ Html.label [ prop.className "fl-parity-picker-label"; prop.text "Input:" ]
-            Html.select
-              [ prop.className "fl-parity-select"
-                prop.value (model.ParityFixture |> Option.map (fun f -> f.id) |> Option.defaultValue "")
-                prop.onChange (fun (v: string) -> dispatch (SelectParityFixture v))
-                prop.children
-                  [ yield Html.option [ prop.value ""; prop.text "Current tree (session)" ]
-                    for f in parityFixtures -> Html.option [ prop.key f.id; prop.value f.id; prop.text f.label ] ] ] ] ]
-
-  let wireBlock (title: string) (bytes: string) : ReactElement =
-    Html.div
-      [ prop.className "fl-parity-wire"
-        prop.children
-          [ Html.h4 [ prop.className "fl-parity-wire-title"; prop.text title ]
-            Html.pre [ prop.className "fl-code fl-parity-wire-bytes"; prop.text bytes ] ] ]
-
-  let fixtureDetail =
-    match model.ParityFixture with
-    | None -> Html.none
-    | Some f ->
-      Html.div
-        [ prop.className "fl-parity-fixture"
-          prop.children
-            [ Html.p
-                [ prop.className "fl-parity-desc"
-                  prop.text (sprintf "%s (corpus fixture %s)" f.description f.id) ]
-              (if f.lenient then
-                 // The §16 demo's before/after: the shorthand actually posted to
-                 // both hosts, and the canonical form both must re-encode it to.
-                 Html.div
-                   [ prop.className "fl-parity-wire-pair"
-                     prop.children
-                       [ wireBlock "Shorthand input (posted to both hosts)" f.wire
-                         wireBlock "Canonical form (both hosts re-encode to)" f.expected ] ]
-               else
-                 Html.none) ] ]
-
-  let hostFrame (title: string) (frameId: string) (src: string) : ReactElement =
-    Html.div
-      [ prop.className "fl-parity-host"
-        prop.children
-          [ Html.h3 [ prop.className "fl-parity-host-title"; prop.text title ]
-            Html.iframe
-              [ prop.id frameId
-                prop.className "fl-parity-frame"
-                prop.src src
-                prop.title title ] ] ]
-
-  Html.div
-    [ prop.className "fl-parity"
-      prop.children
-        [ Html.p
-            [ prop.className "fl-parity-intro"
-              prop.text
-                "The same wire JSON, decoded and rendered by two independent conformant hosts – the F# (Fable) Fuaran.UI.Renderer and the @fuaran-ui TypeScript renderer. Each re-encodes what it decoded; byte-identical output proves the wire format is implementation-independent. The corpus inputs are real wire-format-fixtures conformance files, including §16 lenient shorthands both hosts must normalise identically." ]
-          picker
-          fixtureDetail
-          verdict
-          Html.button
-            [ prop.className "fl-btn ghost fl-parity-recheck"
-              prop.disabled input.IsNone
-              prop.text "Re-check parity"
-              prop.onClick (fun _ -> dispatch RunParity) ]
-          Html.div
-            [ prop.className "fl-parity-hosts"
-              prop.children
-                [ hostFrame "F# host – Fuaran.UI.Renderer (Fable)" fsFrameId "fable-host.html"
-                  hostFrame "TypeScript host – @fuaran-ui/renderer" tsFrameId "ts-host.html" ] ] ] ]
 
 // ─── view ────────────────────────────────────────────────────────────────────
 
@@ -2405,9 +2185,13 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
                       dispatch
                       "Host fidelity: this tree per declared render tier and speech class"
                       false
-                      (fun () -> HostPreview.HostPreviewPane model.Session.Tree)
-                    (if dualHostEnabled then
-                       toolDetails model dispatch "Dual-host wire parity" false (fun () -> parityPane model dispatch)
+                      (fun () ->
+                        HostPreview.view model.HostView model.Session.Tree
+                        |> drawNode (HostViewPane >> dispatch))
+                    (if HostPreview.Parity.enabled then
+                       toolDetails model dispatch "Dual-host wire parity" false (fun () ->
+                         HostPreview.Parity.view (Session.canonicalWire model.Session) model.Parity
+                         |> drawNode (ParityPane >> dispatch))
                      else
                        Html.none)
                     contributeSection model dispatch ] ]
@@ -2435,9 +2219,9 @@ let probeEmptyModel () : Model =
     Stats = RunStats.init
     OutputTab = Projection.Target.Json
     Nav = Navigator.init
-    ParityTs = None
-    ParityFs = None
-    ParityFixture = None
+    Parity = HostPreview.Parity.init
+    HostView = HostPreview.init
+    PanelChecks = Map.empty
     Pair = Pair.empty
     Asks = Map.empty
     RefineBaseline = None
@@ -2573,7 +2357,9 @@ let probeWithRefineBaseline (prompt: string) (model: Model) : Model =
 
 let probeWithParityFixture (model: Model) : Model =
   { model with
-      ParityFixture = Array.tryHead parityFixtures }
+      Parity =
+        { model.Parity with
+            Fixture = Array.tryHead HostPreview.Parity.fixtures } }
 
 let probeSummary
   (model: Model)
@@ -2602,7 +2388,7 @@ let probeSummary
      KeyPresent = model.KeyPresent
      HasRefineBaseline = model.RefineBaseline.IsSome
      HasSite = model.Site.IsSome
-     HasParityFixture = model.ParityFixture.IsSome |}
+     HasParityFixture = model.Parity.Fixture.IsSome |}
 
 // ─── boot ──────────────────────────────────────────────────────────────────
 

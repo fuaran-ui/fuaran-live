@@ -174,6 +174,9 @@ type private Counts =
 type private Model =
   {
     ModalOpen: bool
+    /// The source render is drawn only once its capture is armed, so the
+    /// capture sees the renderer's own output before any client layer runs.
+    SourceShown: bool
     Document: string option
     Counts: Counts option
     /// Rung-1 blocks the rich layer has enhanced.
@@ -184,11 +187,14 @@ type private Model =
 type private Msg =
   | OpenDialog
   | CloseDialog
+  | SourceArmed
   | SourceRead of doc: string * counts: Counts
   | Enhanced of int
 
 [<RequireQualifiedAccess>]
 type private DlEffect =
+  /// Arm the capture of the source render, before it is drawn.
+  | ArmSource
   /// Build the frame's document from the painted source render and count it.
   | ReadSource
   /// Apply the client-only highlighting to rung 1 once it has painted.
@@ -196,6 +202,9 @@ type private DlEffect =
 
 let private applyRichLayer: (int -> unit) -> unit =
   import "applyRichLayer" "./degradation.ts"
+
+let private armSourceCapture: (bool -> unit) -> unit =
+  import "armSourceCapture" "./degradation.ts"
 
 let private readSourceDocument: (obj -> unit) -> unit =
   import "readSourceDocument" "./degradation.ts"
@@ -216,6 +225,12 @@ let private countsOf (r: obj) : Counts =
 
 let private handle (eff: DlEffect) : Handled<Msg> =
   match eff with
+  | DlEffect.ArmSource ->
+    { Invocation =
+        { Kind = "degradation/arm-source"
+          Args = None
+          Destination = Local }
+      Perform = fun _ -> Reply(fun deliver -> armSourceCapture (fun _ -> deliver "armed" Msg.SourceArmed)) }
   | DlEffect.ReadSource ->
     { Invocation =
         { Kind = "degradation/read-source"
@@ -234,10 +249,11 @@ let private handle (eff: DlEffect) : Handled<Msg> =
 
 let private init (_flags: string) : Model * Step<Msg, DlEffect> list =
   { ModalOpen = false
+    SourceShown = false
     Document = None
     Counts = None
     Enhanced = 0 },
-  [ Do DlEffect.ReadSource; Do DlEffect.RichLayer ]
+  [ Do DlEffect.ArmSource; Do DlEffect.RichLayer ]
 
 let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, DlEffect> list =
   match msg with
@@ -245,6 +261,7 @@ let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg,
   // re-applied to whatever block the render replaced.
   | Msg.OpenDialog -> { model with ModalOpen = true }, [ Do DlEffect.RichLayer ]
   | Msg.CloseDialog -> { model with ModalOpen = false }, [ Do DlEffect.RichLayer ]
+  | Msg.SourceArmed -> { model with SourceShown = true }, [ Do DlEffect.ReadSource ]
   | Msg.SourceRead(doc, counts) ->
     { model with
         Document = (if doc = "" then None else Some doc)
@@ -344,6 +361,8 @@ let private view (model: Model) : TreeView<Msg> =
       (frame :: counts)
 
   // The clean source render – off-screen; its markup is the frame's document.
+  // It is captured the moment the renderer draws it, before the page's client
+  // math layer (KaTeX) replaces its native MathML: the frame gets the no-JS tier.
   let source =
     Fuaran.box
       "dl-source"
@@ -395,7 +414,8 @@ let private view (model: Model) : TreeView<Msg> =
       "px-lede-dl"
       "Turn JavaScript off. The equation still renders, the code still reads, the open dialog still shows – the app degrades like a photograph, not like a crash.")
     [ ladder
-      source
+      if model.SourceShown then
+        source
       legendPanel
       Exhibit.wireDrawerTree "dl-wire" "Show the wire source – the bytes every host renders" exhibitJson ]
     (Exhibit.honestyMarkdownTree "px-honesty-dl" "Descent with dignity – really" honestyNotes)

@@ -117,7 +117,8 @@ let private pageManifest (id: string) (kinds: EffectKind list) : ChildManifest =
 let private degradationManifest: ChildManifest =
   pageManifest
     "degradation"
-    [ pageKind "degradation/read-source" Shape.Call false [ "read" ]
+    [ pageKind "degradation/arm-source" Shape.Call false [ "armed" ]
+      pageKind "degradation/read-source" Shape.Call false [ "read" ]
       pageKind "degradation/rich-layer" Shape.Call false [ "applied" ] ]
 
 let private everyScreenManifest: ChildManifest =

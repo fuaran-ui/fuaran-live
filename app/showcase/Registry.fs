@@ -190,6 +190,10 @@ let private colourDesignerManifest: ChildManifest =
 let private byotManifest: ChildManifest =
   pageManifest "bring-your-own-tokens" [ pageKind "byot/audit" Shape.Call false [ "flags" ] ]
 
+/// A 3D page's camera: the channels its drawing writes to its own scope store.
+let private cameraManifest (id: string) : ChildManifest =
+  pageManifest id [ pageKind (id + "/camera") Shape.Stream false [ "camera" ] ]
+
 let private linkedBrushingManifest: ChildManifest =
   pageManifest
     "linked-brushing"
@@ -760,7 +764,7 @@ let pages: Page list =
       gGeo3d
       false
       "A 3D magnetic field is an oriented plane, not an arrow: Lorentz force is one left contraction (v ⌋ B), helical motion is a conformal Motor, mirror parity needs no pseudovector hack, and twelve screw steps compact to one on a SHA-256 op stream."
-      (legacy (fun () -> importValueDynamic MagneticBivector.page))
+      (child (cameraManifest "magnetic-bivector") (fun () -> importValueDynamic MagneticBivector.childBody))
     page
       "method-of-images"
       "Method of Images"
@@ -768,7 +772,7 @@ let pages: Page list =
       gGeo3d
       true
       "Kelvin's electrostatic image charge in a grounded conducting sphere as one conformal sandwich product s X̂ s⁻¹: points map to image charges, lines to circles through the centre, and planes to tangent spheres, over a hash-chained GeometricAlgebraOps stream."
-      (legacy (fun () -> importValueDynamic MethodOfImages.page))
+      (child (cameraManifest "method-of-images") (fun () -> importValueDynamic MethodOfImages.childBody))
     page
       "wavefront-trilateration"
       "Wavefront Trilateration"
@@ -776,7 +780,7 @@ let pages: Page list =
       gGeo3d
       false
       "Three 3D expanding spherical wavefronts: Sphere.meet yields the pairwise circle, Blade.meet yields the three-way point pair, and out-of-range signals classify cleanly as Imaginary with zero NaNs — dilated and rewound on a hash-chained GeometricAlgebraOps stream."
-      (legacy (fun () -> importValueDynamic WavefrontTrilateration.page)) ]
+      (child (cameraManifest "wavefront-trilateration") (fun () -> importValueDynamic WavefrontTrilateration.childBody)) ]
 
 let pagesInPillar (p: Pillar) : Page list =
   pages |> List.filter (fun d -> d.Pillar = p)

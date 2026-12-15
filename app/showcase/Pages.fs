@@ -144,9 +144,7 @@ let topbarTree (dark: bool) (toggleMsg: 'Msg) : Node<'Msg> =
                     Label = Some(Binding.Static(Some toggleLabel)) }
             )
             |> Node.withTooltip (TextSource.Literal toggleLabel)
-            Fuaran.markdown "ds-brand-tagline" "The source for generative UI"
-            |> Node.withRole StyleRole.Caption ] }
-  |> Node.withSurface SurfaceRole.Chrome
+            Fuaran.markdown "ds-brand-tagline" "The source for generative UI" ] }
 
 /// Pure-Fuaran pillar navigation (`BoxRole.Navigation`, id `ds-nav`).
 let pillarNavTree (current: Route) : Node<'Msg> =
@@ -176,7 +174,6 @@ let pillarNavTree (current: Route) : Node<'Msg> =
       { Defaults.Accessibility.empty with
           Label = Some(Binding.Static(Some "Showcase sections")) }
   )
-  |> Node.withSurface SurfaceRole.Chrome
 
 // ─── landing (thesis + pillar map) ──────────────────────────────────────────
 
@@ -370,7 +367,7 @@ let pillarPageTree (p: Pillars.Pillar) : Node<'Msg> =
       Fuaran.box
         (sprintf "ds-demo-grid-%s-%d" (Pillars.pillarSlug p) idx)
         { Defaults.box<'Msg> with
-            Layout = BoxLayout.Grid(3, Some "repeat(auto-fit, minmax(260px, 1fr))", Some 16)
+            Layout = BoxLayout.Grid(3, Some "repeat(auto-fit, minmax(min(100%, 18.5rem), 1fr))", Some 16)
             Role = BoxRole.Group
             Children = [ for d in items -> demoCardNode d ] }
       |> Node.withExtraAttribute "data-ds-demo-grid" "true"
@@ -487,6 +484,4 @@ let footerTree () : Node<'Msg> =
                             Rel = Some "noreferrer" } ] }
             Fuaran.markdown
               "ds-footer-credit"
-              "Exhibit zero – the whole site is a Fuaran app: F#/Fable, drawn by the same Fuaran.UI.Renderer as every demo. No framework underneath."
-            |> Node.withRole StyleRole.Caption ] }
-  |> Node.withSurface SurfaceRole.Chrome
+              "Exhibit zero – the whole site is a Fuaran app: F#/Fable, drawn by the same Fuaran.UI.Renderer as every demo. No framework underneath." ] }

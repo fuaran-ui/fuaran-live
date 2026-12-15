@@ -52,6 +52,12 @@ type Claim =
 
 // ─── pure Fuaran.UI tree builders (never BoxRole.Main) ──────────────────────
 
+/// Name which part of the page frame a node is (`data-px`). `app.css` keeps the
+/// site's own type, rules and spacing on these names: the renderer's defaults
+/// for a section, a caption or a badge are a different design from this site's.
+let private part (name: string) (node: Node<'msg>) : Node<'msg> =
+  node |> Node.withExtraAttribute "data-px" name
+
 /// Collapsible canonical wire JSON drawer built purely from `Fuaran.disclosure`
 /// and `Fuaran.codeBlock`.
 let wireDrawerTree (id: string) (label: string) (json: string) : Node<'msg> =
@@ -60,13 +66,14 @@ let wireDrawerTree (id: string) (label: string) (json: string) : Node<'msg> =
     { Defaults.disclosure<'msg> with
         Heading = TextSource.Literal label
         Children = [ Fuaran.codeBlock (id + "-code") "json" json ] }
+  |> part "wire"
 
 /// Pure `Fuaran.list` node for plain bulleted notes.
-let pointsTree (id: string) (items: string list) : Node<'msg> = Fuaran.list id items
+let pointsTree (id: string) (items: string list) : Node<'msg> = Fuaran.list id items |> part "points"
 
 /// Introductory lede paragraph styled with `StyleRole.Lede`.
 let ledeTree (id: string) (text: string) : Node<'msg> =
-  Fuaran.markdown id text |> Node.withRole StyleRole.Lede
+  Fuaran.markdown id text |> Node.withRole StyleRole.Lede |> part "lede"
 
 let private claimRow (prefix: string) (idx: int) (c: Claim) : Node<'msg> =
   let tagText, tone, body =
@@ -82,7 +89,9 @@ let private claimRow (prefix: string) (idx: int) (c: Claim) : Node<'msg> =
         Children =
           [ Fuaran.badge (sprintf "%s-tag-%d" prefix idx) { Label = TextSource.Literal tagText }
             |> Node.withTone tone
+            |> part "claim-tag"
             Fuaran.markdown (sprintf "%s-text-%d" prefix idx) body ] }
+  |> part "claim"
 
 /// Pure `Fuaran.UI` honesty panel over typed `Claim` entries.
 let claimsTree (id: string) (claims: Claim list) : Node<'msg> =
@@ -93,8 +102,7 @@ let claimsTree (id: string) (claims: Claim list) : Node<'msg> =
         Role = BoxRole.Section
         Heading = Some(TextSource.Literal "How honest is this?")
         Children = claims |> List.mapi (claimRow id) }
-  |> Node.withSurface SurfaceRole.Sunken
-  |> Node.withAppearance Appearance.Subtle
+  |> part "honesty"
 
 /// Pure `Fuaran.UI` honesty panel over a custom heading and plain-text notes.
 let honestyTree (id: string) (heading: string) (notes: string list) : Node<'msg> =
@@ -105,8 +113,7 @@ let honestyTree (id: string) (heading: string) (notes: string list) : Node<'msg>
         Role = BoxRole.Section
         Heading = Some(TextSource.Literal heading)
         Children = [ Fuaran.list (id + "-notes") notes ] }
-  |> Node.withSurface SurfaceRole.Sunken
-  |> Node.withAppearance Appearance.Subtle
+  |> part "honesty"
 
 /// Pure `Fuaran.UI` honesty panel whose notes are markdown (so a note may carry
 /// an in-site link), rendered as one bulleted markdown list.
@@ -118,8 +125,7 @@ let honestyMarkdownTree (id: string) (heading: string) (notes: string list) : No
         Role = BoxRole.Section
         Heading = Some(TextSource.Literal heading)
         Children = [ Fuaran.markdown (id + "-notes") (notes |> List.map (fun n -> "- " + n) |> String.concat "\n") ] }
-  |> Node.withSurface SurfaceRole.Sunken
-  |> Node.withAppearance Appearance.Subtle
+  |> part "honesty"
 
 /// Pure `Fuaran.UI` titled panel (`BoxRole.Section`, `SurfaceRole.Region`,
 /// `Appearance.Outline`) — the unit every showcase exhibit builds its body from.
@@ -128,8 +134,7 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
     if String.IsNullOrWhiteSpace note then
       children
     else
-      (Fuaran.markdown (id + "-note") note |> Node.withRole StyleRole.Caption)
-      :: children
+      (Fuaran.markdown (id + "-note") note |> part "note") :: children
 
   Fuaran.box
     id
@@ -140,6 +145,7 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
         Children = allChildren }
   |> Node.withSurface SurfaceRole.Region
   |> Node.withAppearance Appearance.Outline
+  |> part "panel"
 
 /// How many rows of each table a derivation disclosure shows: Show Your
 /// Working's stepped view, and the renderer's own disclosure the shell switches
@@ -159,7 +165,7 @@ let inlineDocumentTree (id: string) (title: string) (html: string) : Node<'msg> 
         Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
         Role = BoxRole.Group
         Children =
-          [ Fuaran.markdown (id + "-note") title |> Node.withRole StyleRole.Caption
+          [ Fuaran.markdown (id + "-note") title |> part "note"
             Fuaran.embedHtml (id + "-frame") html title ] }
 
 /// Pure `Fuaran.UI` exhibit frame (`BoxRole.Section`, never `BoxRole.Main`).
@@ -181,7 +187,7 @@ let frameTree
               { Defaults.heading with
                   Level = 1
                   Text = TextSource.Literal title }
-            |> Node.withVoice FontVoice.Display
+            |> part "title"
             ledeNode
             Fuaran.box
               ("px-body-" + slug)
@@ -189,7 +195,9 @@ let frameTree
                   Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 16)
                   Role = BoxRole.Group
                   Children = body }
+            |> part "body"
             honestyNode ] }
+  |> part "page"
 
 /// Pure `Fuaran.UI` exhibit frame with a literal lede and typed `Claim`s.
 let shellTree

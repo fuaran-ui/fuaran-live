@@ -33,7 +33,8 @@ body {
 
 /* ─── pure-Fuaran topbar lockup (ds-topbar / ds-brand / ds-theme-toggle) ─── */
 
-[data-fuaran-node-id='ds-topbar'] {
+/* A box's node id is on its wrapper; the flex row is the element inside it. */
+[data-fuaran-node-id='ds-topbar'] > .fuaran-layout-stack {
   align-items: center;
   gap: 0.55rem 0.75rem;
 }
@@ -41,9 +42,27 @@ body {
 [data-fuaran-node-id='ds-topbar'] [data-fuaran-node-id='ds-brand'] {
   flex: 1;
   min-width: 0;
+  padding-bottom: 0.25rem;
+}
+
+[data-fuaran-node-id='ds-brand'] > .fuaran-layout-stack {
   align-items: center;
   gap: 0.8rem;
-  padding-bottom: 0.25rem;
+}
+
+[data-fuaran-node-id='ds-egress-badge'] {
+  padding: 0.15rem 0.5rem;
+}
+
+/* These two stand at the row's end, so their tooltips open towards its start:
+   opened the other way they reach past the window and widen the page. A click
+   leaves the button focused; only a keyboard focus keeps the tooltip open. */
+[data-fuaran-node-id='ds-topbar'] .fuaran-tooltip {
+  inset-inline: auto 0;
+}
+
+[data-fuaran-node-id='ds-theme-toggle']:not(:hover):not(:has(:focus-visible)) > .fuaran-tooltip {
+  visibility: hidden;
 }
 
 [data-fuaran-node-id='ds-brand-mark'] img,
@@ -84,12 +103,35 @@ img[data-fuaran-node-id='ds-brand-mark'],
 
 [data-fuaran-node-id='ds-theme-toggle'] {
   flex: none;
-  min-width: 2.75rem;
-  height: 2.75rem;
+  border: 0;
   font-size: 1.05rem;
 }
 
+[data-fuaran-node-id='ds-theme-toggle'] > .fuaran-button {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+/* An outlined section is bordered on its wrapper and again on the section inside
+   it. In a row of unequal cards the inner edge shows as a second line. */
+.fuaran-appearance-outline > .fuaran-box-section {
+  border: 0;
+}
+
+/* A badge in a column is as wide as its text, not as wide as the column. */
+.fuaran-stack-vertical > .fuaran-kind-badge {
+  align-self: flex-start;
+  border-radius: var(--fuaran-radius-full, 999px);
+}
+
 /* ─── pillar navigation ─── */
+
+/* The current item is a solid pill, and a link keeps its own colour inside one. */
+[data-fuaran-node-id='ds-nav'] .fuaran-link[aria-current='page'] {
+  padding-inline: 0.4rem;
+  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+  text-decoration: none;
+}
 
 [data-fuaran-node-id='ds-nav'] {
   display: flex;

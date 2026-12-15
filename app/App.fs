@@ -514,10 +514,42 @@ let private copyEnhanceCmd: Cmd<Msg> =
 // the same renderer route the panel and intro trees take. Nothing else in the
 // shell renders a navigator view.
 
-/// Draw a navigator view inside this Feliz shell, its messages going to
-/// `dispatch`.
+// The showcase (the demo gallery) is a separate site entry / origin. Use a
+// build-time VITE_SHOWCASE_ORIGIN when set (two-origin production), else fall
+// back to the same-origin showcase.html (works in dev + a single-origin deploy).
+// Mirrors how the showcase links back via VITE_PLAYGROUND_ORIGIN.
+let private showcaseHref: string =
+  let configured: string =
+    emitJsExpr () "((import.meta.env && import.meta.env.VITE_SHOWCASE_ORIGIN) || '')"
+
+  if configured = "" then "showcase.html" else configured
+
+/// The host an absolute http(s) URL names, or None for a relative one.
+[<Emit("(function(u){try{var p=new URL(u);return (p.protocol==='https:'||p.protocol==='http:')?p.hostname:null;}catch(e){return null;}})($0)")>]
+let private absoluteHost (url: string) : string option = jsNative
+
+/// Where the PAGE's own trees may link (Phase 2078): the docs site, and the
+/// gallery's origin when the build names one, for hyperlinks only — exactly the
+/// allowance the gallery's shell makes for the docs site and the playground.
+/// Every other destination stays refused. A model's tree never reads this:
+/// the preview, Run mode, a panel, an ask and the audience window render under
+/// the renderer's own default-deny, so an emitted link to these hosts is
+/// refused exactly as before.
+let private pageEgress: Sanitize.EgressPolicy =
+  let link host policy =
+    Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost host) [ Sanitize.EgressClass.Hyperlink ] policy
+
+  let docs = Sanitize.denyNonLocalEgress |> link "fuaran-ui.io"
+
+  match absoluteHost showcaseHref with
+  | Some host -> link host docs
+  | None -> docs
+
+/// Draw one of the page's own views inside this Feliz shell, its messages going
+/// to `dispatch`, under the page's link policy. Never a model's tree.
 let private drawNode (dispatch: 'Msg -> unit) (node: Node<'Msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
+  Render.renderWithSourcesAndEgress BindingResolver.empty pageEgress dispatch node
+  |> Rendered.toReact
 
 /// Run a navigator DOM effect after React's synchronous commit (a macrotask,
 /// for the reason `mathEnhanceCmd` gives below), so it sees the frame it
@@ -1534,16 +1566,6 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
 // The chrome header is now the branded `topbar` (Feliz) defined near the view –
 // brand mark + BYOK badge + provider/key controls + theme toggle.
-
-// The showcase (the demo gallery) is a separate site entry / origin. Use a
-// build-time VITE_SHOWCASE_ORIGIN when set (two-origin production), else fall
-// back to the same-origin showcase.html (works in dev + a single-origin deploy).
-// Mirrors how the showcase links back via VITE_PLAYGROUND_ORIGIN.
-let private showcaseHref: string =
-  let configured: string =
-    emitJsExpr () "((import.meta.env && import.meta.env.VITE_SHOWCASE_ORIGIN) || '')"
-
-  if configured = "" then "showcase.html" else configured
 
 // A short project intro rendered as a Fuaran tree (exhibit zero – the playground
 // chrome is Fuaran too). Mirrors the showcase landing's intro so a visitor who
@@ -2850,11 +2872,7 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
         prop.children
           [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
             topbar model dispatch
-            Html.div
-              [ prop.className "pg-hero"
-                prop.children
-                  [ Render.renderWithSources BindingResolver.empty ignore heroIntro
-                    |> Rendered.toReact ] ]
+            Html.div [ prop.className "pg-hero"; prop.children [ drawNode ignore heroIntro ] ]
             connectRow model dispatch
             trustPanel model
             // Cross-device live-drive (Phase 295 Stage 2) – lifted to the top so a

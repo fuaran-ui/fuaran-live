@@ -130,6 +130,15 @@ const rightEdge = async (element: Locator): Promise<number> => {
   return box.x + box.width;
 };
 
+/** Two controls sit on one line: a row of pills that wraps, rather than one control per line. */
+async function onOneLine(a: Locator, b: Locator, what: string): Promise<void> {
+  const [ba, bb] = [(await a.boundingBox())!, (await b.boundingBox())!];
+  expect(
+    Math.abs(ba.y + ba.height / 2 - (bb.y + bb.height / 2)),
+    `${what} share a line`,
+  ).toBeLessThan(Math.min(ba.height, bb.height) / 2);
+}
+
 /** An op the edit gate refuses on the Mode toggle example, laid over several lines. */
 const pastedApply = 'apply({\n  "$type": "RemoveNode",\n  "target": "ex-toggle"\n})';
 
@@ -160,6 +169,53 @@ test('first paint: the chrome, the workspace and the tools', async ({ page }, in
   await shoot(page, info, '01-first-paint');
   await noOverflow(page, 'first paint');
   expect(errors).toEqual([]);
+});
+
+test('the page links where it says, and a link a model emits is still refused', async ({
+  page,
+}, info) => {
+  const errors = watch(page);
+  await page.goto('/index.html');
+  // The page's own links reach their destinations: no anchor on the page is
+  // refused at boot (the docs link was, under the renderer's default-deny).
+  await expect(page.getByRole('link', { name: 'Read the docs →' })).toHaveAttribute(
+    'href',
+    'https://fuaran-ui.io',
+  );
+  const hrefs = await page
+    .locator('a[href]')
+    .evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  expect(hrefs.length).toBeGreaterThan(0);
+  expect(hrefs.filter((h) => (h ?? '').includes('egress-refused'))).toEqual([]);
+  // A model's tree gains nothing: an emitted link to the same host is still
+  // refused in the preview. The tree arrives as a permalink, in a fresh tab.
+  const wire = JSON.stringify({
+    id: 'egress-probe',
+    kind: {
+      $type: 'Link',
+      href: { $type: 'Static', value: 'https://fuaran-ui.io/guide' },
+      label: 'A link a model emitted',
+    },
+  });
+  const link = await page.context().newPage();
+  const linkErrors = watch(link);
+  await link.goto(
+    '/index.html#t=' + encodeURIComponent(Buffer.from(wire, 'utf8').toString('base64')),
+  );
+  await expect(preview(link).getByText('A link a model emitted')).toBeVisible();
+  expect(
+    await preview(link)
+      .locator('a')
+      .evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? '')),
+  ).toEqual([expect.stringContaining('egress-refused')]);
+  await expect(link.getByRole('link', { name: 'Read the docs →' })).toHaveAttribute(
+    'href',
+    'https://fuaran-ui.io',
+  );
+  await link.close();
+  expect(errors).toEqual([]);
+  expect(linkErrors).toEqual([]);
+  void info;
 });
 
 test('the theme toggle flips the page and says which way it will go next', async ({
@@ -391,6 +447,12 @@ test('the Console answers a query and records a refusal', async ({ page }, info)
   expect(await input.evaluate((e) => (e as HTMLInputElement).validationMessage)).not.toBe('');
   await expect(consoleTool).toContainText('Nothing yet — run a call');
   await expect(consoleTool.getByRole('listitem')).toHaveCount(0);
+  // The example calls are a row that wraps, at a phone's width too.
+  await onOneLine(
+    consoleTool.getByRole('button', { name: 'inspectTree()' }),
+    consoleTool.getByRole('button', { name: 'findNodes("Button")' }),
+    'two example calls',
+  );
   await consoleTool.getByRole('button', { name: 'inspectTree()' }).click();
   await expect(input).toHaveValue('inspectTree()');
   await run.click();
@@ -450,6 +512,17 @@ test('the pattern bank filters by kind and holes, and loads a pattern', async ({
   await bank.getByRole('button', { name: '✓ numbers', exact: true }).click();
   await expect(bank.getByRole('button', { name: 'numbers', exact: true })).toBeVisible();
   await bank.getByRole('button', { name: 'numbers', exact: true }).click();
+  // The kind and context choices are pills that wrap, at a phone's width too.
+  await onOneLine(
+    bank.getByRole('button', { name: 'Any', exact: true }),
+    bank.getByRole('button', { name: 'Layout', exact: true }),
+    'the first two kinds',
+  );
+  await onOneLine(
+    bank.getByRole('button', { name: '✓ text', exact: true }),
+    bank.getByRole('button', { name: '✓ numbers', exact: true }),
+    'two context groups',
+  );
   await shoot(page, info, '10-pattern-bank');
   // Each match is a card: its title over its summary, two texts, and the list
   // keeps a bounded height and scrolls.

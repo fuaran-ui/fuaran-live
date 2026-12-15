@@ -1138,6 +1138,25 @@ body {
   font-size: 0.78rem;
 }
 
+/* ── the page's rows of small controls stay rows on a phone (Phase 2078) ──
+   The renderer turns every horizontal stack into a column below 640 px, which
+   is right for a layout and wrong for a row of pills, badges or buttons: each
+   took a line of its own. These rows wrap instead. Keyed to the page's own
+   node ids, so a model's tree keeps the renderer's behaviour. */
+@media (max-width: 640px) {
+  [data-fuaran-node-id='fl-pb-kinds'] > *,
+  [data-fuaran-node-id='fl-pb-groups'] > *,
+  [data-fuaran-node-id='fl-console-examples'] > *,
+  [data-fuaran-node-id^='fl-console-entry-'][data-fuaran-node-id$='-line'] > *,
+  [data-fuaran-node-id='fl-run-posture'] > *,
+  [data-fuaran-node-id^='fl-run-state-'] > *,
+  [data-fuaran-node-id^='fl-ask-head-'] > *,
+  [data-fuaran-node-id^='fl-ask-chrome-'] > *,
+  [data-fuaran-node-id^='fl-ask-refusal-'] > * {
+    flex-direction: row;
+  }
+}
+
 /* ── live panel rows in the transcript (Phase 466) ──
    An agent turn that IS a working panel: rendered live from the panel store,
    its own hash-chained op-stream scope, interactive after the run ends. */

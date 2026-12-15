@@ -11,11 +11,10 @@ module Fuaran.Showcase.Contact
 // ============================================================================
 
 open Fable.Core
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -40,6 +39,10 @@ let private contactEmail = String.concat "@" [ "andrew"; "fuaran.com" ]
 /// so shipping it blank is safe – set the URL here to turn it on. The list is stored
 /// with the provider, never by this site, so the "nothing uploaded" promise holds.
 let private subscribeUrl = "https://buttondown.com/fuaran-ui"
+
+// The list provider's host is declared for hyperlinks in `Registry.pageEgress`,
+// which lays it over the site's render policy while this page is the route, so
+// the link below is drawn under a declaration rather than around one.
 
 /// The visitor's note, as a Fuaran tree – the live preview + the wire source.
 let private noteTree (name: string) (message: string) : Node<unit> =
@@ -70,137 +73,195 @@ let private buildMailto (name: string) (email: string) (message: string) : strin
     (encodeUri "Hello from the Fuaran demo site")
     (encodeUri (message + signature))
 
-[<ReactComponent>]
-let private ContactView () : ReactElement =
-  let name, setName = React.useState ""
-  let email, setEmail = React.useState ""
-  let message, setMessage = React.useState ""
-  let showWire, setShowWire = React.useState false
-  let copied, setCopied = React.useState false
+type private Model =
+  { Name: string
+    Email: string
+    Message: string
+    Copied: bool }
 
-  let tree = noteTree name message
-  let wire = CJson.encodeNode tree
-  // The mailto: is built only inside click handlers (never in an href / the DOM).
-  let sendMail () =
-    navigate (buildMailto name email message)
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetName of string
+  | SetEmail of string
+  | SetMessage of string
+  | Send
+  | Copied
+  | NoOp
 
-  let field (label: string) (placeholder: string) (value: string) (onSet: string -> unit) : ReactElement =
-    Html.label
-      [ prop.className "ct-field"
-        prop.children
-          [ Html.span [ prop.className "ct-field-label"; prop.text label ]
-            Html.input
-              [ prop.className "ct-input"
-                prop.type' "text"
-                prop.placeholder placeholder
-                prop.value value
-                prop.onChange (fun (v: string) -> onSet v) ] ] ]
+[<RequireQualifiedAccess>]
+type private ContactEffect =
+  /// Hand the composed `mailto:` to the visitor's own mail client.
+  | OpenMail of url: string
 
-  Exhibit.frame
+let private handle (eff: ContactEffect) : Handled<Msg> =
+  match eff with
+  | ContactEffect.OpenMail url ->
+    { Invocation =
+        { Kind = "contact/open-mail"
+          Args = None
+          Destination = Local }
+      Perform = fun _ -> Signal(fun () -> navigate url) }
+
+let private init (_flags: string) : Model * Step<Msg, ContactEffect> list =
+  { Name = ""
+    Email = ""
+    Message = ""
+    Copied = false },
+  []
+
+let private isBlank (s: string) = s.Trim() = ""
+
+// The mailto: is built only when a send is asked for (never in an href / the DOM).
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, ContactEffect> list =
+  match msg with
+  | Msg.SetName v -> { model with Name = v }, []
+  | Msg.SetEmail v -> { model with Email = v }, []
+  | Msg.SetMessage v -> { model with Message = v }, []
+  | Msg.Send when isBlank model.Message -> model, []
+  | Msg.Send -> model, [ Do(ContactEffect.OpenMail(buildMailto model.Name model.Email model.Message)) ]
+  | Msg.Copied -> { model with Copied = true }, []
+  | Msg.NoOp -> model, []
+
+let private field
+  (id: string)
+  (label: string)
+  (help: string)
+  (kind: FormFieldKind<Msg>)
+  (required: bool)
+  : FormField<Msg> =
+  { Id = id
+    Label = TextSource.Literal label
+    Kind = kind
+    Required = required
+    Help = Some(TextSource.Literal help)
+    Rule = None
+    Affordance = None }
+
+let private form (model: Model) : Node<Msg> =
+  Fuaran.form
+    "ct-form"
+    { Defaults.form with
+        SubmitLabel = TextSource.Literal "Send via your mail client →"
+        // Not `Disabled`: that disables the whole fieldset, fields included, so a
+        // blank message could never be typed. A blank send is refused in update.
+        OnSubmit = Action.dispatch Msg.Send
+        Fields =
+          [ field
+              "ct-name"
+              "Your name"
+              "For example, Ada Lovelace."
+              (FormFieldKind.textControl (Binding.Static(Some model.Name), Msg.SetName >> Action.dispatch))
+              false
+            field
+              "ct-email"
+              "Your email (optional)"
+              "For example, ada@example.com."
+              (FormFieldKind.textControl (Binding.Static(Some model.Email), Msg.SetEmail >> Action.dispatch))
+              false
+            field
+              "ct-message"
+              "Message"
+              "What's on your mind?"
+              (FormFieldKind.textAreaControl (Binding.Static(Some model.Message), 5, Msg.SetMessage >> Action.dispatch))
+              true ] }
+
+let private actions (model: Model) : Node<Msg> =
+  Fuaran.box
+    "ct-actions"
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 10)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.secondaryButton
+              "ct-copy"
+              { Defaults.button with
+                  Label = TextSource.Literal(if model.Copied then "Copied ✓" else "Copy address")
+                  Icon = Some "copy"
+                  OnClick =
+                    Action.Chain
+                      [ Action.WriteToClipboard(TextSource.Literal contactEmail)
+                        Action.dispatch Msg.Copied ] }
+            Fuaran.markdown "ct-plain" "Or write to" |> Node.withRole StyleRole.Caption
+            Fuaran.tertiaryButton
+              "ct-email-link"
+              { Defaults.button with
+                  Label = TextSource.Literal contactEmail
+                  OnClick = Action.dispatch Msg.Send }
+            Fuaran.markdown "ct-plain-tail" "directly." |> Node.withRole StyleRole.Caption ] }
+
+let private preview (model: Model) : Node<Msg> =
+  let tree = noteTree model.Name model.Message
+
+  Fuaran.box
+    "ct-preview"
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Your note, as a Fuaran tree")
+        Children =
+          [ Node.mapMsg (fun () -> Msg.NoOp) tree
+            Exhibit.wireDrawerTree "ct-wire" "Show the wire – your note is data" (CJson.encodeNode tree) ] }
+  |> Node.withSurface SurfaceRole.Sunken
+
+let private subscribe: Node<Msg> =
+  Fuaran.box
+    "ct-subscribe"
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal "Email updates")
+        Children =
+          [ Fuaran.markdown
+              "ct-subscribe-note"
+              "Want the occasional note when something ships? The list is run by a dedicated email provider – your address is stored with them, with one-click unsubscribe, and never with this site."
+            Fuaran.linkSpec
+              "ct-subscribe-link"
+              { Href = Binding.Static(Some subscribeUrl)
+                Label = TextSource.Literal "Subscribe to updates →"
+                Download = false
+                Rel = Some "noreferrer"
+                Target = Some "_blank"
+                Protection = None } ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
+
+let private view (model: Model) : TreeView<Msg> =
+  Exhibit.frameTree
     "ct"
     "Get in touch"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "ct-lede"
       "Even this is UI-as-data. Type a note and watch it become a Fuaran value, live. There is no backend: when you send, your own mail client sends it – the site never sees your message, stores it, or transmits it.")
-    [ Html.div
-        [ prop.className "ct-grid"
-          prop.children
-            [ // ── the form (Feliz inputs) ──
-              Html.div
-                [ prop.className "ct-form"
-                  prop.children
-                    [ field "Your name" "Ada Lovelace" name setName
-                      field "Your email (optional)" "ada@example.com" email setEmail
-                      Html.label
-                        [ prop.className "ct-field"
-                          prop.children
-                            [ Html.span [ prop.className "ct-field-label"; prop.text "Message" ]
-                              Html.textarea
-                                [ prop.className "ct-input ct-textarea"
-                                  prop.rows 5
-                                  prop.placeholder "What's on your mind?"
-                                  prop.value message
-                                  prop.onChange (fun (v: string) -> setMessage v) ] ] ]
-                      Html.div
-                        [ prop.className "ct-actions"
-                          prop.children
-                            [ Html.button
-                                [ prop.className (
-                                    if message.Trim() = "" then
-                                      "ct-send ct-send-disabled"
-                                    else
-                                      "ct-send"
-                                  )
-                                  prop.disabled (message.Trim() = "")
-                                  prop.onClick (fun _ ->
-                                    if message.Trim() <> "" then
-                                      sendMail ())
-                                  prop.text "Send via your mail client →" ]
-                              Html.button
-                                [ prop.className "ct-copy"
-                                  prop.text (if copied then "Copied ✓" else "Copy address")
-                                  prop.onClick (fun _ -> setCopied (Fuaran.Live.Interop.writeClipboard contactEmail)) ] ] ]
-                      Html.p
-                        [ prop.className "ct-plain"
-                          prop.children
-                            [ Html.text "Or write to "
-                              Html.button
-                                [ prop.className "ct-email-link"
-                                  prop.onClick (fun _ -> sendMail ())
-                                  prop.text contactEmail ]
-                              Html.text " directly." ] ] ] ]
-              // ── the live Fuaran preview ──
-              Html.div
-                [ prop.className "ct-preview"
-                  prop.children
-                    [ Html.span [ prop.className "ct-preview-tag"; prop.text "Your note, as a Fuaran tree" ]
-                      Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact
-                      Html.button
-                        [ prop.className "ct-wire-toggle"
-                          prop.text (
-                            if showWire then
-                              "Hide the wire"
-                            else
-                              "Show the wire – your note is data"
-                          )
-                          prop.onClick (fun _ -> setShowWire (not showWire)) ]
-                      (if showWire then
-                         Html.pre
-                           [ prop.className "ct-wire-json"
-                             prop.children [ Html.code [ prop.text wire ] ] ]
-                       else
-                         Html.none) ] ] ] ]
-      (if subscribeUrl <> "" then
-         Html.div
-           [ prop.className "ct-subscribe"
-             prop.children
-               [ Html.h3 [ prop.className "ct-subscribe-title"; prop.text "Email updates" ]
-                 Html.p
-                   [ prop.className "ct-subscribe-note"
-                     prop.text
-                       "Want the occasional note when something ships? The list is run by a dedicated email provider – your address is stored with them, with one-click unsubscribe, and never with this site." ]
-                 Html.a
-                   [ prop.className "ct-subscribe-link"
-                     prop.href subscribeUrl
-                     prop.target "_blank"
-                     prop.rel "noreferrer"
-                     prop.text "Subscribe to updates →" ] ] ]
-       else
-         Html.none) ]
-    (Exhibit.honesty
+    [ Fuaran.gridLayoutTemplated
+        "ct-grid"
+        "repeat(auto-fit, minmax(min(20rem, 100%), 1fr))"
+        { Defaults.gridLayout<Msg> with
+            Cols = 2
+            Children =
+              [ Fuaran.box
+                  "ct-form-col"
+                  { Defaults.box with
+                      Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 12)
+                      Role = BoxRole.Group
+                      Children = [ form model; actions model ] }
+                preview model ] }
+      subscribe ]
+    (Exhibit.honestyMarkdownTree
+      "ct-honesty"
       "How honest is this?"
-      [ Html.li
-          [ prop.text
-              "There is no server and no form endpoint. \"Send\" opens your own mail client with the message pre-filled – the site never receives, stores, or transmits what you type." ]
-        Html.li
-          [ prop.text
-              "The address is assembled in your browser and never written into the page as a link, so the link-scraping bots that harvest addresses come up empty." ]
-        Html.li
-          [ prop.text
-              "The preview is your message rendered live through the same Fuaran.UI.Renderer as every demo, and the wire above is its real canonical JSON – the note genuinely is a typed value." ]
-        Html.li
-          [ prop.children
-              [ Html.text "Contact, like everything here, is "
-                Html.a [ prop.href "#/pillar/intent"; prop.text "UI-as-data" ]
-                Html.text " – client-side, nothing uploaded." ] ] ])
+      [ "There is no server and no form endpoint. \"Send\" opens your own mail client with the message pre-filled – the site never receives, stores, or transmits what you type."
+        "The address is assembled in your browser and never written into the page as a link, so the link-scraping bots that harvest addresses come up empty."
+        "The preview is your message rendered live through the same Fuaran.UI.Renderer as every demo, and the wire above is its real canonical JSON – the note genuinely is a typed value."
+        "Contact, like everything here, is [UI-as-data](#/pillar/intent) – client-side, nothing uploaded." ])
+  |> TreeView.ofTree
 
-let page: ReactElement = ContactView()
+let private componentSpec: Component<string, Model, Msg, ContactEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

@@ -61,9 +61,6 @@ const knownFailures: Record<string, string> = {
   // The Every Screen exhibit (legacy bridge page): the same Trusted Types
   // setAttribute exception.
   '#/demo/every-screen': 'every-screen',
-  // The Intake exhibit (legacy bridge page): throws "s.toLowerCase is not a
-  // function" on mount and never renders.
-  '#/demo/intake': 'intake',
 };
 
 test('the derived route list matches the running gallery', async ({ page }) => {

@@ -442,7 +442,7 @@ let pageKey (route: Route) : string option =
 let targetOfKey (key: string) : Registry.PageTarget option =
   match key with
   | "evaluation" -> Some Registry.evaluationTarget
-  | "contact" -> Some(Registry.PageTarget.Legacy Registry.loadContact)
+  | "contact" -> Some Registry.contactTarget
   | id -> Registry.pageById id |> Option.map _.Target
 
 /// Dynamic chunk loader for legacy ReactElement routes bridged in Phases 3183-3186.

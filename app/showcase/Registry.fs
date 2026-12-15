@@ -173,6 +173,14 @@ let private catalogManifest: ChildManifest =
 let private situationManifest: ChildManifest =
   pageManifest "situation-room" [ pageKind "situation-room/read-described" Shape.Call false [ "read" ] ]
 
+/// Contact is a shell destination, registered beside the gallery's manifests
+/// the way Evaluation is.
+let private contactManifest: ChildManifest =
+  pageManifest "contact" [ pageKind "contact/open-mail" Shape.Signal false [] ]
+
+let private localeLensManifest: ChildManifest =
+  pageManifest "locale-lens" [ pageKind "locale-lens/read-clock" Shape.Call true [ "now" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -512,7 +520,7 @@ let pages: Page list =
       gTheme
       false
       "One instant – a single epoch number on the wire – rendered in New York, Cairo, Tokyo and Bangkok at once: different words, orders, digits, even different years. The data never changes; the renderer owns the locale."
-      (legacy (fun () -> importValueDynamic LocaleLens.page))
+      (child localeLensManifest (fun () -> importValueDynamic LocaleLens.childBody))
     page
       "bidi"
       "Right to Left"
@@ -576,7 +584,7 @@ let pages: Page list =
       gControls
       false
       "A closed list you can type into, an open one you can add to, several values in one control, a bounded rating and a colour — the ordinary form a model reaches for, which until this release it had to fake four times over."
-      (legacy (fun () -> importValueDynamic Intake.page))
+      (child (ChildManifest.usingHost "intake" []) (fun () -> importValueDynamic Intake.childBody))
 
     // ── 5. Compute as data (8) ───────────────────────────────────────────────
     page
@@ -763,7 +771,7 @@ let childManifests: ChildManifest list =
      match d.Target with
      | PageTarget.Child(m, _) -> Some m
      | PageTarget.Legacy _ -> None))
-  @ [ evaluationManifest ]
+  @ [ evaluationManifest; contactManifest ]
 
 /// A page's own egress declaration, laid by the shell over its render policy
 /// only while that page is the route (see `Exhibit.sameHostEmbed`): a child is
@@ -773,6 +781,15 @@ let pageEgress
   : (Fuaran.UI.Renderer.Sanitize.EgressPolicy -> Fuaran.UI.Renderer.Sanitize.EgressPolicy) option =
   match id with
   | "embedded" -> Some Exhibit.sameHostEmbed
+  // The mailing-list provider Contact's subscribe link names (its `subscribeUrl`),
+  // for hyperlinks only. Named here rather than read from the page so the page's
+  // chunk stays out of the landing bundle.
+  | "contact" ->
+    Some(
+      Fuaran.UI.Renderer.Sanitize.allowOrigin
+        (Fuaran.UI.Renderer.Sanitize.EgressOrigin.ExactHost "buttondown.com")
+        [ Fuaran.UI.Renderer.Sanitize.EgressClass.Hyperlink ]
+    )
   | _ -> None
 
 /// The evaluation destination, a pure-Fuaran MVU child outside the pillar index.
@@ -782,17 +799,20 @@ let loadEvaluation () : JS.Promise<ChildBody<string, TreeView<obj>>> = importVal
 let evaluationTarget: PageTarget =
   PageTarget.Child(evaluationManifest, loadEvaluation)
 
+/// The contact destination, a pure-Fuaran MVU child outside the pillar index.
+let private loadContact () : JS.Promise<ChildBody<string, TreeView<obj>>> = importValueDynamic Contact.childBody
+
+/// The contact destination's routing target.
+let contactTarget: PageTarget = PageTarget.Child(contactManifest, loadContact)
+
 /// Lazy `ChildBody` loader for a pure-Fuaran MVU child exhibit by id.
 let tryChildLoader (id: string) : (unit -> JS.Promise<ChildBody<string, TreeView<obj>>>) option =
   match id with
   | "evaluation" -> Some loadEvaluation
+  | "contact" -> Some loadContact
   | _ ->
     pageById id
     |> Option.bind (fun d ->
       match d.Target with
       | PageTarget.Child(_, loadBody) -> Some loadBody
       | PageTarget.Legacy _ -> None)
-
-/// The one destination outside the pillar index still on the legacy bridge.
-
-let loadContact () : JS.Promise<ReactElement> = importValueDynamic Contact.page

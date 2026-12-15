@@ -28,12 +28,12 @@ module Fuaran.Showcase.LocaleLens
 //  with the viewer's locale – it renders identically in every panel.
 // ============================================================================
 
-open Feliz
 open Fable.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.MVU
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 // ─── Time interop (page chrome only – the tree itself stores plain numbers) ──
@@ -127,15 +127,27 @@ let private unitName (u: RelativeTimeUnit) : string =
 
 // ─── The briefing tree – ONE value, built once, rendered through every lens ──
 
-let private factRow (nid: string) (label: string) (help: string option) (value: Binding<string>) : Node<unit> =
+/// How a row's value reaches the tree. The canonical tree carries the binding
+/// itself (`TextSource.Bound`); a lens hands each binding to the renderer's own
+/// resolver under that lens's ambient locale.
+type private Resolve = Binding<string> -> TextSource
+
+let private factRow
+  (resolve: Resolve)
+  (nid: string)
+  (label: string)
+  (help: string option)
+  (value: Binding<string>)
+  : Node<unit> =
   Fuaran.factSpec
     nid
     { Defaults.fact with
         Label = TextSource.Literal label
-        Value = TextSource.Bound value
+        Value = resolve value
         Help = help |> Option.map TextSource.Literal }
 
-let private briefingTree (epochSeconds: float) (unit: RelativeTimeUnit) (count: float) : Node<unit> =
+let private briefingWith (resolve: Resolve) (epochSeconds: float) (unit: RelativeTimeUnit) (count: float) : Node<unit> =
+  let factRow = factRow resolve
   let at = Binding.Static(Some epochSeconds)
 
   Fuaran.card
@@ -170,152 +182,235 @@ let private briefingTree (epochSeconds: float) (unit: RelativeTimeUnit) (count: 
               (Some "LocaleSource.Explicit \"en-GB\" – identical in every panel")
               (binding.format at (localeFormat.date DateStyle.Long) (locale.explicit "en-GB")) ] }
 
-/// The money shot: the SAME tree, drawn by the one real renderer – the only
-/// thing that differs per panel is the ambient locale handed to binding
-/// resolution, exactly the single `BindingSources.Locale` field a real host
-/// sets once, app-wide.
-let private renderThroughLens (tag: string) (n: Node<unit>) : ReactElement =
-  Render.renderWithSources
+/// The briefing as it travels: every value a binding, every locale Ambient.
+let private briefingTree (epochSeconds: float) (unit: RelativeTimeUnit) (count: float) : Node<unit> =
+  briefingWith TextSource.Bound epochSeconds unit count
+
+/// The money shot: the SAME tree, its bindings resolved by the renderer's own
+/// binding resolver – the only thing that differs per panel is the ambient
+/// locale handed to it, exactly the single `BindingSources.Locale` field a real
+/// host sets once, app-wide. A page draws under one set of sources, so each
+/// lens resolves the bindings it would have resolved and the panel shows the
+/// result; the pinned row resolves to the same text in every one.
+let private throughLens (tag: string) (epochSeconds: float) (unit: RelativeTimeUnit) (count: float) : Node<unit> =
+  let sources =
     { BindingResolver.empty with
         Locale = tag }
-    ignore
-    n
-  |> Rendered.toReact
+
+  briefingWith
+    (fun b -> TextSource.Literal(BindingResolver.resolveTextSource sources (TextSource.Bound b)))
+    epochSeconds
+    unit
+    count
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private LocaleLensView () : ReactElement =
-  // Default instant: three days out, on a whole minute so the wire stays tidy.
-  let epoch, setEpoch =
-    React.useState (fun () -> System.Math.Floor(nowSeconds () / 60.) * 60. + 259200.)
+let private honestyNotes: string list =
+  [ "Every panel is the one real renderer drawing the identical tree. The only thing that differs is the ambient locale handed to binding resolution – the same single field a real host sets once for its whole app. No panel-specific formatting code exists on this page."
+    "The stored value never changes: open the wire drawer – one epoch number, a bounded dateStyle intent, and the word Ambient. What varies is deep – language, field order, separators, digit shapes in Cairo, even the calendar year in Bangkok and the era in Tokyo – and none of it was authored; the renderer resolves it through the browser's own locale data."
+    "The pinned row is the counter-example: a contract date that must not float with the viewer renders through LocaleSource.Explicit and stays identical in every panel. Ambient by default, pinned when the document demands it – both are one word in the data."
+    "Honest scope: all panels share your device's clock and time zone – this page compares locales, not time zones. The instant itself is the same everywhere on Earth; that is precisely why it can be stored as one number. And the formatting vocabulary is deliberately bounded (a dateStyle, a unit, an ISO code) – semantic intent on the wire, never a raw formatting-options bag." ]
 
-  let enabled, setEnabled =
-    React.useState (fun () ->
+/// Whole minutes, so the wire stays tidy.
+let private wholeMinute (seconds: float) : float = System.Math.Floor(seconds / 60.) * 60.
+
+type private Model =
+  { Epoch: float
+    Now: float
+    Enabled: Set<string> }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Clocked of now: float * offset: float option
+  | SetLocal of string
+  | Preset of offset: float
+  | Toggle of tag: string
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private LensEffect =
+  /// Read the device clock; with an offset, also move the instant to now + offset.
+  | ReadClock of offset: float option
+
+let private handle (eff: LensEffect) : Handled<Msg> =
+  match eff with
+  | LensEffect.ReadClock offset ->
+    { Invocation =
+        { Kind = "locale-lens/read-clock"
+          Args = offset |> Option.map string
+          Destination = Local }
+      Perform = fun _ -> Reply(fun deliver -> deliver "now" (Msg.Clocked(nowSeconds (), offset))) }
+
+// Default instant: three days out.
+let private init (_flags: string) : Model * Step<Msg, LensEffect> list =
+  { Epoch = 0.
+    Now = 0.
+    Enabled =
       roster
       |> List.filter (fun l -> l.DefaultOn)
       |> List.map (fun l -> l.Tag)
-      |> Set.ofList)
+      |> Set.ofList },
+  [ Do(LensEffect.ReadClock(Some 259200.)) ]
 
-  let unit, count = countdown (epoch - nowSeconds ())
-  let tree = briefingTree epoch unit count
-  let wire = CanonicalJson.encodeNode tree
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, LensEffect> list =
+  match msg with
+  | Msg.Clocked(now, None) -> { model with Now = now }, []
+  | Msg.Clocked(now, Some offset) ->
+    { model with
+        Now = now
+        Epoch = wholeMinute now + offset },
+    []
+  | Msg.SetLocal s ->
+    let t = parseLocalInput s
 
-  let toggle (tag: string) =
-    setEnabled (
-      if Set.contains tag enabled then
-        Set.remove tag enabled
-      else
-        Set.add tag enabled
-    )
+    if isNaNJs t then
+      model, []
+    else
+      { model with Epoch = t }, [ Do(LensEffect.ReadClock None) ]
+  | Msg.Preset offset -> model, [ Do(LensEffect.ReadClock(Some offset)) ]
+  | Msg.Toggle tag ->
+    { model with
+        Enabled =
+          if Set.contains tag model.Enabled then
+            Set.remove tag model.Enabled
+          else
+            Set.add tag model.Enabled },
+    []
+  | Msg.NoOp -> model, []
 
-  let presets =
-    [ "in 3 days", 259200.; "90 days ago", -7776000.; "in 18 months", 47304000. ]
+let private presets =
+  [ "in 3 days", 259200.; "90 days ago", -7776000.; "in 18 months", 47304000. ]
+
+let private view (model: Model) : TreeView<Msg> =
+  let unit, count = countdown (model.Epoch - model.Now)
+  let wire = CanonicalJson.encodeNode (briefingTree model.Epoch unit count)
 
   // ── the stored value (what actually sits in the tree – and its wire bytes) ──
   let storedValue =
-    Html.div
-      [ prop.className "ll-panel"
-        prop.children
-          [ Html.h3 [ prop.text "The stored value" ]
-            Html.p
-              [ prop.className "ll-muted"
-                prop.text
-                  "Pick any instant. What the tree stores is a single number – whole Unix-epoch seconds – plus a bounded formatting intent and an Ambient locale selector. No month name, no locale string, no pre-formatted text sits in the data." ]
-            Html.div
-              [ prop.className "ll-picker"
-                prop.children
-                  [ Html.input
-                      [ prop.className "ll-input"
-                        prop.type' "datetime-local"
-                        prop.value (toLocalInputValue epoch)
-                        prop.onChange (fun (s: string) ->
-                          let t = parseLocalInput s
-
-                          if not (isNaNJs t) then
-                            setEpoch t) ]
-                    yield!
-                      presets
-                      |> List.map (fun (label, offset) ->
-                        Html.button
-                          [ prop.className "ll-chip"
-                            prop.text label
-                            prop.onClick (fun _ -> setEpoch (System.Math.Floor(nowSeconds () / 60.) * 60. + offset)) ]) ] ]
-            Html.div
-              [ prop.className "ll-stored-row"
-                prop.children
-                  [ Html.span [ prop.className "ll-stored-label"; prop.text "epoch seconds" ]
-                    Html.code [ prop.className "ll-stored-val"; prop.text (string epoch) ]
-                    Html.span [ prop.className "ll-stored-label"; prop.text "the same instant, ISO-8601 UTC" ]
-                    Html.code [ prop.className "ll-stored-val"; prop.text (isoUtc epoch) ] ] ]
-            Html.details
-              [ prop.className "ll-wire"
-                prop.children
-                  [ Html.summary [ prop.text "The canonical wire bytes of the briefing tree" ]
-                    Html.p
-                      [ prop.className "ll-muted"
-                        prop.text
-                          "The real canonical encoding of the tree every panel below renders. Search it for a month name or a city – you won't find one. The dates are the epoch number; the countdown is a signed unit count; the locale selector is the word Ambient." ]
-                    Html.pre [ prop.className "wire-json"; prop.text wire ] ] ] ] ]
+    Exhibit.panelTree
+      "ll-stored-panel"
+      "The stored value"
+      "Pick any instant. What the tree stores is a single number – whole Unix-epoch seconds – plus a bounded formatting intent and an Ambient locale selector. No month name, no locale string, no pre-formatted text sits in the data."
+      [ Fuaran.form
+          "ll-picker"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Use this instant"
+              OnSubmit = Action.Chain []
+              Fields =
+                [ { Id = "ll-instant"
+                    Label = TextSource.Literal "The instant"
+                    Kind =
+                      FormFieldKind.dateTimeControl (
+                        Binding.Static(Some(toLocalInputValue model.Epoch)),
+                        DateTimeVariant.DateTime,
+                        Msg.SetLocal >> Action.dispatch
+                      )
+                    Required = false
+                    Help = None
+                    Rule = None
+                    Affordance = None } ] }
+        Fuaran.box
+          "ll-presets"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+              Role = BoxRole.Group
+              Children =
+                presets
+                |> List.mapi (fun i (label, offset) ->
+                  Fuaran.secondaryButton
+                    (sprintf "ll-preset-%d" i)
+                    { Defaults.button with
+                        Label = TextSource.Literal label
+                        OnClick = Action.dispatch (Msg.Preset offset) }) }
+        Fuaran.box
+          "ll-stored-row"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 16)
+              Role = BoxRole.Group
+              Children =
+                [ Fuaran.factSpec
+                    "ll-stored-epoch"
+                    { Defaults.fact with
+                        Label = TextSource.Literal "epoch seconds"
+                        Value = TextSource.Literal(string model.Epoch) }
+                  Fuaran.factSpec
+                    "ll-stored-iso"
+                    { Defaults.fact with
+                        Label = TextSource.Literal "the same instant, ISO-8601 UTC"
+                        Value = TextSource.Literal(isoUtc model.Epoch) } ] }
+        Fuaran.disclosure
+          "ll-wire"
+          { Defaults.disclosure<Msg> with
+              Heading = TextSource.Literal "The canonical wire bytes of the briefing tree"
+              Children =
+                [ Fuaran.markdown
+                    "ll-wire-note"
+                    "The real canonical encoding of the tree every panel below renders. Search it for a month name or a city – you won't find one. The dates are the epoch number; the countdown is a signed unit count; the locale selector is the word Ambient."
+                  |> Node.withRole StyleRole.Caption
+                  Fuaran.codeBlock "ll-wire-code" "json" wire ] } ]
 
   // ── the lens picker ──
   let lensPicker =
-    Html.div
-      [ prop.className "ll-lenses"
-        prop.children
-          [ for l in roster ->
-              let on = Set.contains l.Tag enabled
+    Fuaran.box
+      "ll-lenses"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+          Role = BoxRole.Group
+          Heading = Some(TextSource.Literal "Choose your lenses")
+          Children =
+            [ for l in roster ->
+                let label = TextSource.Literal(l.Place + " · " + l.Tag)
 
-              Html.button
-                [ prop.className (if on then "ll-chip ll-chip-on" else "ll-chip")
-                  prop.onClick (fun _ -> toggle l.Tag)
-                  prop.children
-                    [ Html.span [ prop.text l.Place ]
-                      Html.code [ prop.className "ll-chip-tag"; prop.text l.Tag ] ] ] ] ]
+                let spec =
+                  { Defaults.button with
+                      Label = label
+                      OnClick = Action.dispatch (Msg.Toggle l.Tag) }
 
-  // ── the comparative panels (same tree, one render per enabled lens) ──
+                if Set.contains l.Tag model.Enabled then
+                  Fuaran.primaryButton ("ll-lens-" + l.Tag) spec
+                else
+                  Fuaran.secondaryButton ("ll-lens-" + l.Tag) spec ] }
+
+  // ── the comparative panels (same tree, one resolution per enabled lens) ──
   let panels =
-    Html.div
-      [ prop.className "ll-grid"
-        prop.children
-          [ for l in roster do
-              if Set.contains l.Tag enabled then
-                Html.div
-                  [ prop.className "ll-lens-card"
-                    prop.children
-                      [ Html.div
-                          [ prop.className "ll-lens-head"
-                            prop.children
-                              [ Html.span [ prop.className "ll-place"; prop.text l.Place ]
-                                Html.code [ prop.className "ll-tag"; prop.text l.Tag ] ] ]
-                        Html.p [ prop.className "ll-note"; prop.text l.Note ]
-                        renderThroughLens l.Tag tree ] ] ] ]
+    Fuaran.gridLayoutTemplated
+      "ll-grid"
+      "repeat(auto-fill, minmax(min(17rem, 100%), 1fr))"
+      { Defaults.gridLayout<Msg> with
+          Cols = 3
+          Children =
+            [ for l in roster do
+                if Set.contains l.Tag model.Enabled then
+                  Fuaran.box
+                    ("ll-card-" + l.Tag)
+                    { Defaults.box with
+                        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+                        Role = BoxRole.Section
+                        Heading = Some(TextSource.Literal l.Place)
+                        Children =
+                          [ Fuaran.markdown ("ll-card-note-" + l.Tag) (sprintf "`%s` — %s" l.Tag l.Note)
+                            |> Node.withRole StyleRole.Caption
+                            throughLens l.Tag model.Epoch unit count |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+                  |> Node.withSurface SurfaceRole.Region
+                  |> Node.withAppearance Appearance.Outline ] }
 
-  let honesty =
-    Exhibit.honesty
-      "What is honest here"
-      [ Html.li
-          [ prop.text
-              "Every panel is the one real renderer drawing the identical tree. The only thing that differs is the ambient locale handed to binding resolution – the same single field a real host sets once for its whole app. No panel-specific formatting code exists on this page." ]
-        Html.li
-          [ prop.text
-              "The stored value never changes: open the wire drawer – one epoch number, a bounded dateStyle intent, and the word Ambient. What varies is deep – language, field order, separators, digit shapes in Cairo, even the calendar year in Bangkok and the era in Tokyo – and none of it was authored; the renderer resolves it through the browser's own locale data." ]
-        Html.li
-          [ prop.text
-              "The pinned row is the counter-example: a contract date that must not float with the viewer renders through LocaleSource.Explicit and stays identical in every panel. Ambient by default, pinned when the document demands it – both are one word in the data." ]
-        Html.li
-          [ prop.text
-              "Honest scope: all panels share your device's clock and time zone – this page compares locales, not time zones. The instant itself is the same everywhere on Earth; that is precisely why it can be stored as one number. And the formatting vocabulary is deliberately bounded (a dateStyle, a unit, an ISO code) – semantic intent on the wire, never a raw formatting-options bag." ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "ll"
     "The Locale Lens"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "ll-lede"
       "A date stored as text is an ambush – 03/04/05 means three different days in three countries. A Fuaran tree stores an instant as one unambiguous number and leaves localisation to the renderer. Here is the same value, rendered through many locales at once: different words, orders, digits, even different years – and the data never changes.")
-    [ storedValue
-      Html.h3 [ prop.className "ll-section-head"; prop.text "Choose your lenses" ]
-      lensPicker
-      panels ]
-    honesty
+    [ storedValue; lensPicker; panels ]
+    (Exhibit.honestyTree "ll-honesty" "What is honest here" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = LocaleLensView()
+let private componentSpec: Component<string, Model, Msg, LensEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

@@ -206,6 +206,13 @@ let bivectorFromAxis (axisDir: V3) : Multivector =
 
 let cameraPrefix = "mb-cam"
 
+/// The `count` helical `Screw` steps the step buttons append, about the field
+/// axis at the stream's tip.
+let stepHelixOps (cfg: SceneConfig) (tipAxisDir: V3) (count: int) : GeometricOp<string> list =
+  let stepAngle = -Math.PI / 6.0 * cfg.ChargeSign
+  let stepPitch = cfg.Drift * 0.22
+  [ for _ in 1..count -> GeometricOp.Screw("particle", (0.0, 0.0, 0.0), tipAxisDir, stepAngle, stepPitch) ]
+
 /// Build the 3D `Drawing` node for the magnetic bivector scene at `session.Cursor`,
 /// projected by `Fuaran.UI.Drawing3D` with declarative `DrawingSpec.Manipulation`.
 let figure (cam: CameraState) (cfg: SceneConfig) (session: OpSession) : Node<obj> =
@@ -261,9 +268,24 @@ let figure (cam: CameraState) (cfg: SceneConfig) (session: OpSession) : Node<obj
       yield! arrowPrimitives pos (vScale 0.72 vel) "var(--fuaran-chart-series-7)" 0.65 0.95 (Some "v")
       yield! arrowPrimitives pos (vScale 0.72 forceVec) "var(--fuaran-chart-series-8)" 0.75 0.98 (Some "F = q(v⌋B)")
       if cfg.ShowReflection then
-        yield! pointPrimitives refPos 1.15 "var(--fuaran-chart-series-5)" None (Some "q′")
+        yield! pointPrimitives refPos 1.15 "var(--fuaran-chart-series-5)" None None
+        yield! arrowPrimitives refPos (vScale 0.65 vRef) "var(--fuaran-chart-series-7)" 0.48 0.72 None
+        yield! arrowPrimitives refPos (vScale 0.65 fRef) "var(--fuaran-chart-series-8)" 0.52 0.75 None ]
+
+  // The mirror images' labels. Where the mirror maps a point onto, or beside, its
+  // original (at the opening state the particle lies in the wall mirror, so `q′`
+  // is drawn at `q` and `F′` along `F`), a primed label at its own place would be
+  // drawn over another label: it moves one line down or up, or is withheld, and
+  // it is back at its own place as soon as nothing crowds it there.
+  let primedLabels: Primitive3D list =
+    if cfg.ShowReflection then
+      [ yield! pointPrimitives refPos 1.15 "var(--fuaran-chart-series-5)" None (Some "q′")
         yield! arrowPrimitives refPos (vScale 0.65 vRef) "var(--fuaran-chart-series-7)" 0.48 0.72 (Some "v′")
         yield! arrowPrimitives refPos (vScale 0.65 fRef) "var(--fuaran-chart-series-8)" 0.52 0.75 (Some "F′") ]
+      |> List.filter isLabelPrimitive
+      |> clearOfDrawnLabels cam primitives
+    else
+      []
 
   let desc =
     sprintf
@@ -279,7 +301,7 @@ let figure (cam: CameraState) (cfg: SceneConfig) (session: OpSession) : Node<obj
     cam
     "3D magnetic field bivector, Lorentz force contraction, helical motor path and mirror reflection"
     desc
-    primitives
+    (primitives @ primedLabels)
 
 // ─── the page: a pure Fuaran MVU component ───────────────────────────────────
 
@@ -329,14 +351,9 @@ let private updateModel (msg: Msg) (model: Model) : Model =
   match msg with
   | Msg.StepHelix count ->
     let _, tipAxisDir = axesOf cfg session
-    let stepAngle = -Math.PI / 6.0 * cfg.ChargeSign
-    let stepPitch = cfg.Drift * 0.22
-
-    let ops =
-      [ for _ in 1..count -> GeometricOp.Screw("particle", (0.0, 0.0, 0.0), tipAxisDir, stepAngle, stepPitch) ]
 
     { model with
-        Session = appendOps ops session }
+        Session = appendOps (stepHelixOps cfg tipAxisDir count) session }
   | Msg.ReflectApparatus ->
     let mn = mirrorNormal cfg.Mirror
 

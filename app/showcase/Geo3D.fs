@@ -326,6 +326,84 @@ let pointPrimitives
            |> Style3D.withTextAnchor TextAnchor.Start)
     | None -> () ]
 
+// ─── labels that keep clear of one another ───────────────────────────────────
+
+/// The box `(left, top, right, bottom)` a drawn label's glyphs occupy, measured
+/// as the projection measures a label against the drawing's edge: the language
+/// tier's `TextMetrics.width` placed by the anchor, one line of the chart style's
+/// line height standing on the baseline.
+let private labelBox (x: float) (y: float) (text: string) (style: DrawStyle) : float * float * float * float =
+  let size = style.FontSize |> Option.defaultValue 0.0
+  let w = TextMetrics.width size text
+
+  let left =
+    match style.TextAnchor with
+    | Some TextAnchor.Middle -> x - w / 2.0
+    | Some TextAnchor.End -> x - w
+    | _ -> x
+
+  left, y - TextMetrics.lineHeight size Charts.ChartStyle.defaults.TextLineHeightFactor, left + w, y
+
+/// The boxes of the labels `prims` draw through `cam`.
+let private drawnLabelBoxes (cam: Camera3D) (prims: Primitive3D list) : (float * float * float * float) list =
+  (Project.project cam (Scene3D.create defaultViewBox prims)).Shapes
+  |> List.choose (fun shape ->
+    match shape with
+    | Shape.Label(x, y, TextSource.Literal s, style) -> Some(labelBox x y s style)
+    | _ -> None)
+
+let private boxesMeet (l1, t1, r1, b1) (l2, t2, r2, b2) : bool =
+  l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1
+
+/// Whether a primitive is a text label.
+let isLabelPrimitive (p: Primitive3D) : bool =
+  match p with
+  | Primitive3D.Label3D _ -> true
+  | _ -> false
+
+/// Place `labels` (each a `Label3D`) so that no two drawn labels overlap. The
+/// labels `drawn` lowers to (its `Label3D`s and its axis captions) stand where
+/// they are; each of `labels`, in order, is tried
+/// at its own place, then one of its lines below it, then one above, and takes
+/// the first place whose drawn box meets no label already drawn. A label with no
+/// such place is withheld. A label clear at its own place is drawn exactly there,
+/// so it returns to its own place the moment what crowded it moves away.
+let clearOfDrawnLabels (camState: CameraState) (drawn: Primitive3D list) (labels: Primitive3D list) : Primitive3D list =
+  let cam = cameraFor camState
+
+  let moved (dy: float) (p: Primitive3D) : Primitive3D =
+    match p with
+    | Primitive3D.Label3D(pos, text, (dx, oy), style) -> Primitive3D.Label3D(pos, text, (dx, oy + dy), style)
+    | other -> other
+
+  let lineOf (p: Primitive3D) : float =
+    match p with
+    | Primitive3D.Label3D(_, _, _, style) ->
+      TextMetrics.lineHeight (style.FontSize |> Option.defaultValue 0.0) Charts.ChartStyle.defaults.TextLineHeightFactor
+    | _ -> 0.0
+
+  let standing = drawnLabelBoxes cam drawn
+
+  labels
+  |> List.fold
+    (fun (boxes, placed) label ->
+      let line = lineOf label
+
+      let place =
+        [ 0.0; line; -line ]
+        |> List.tryPick (fun dy ->
+          let candidate = moved dy label
+
+          match drawnLabelBoxes cam [ candidate ] with
+          | [ box ] when boxes |> List.forall (boxesMeet box >> not) -> Some(candidate, box)
+          | _ -> None)
+
+      match place with
+      | Some(candidate, box) -> box :: boxes, placed @ [ candidate ]
+      | None -> boxes, placed)
+    (standing, [])
+  |> snd
+
 /// Depth-faded 3D polyline curve.
 let curvePrimitive (pts: V3 list) (colour: string) (width: float) (opacity: float) : Primitive3D =
   Style3D.defaults

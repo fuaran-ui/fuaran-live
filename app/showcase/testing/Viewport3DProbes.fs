@@ -127,12 +127,7 @@ let vp3dOrbitDragResponse () : float array =
   let oRightX, _ = projectScreen VP.ProjectionChoice.Orthographic rightState
   let _, oDownY = projectScreen VP.ProjectionChoice.Orthographic downState
 
-  [| pRightX - p0x
-     pDownY - p0y
-     oRightX - o0x
-     oDownY - o0y
-     sensX
-     sensY |]
+  [| pRightX - p0x; pDownY - p0y; oRightX - o0x; oDownY - o0y; sensX; sensY |]
 
 /// Verify movable `Camera3D.Target` panning shifts both the world target and the
 /// projected screen position of the front ridge apex:
@@ -147,7 +142,9 @@ let vp3dTargetPanShift () : float array =
 
   let pannedCam = VP.cameraFor pannedState VP.ProjectionChoice.Perspective
   let shiftDist = Vec3.distance baseCam.Target pannedCam.Target
-  let ridgePt = Vec3.create 0.0 (VP.defaultParams.EaveHeight + VP.defaultParams.RidgeRise) 0.0
+
+  let ridgePt =
+    Vec3.create 0.0 (VP.defaultParams.EaveHeight + VP.defaultParams.RidgeRise) 0.0
 
   let projectPt cam =
     Project.projectPointRaw cam VP.viewportViewBox ridgePt
@@ -157,3 +154,13 @@ let vp3dTargetPanShift () : float array =
   let s0x, s0y = projectPt baseCam
   let s1x, s1y = projectPt pannedCam
   [| shiftDist; s1x - s0x; s1y - s0y |]
+
+/// The labels the 3D viewport draws at the page's opening view (the default
+/// camera, Perspective, Shaded, and the frame the default handle positions
+/// describe), as `DrawnLabels.rows`: the viewBox, then one box per label.
+let vp3dOpeningLabels () : string array =
+  let ex, ey, ry, bx = VP.handleCoordsFromParams VP.defaultParams
+  let p = VP.paramsFromHandleCoords ex ey ry bx VP.defaultParams.Bays
+
+  VP.viewportFigure VP.defaultCamera VP.ProjectionChoice.Perspective VP.ShadingMode.Shaded p
+  |> DrawnLabels.nodeRows

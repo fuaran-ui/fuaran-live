@@ -91,6 +91,20 @@ let miOrbitDragResponse () : float array =
     |> Option.defaultValue { X = 0.0; Y = 0.0 }
 
   let p0 = projectScreen defaultCamera
-  let pRight = projectScreen { defaultCamera with Yaw = defaultCamera.Yaw + 10.0 * sensX }
-  let pDown = projectScreen { defaultCamera with Pitch = defaultCamera.Pitch + 10.0 * sensY }
+
+  let pRight =
+    projectScreen
+      { defaultCamera with
+          Yaw = defaultCamera.Yaw + 10.0 * sensX }
+
+  let pDown =
+    projectScreen
+      { defaultCamera with
+          Pitch = defaultCamera.Pitch + 10.0 * sensY }
+
   [| pRight.X - p0.X; pDown.Y - p0.Y; sensX; sensY |]
+
+/// The labels the figure draws at the page's opening state, as
+/// `DrawnLabels.rows`: the viewBox, then one box per label.
+let miOpeningLabels () : string array =
+  MI.figure defaultCamera 1.0 true (MI.initialSession ()) |> DrawnLabels.nodeRows

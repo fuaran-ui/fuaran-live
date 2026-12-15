@@ -134,11 +134,7 @@ let caLowerAndRenderSvg
 
       match Charts.tryLower spec rowList with
       | Ok _ ->
-        Charts.renderSvg
-          BindingResolver.empty
-          (BindingResolver.resolveTextSource BindingResolver.empty)
-          spec
-          rowList
+        Charts.renderSvg BindingResolver.empty (BindingResolver.resolveTextSource BindingResolver.empty) spec rowList
       | Error refusal -> "ERROR: " + Charts.describeRefusal refusal
     | BindingResolver.NotResolved -> "ERROR: source not resolved"
     | BindingResolver.Errored msg -> "ERROR: " + msg
@@ -148,7 +144,8 @@ let caLowerAndRenderSvg
 /// Measure the shipped palette and heatmap ramps through `ChartPalette` gates.
 /// Empty array = every slot and ramp stop cleared all harmony floors.
 let caPaletteHarmonyFindings () : string array =
-  Palette.validate Defaults.charts @ Charts.ChartStyle.rampFindings Charts.ChartStyle.defaults
+  Palette.validate Defaults.charts
+  @ Charts.ChartStyle.rampFindings Charts.ChartStyle.defaults
   |> List.map Palette.describe
   |> List.toArray
 
@@ -184,11 +181,7 @@ let caHeatmapSpecialCells () : string array =
         | None -> false
 
       let svg =
-        Charts.renderSvg
-          BindingResolver.empty
-          (BindingResolver.resolveTextSource BindingResolver.empty)
-          spec
-          rowList
+        Charts.renderSvg BindingResolver.empty (BindingResolver.resolveTextSource BindingResolver.empty) spec rowList
 
       let boolStr b = if b then "true" else "false"
 
@@ -199,3 +192,25 @@ let caHeatmapSpecialCells () : string array =
          boolStr (svg.Contains("Coast · Mar ·")) |]
     | _ -> [| "error" |]
   | _ -> [| "error" |]
+
+/// The labels one atlas chart draws under the requested toggles (source order,
+/// legend on the right, diverging ramp), lowered exactly as the page lowers it,
+/// as `DrawnLabels.rows`: the viewBox, then one box per label. `"ERROR: ..."`
+/// as the only row when the chart does not lower.
+let caDrawnLabels (kindSlug: string) (stacked: bool) (temporal: bool) (dataLabels: string) : string array =
+  let st = stateOf stacked "source" temporal "right" "diverging" dataLabels
+  let node: Node<obj> = CA.buildChartNode st (parseKind kindSlug)
+
+  match node.Kind with
+  | NodeKind.Chart spec ->
+    match fst (BindingResolver.resolveRowsWithFields BindingResolver.empty spec.Source) with
+    | BindingResolver.Resolved rows ->
+      match Charts.tryLower spec (Seq.toList rows) with
+      | Ok drawing -> DrawnLabels.rows drawing
+      | Error refusal -> [| "ERROR: " + Charts.describeRefusal refusal |]
+    | _ -> [| "ERROR: source not resolved" |]
+  | _ -> [| "ERROR: node is not a Chart" |]
+
+/// The font size the chart lowering writes a data label at.
+let caDataLabelFontSize () : float =
+  Charts.ChartStyle.defaults.DataLabelFontSize

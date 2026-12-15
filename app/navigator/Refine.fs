@@ -35,8 +35,7 @@ module Fuaran.Live.Refine
 // ============================================================================
 
 open Fable.Core
-open Fable.Core.JsInterop
-open Feliz
+open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Replay
@@ -252,128 +251,134 @@ let retention (session: Session.SessionState) (baseline: Baseline option) : (str
 
 // ─── the pane ────────────────────────────────────────────────────────────────
 
+/// The pane's own state: the refinement the human is drafting. Everything else
+/// on screen is derived from the session and the baseline the host holds.
+type Model = { Draft: string }
+
+let init: Model = { Draft = "" }
+
+[<RequireQualifiedAccess>]
+type Msg =
+  | SetDraft of string
+  | Submit
+
+/// Fold a message. The second value is the refinement to send, when a submit
+/// was admissible: a non-blank draft, a key to send with, no run in flight and
+/// a tree to refine. A sent draft is cleared.
+let update (canSend: bool) (running: bool) (hasTree: bool) (msg: Msg) (model: Model) : Model * string option =
+  match msg with
+  | Msg.SetDraft text -> { model with Draft = text }, None
+  | Msg.Submit ->
+    let draft = model.Draft.Trim()
+
+    if draft <> "" && canSend && not running && hasTree then
+      { model with Draft = "" }, Some draft
+    else
+      model, None
+
+let private para (id: string) (attr: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withExtraAttribute attr "true"
+
 /// The comparison readout — shown only once a refinement has come back.
 ///
 /// The change set is computed ONCE and every line of the readout is read off
 /// it; until Phase 2047 the three readouts each re-ran the decode and the diff.
-let private comparison (session: Session.SessionState) (baseline: Baseline) : ReactElement =
+let private comparison (session: Session.SessionState) (baseline: Baseline) : Node<Msg> =
   let changeSet = changes session (Some baseline)
-  let lines = changeLines session (Some baseline) |> Array.ofList
+  let lines = changeLines session (Some baseline)
   let kept = retentionOf baseline changeSet
-  let retained = kept |> List.filter snd |> List.map fst |> Array.ofList
-  let overwritten = kept |> List.filter (snd >> not) |> List.map fst |> Array.ofList
+  let retained = kept |> List.filter snd |> List.map fst
+  let overwritten = kept |> List.filter (snd >> not) |> List.map fst
 
-  Html.div
-    [ prop.className "fl-rf-result"
-      prop.children
-        [ Html.p
-            [ prop.className "fl-nav-count"
-              prop.text (
-                if lines.Length = 0 then
-                  "The re-emission is identical to the version you approved."
-                else
-                  sprintf "%d change(s) against the version you approved:" lines.Length
-              ) ]
-          (if lines.Length = 0 then
-             Html.none
-           else
-             Html.ul
-               [ prop.className "fl-rf-changes"
-                 prop.children
-                   [ for line in lines do
-                       Html.li [ prop.key line; prop.className "fl-rf-change"; prop.text line ] ] ])
-          (if retained.Length = 0 && overwritten.Length = 0 then
-             Html.none
-           else
-             Html.p
-               [ prop.className "fl-rf-retention"
-                 prop.text (
-                   (if retained.Length > 0 then
-                      sprintf "Your edits kept: %s. " (String.concat ", " retained)
-                    else
-                      "")
-                   + (if overwritten.Length > 0 then
-                        sprintf "Changed anyway: %s." (String.concat ", " overwritten)
-                      else
-                        "")
-                 ) ]) ] ]
+  let count =
+    para
+      "fl-rf-count"
+      "data-fl-rf-count"
+      (if List.isEmpty lines then
+         "The re-emission is identical to the version you approved."
+       else
+         sprintf "%d change(s) against the version you approved:" lines.Length)
 
-[<ReactComponent>]
-let RefinePane
+  let retention =
+    (if List.isEmpty retained then
+       ""
+     else
+       sprintf "Your edits kept: %s. " (String.concat ", " retained))
+    + (if List.isEmpty overwritten then
+         ""
+       else
+         sprintf "Changed anyway: %s." (String.concat ", " overwritten))
+
+  Fuaran.box
+    "fl-rf-result"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 4)
+        Children =
+          [ count
+            if not (List.isEmpty lines) then
+              Fuaran.list "fl-rf-changes" lines
+              |> Node.withExtraAttribute "data-fl-rf-changes" "true"
+            if retention <> "" then
+              para "fl-rf-retention" "data-fl-rf-retention" retention ] }
+  |> Node.withExtraAttribute "data-fl-rf-result" "true"
+
+/// The refine loop pane: where the loop stands, what will be sent as the
+/// human's edits, the draft, and the comparison once a refinement is back.
+/// The draft is one line, so Enter submits it through the form's own
+/// submission.
+let view
+  (model: Model)
   (session: Session.SessionState)
   (baseline: Baseline option)
   (running: bool)
   (canSend: bool)
-  (onRefine: string -> unit)
-  : ReactElement =
-  let draft, setDraft = React.useState ""
+  : Node<Msg> =
   let here = stage session baseline running
-  let corrections = Session.correctionLineArray session
+  let corrections = Session.correctionLineArray session |> List.ofArray
+  let noTree = Option.isNone session.Tree
 
-  let submit () =
-    if draft.Trim() <> "" && canSend && not running then
-      onRefine (draft.Trim())
-      setDraft ""
+  let draft =
+    Fuaran.form
+      "fl-rf-form"
+      { Defaults.form with
+          SubmitLabel = TextSource.Literal(if running then "Refining…" else "Refine from here ↻")
+          OnSubmit = Action.dispatch Msg.Submit
+          Disabled = Some(Binding.Static(Some(running || noTree)))
+          Fields =
+            [ { Id = "fl-rf-input"
+                Label = TextSource.Literal "Refine from here"
+                Kind = FormFieldKind.textControl (Binding.Static(Some model.Draft), Msg.SetDraft >> Action.dispatch)
+                Required = false
+                Help =
+                  Some(
+                    TextSource.Literal(
+                      if canSend then
+                        "What should change next? The tree as you have edited it is sent, with your edits as constraints."
+                      else
+                        "Add a provider key to send a refinement."
+                    )
+                  )
+                Rule = None
+                Affordance = None } ] }
 
-  Html.div
-    [ prop.className "fl-rf"
-      prop.children
-        [ Html.p [ prop.className "fl-rf-stage"; prop.text (stageLabel here) ]
-          Html.p
-            [ prop.className "fl-nav-help"
-              prop.text
-                "Refining sends the tree AS YOU HAVE EDITED IT — not the model's last emission — plus a note of \
-what you changed, so the next version starts from what you approved." ]
-          (if corrections.Length = 0 then
-             Html.none
-           else
-             Html.details
-               [ prop.className "fl-rf-trail"
-                 prop.children
-                   [ Html.summary [ prop.text (sprintf "What will be sent as your edits (%d)" corrections.Length) ]
-                     Html.ul
-                       [ prop.children
-                           [ for line in corrections do
-                               Html.li [ prop.key line; prop.text line ] ] ] ] ])
-          Html.textarea
-            [ prop.className "fl-prompt fl-rf-input"
-              prop.value draft
-              prop.rows 2
-              prop.placeholder "Refine from here — what should change next?"
-              prop.disabled (running || Option.isNone session.Tree)
-              prop.ariaLabel "Refine from here"
-              prop.onChange (fun (v: string) -> setDraft v)
-              // Enter submits, Shift+Enter is a newline — so the whole loop is
-              // reachable from the keyboard without leaving the tab.
-              prop.onKeyDown (fun ev ->
-                if ev.key = "Enter" && not ev.shiftKey then
-                  ev.preventDefault ()
-                  submit ()) ]
-          Html.div
-            [ prop.className "fl-nav-controls"
-              prop.children
-                [ Html.button
-                    [ prop.className "fl-btn ghost"
-                      prop.text (if running then "Refining…" else "Refine from here ↻")
-                      prop.disabled (running || draft.Trim() = "" || not canSend || Option.isNone session.Tree)
-                      prop.title
-                        "Send the tree as you have edited it, plus your edits as constraints, and ask for the next version"
-                      prop.onClick (fun _ -> submit ()) ] ] ]
-          (match baseline with
-           | Some b when not running -> comparison session b
-           | _ -> Html.none) ] ]
-
-/// The Navigator tab with the loop beneath it. Takes the already-built navigator
-/// element rather than its inputs, so this pane is unaffected by whatever the
-/// Navigator's own entry point happens to take and the two evolve independently.
-let below
-  (navigatorTab: ReactElement)
-  (session: Session.SessionState)
-  (baseline: Baseline option)
-  (running: bool)
-  (canSend: bool)
-  (onRefine: string -> unit)
-  : ReactElement =
-  Html.div
-    [ prop.className "fl-nav-loop"
-      prop.children [ navigatorTab; RefinePane session baseline running canSend onRefine ] ]
+  Fuaran.box
+    "fl-rf"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Children =
+          [ para "fl-rf-stage" "data-fl-rf-stage" (stageLabel here)
+            para
+              "fl-rf-help"
+              "data-fl-nav-help"
+              "Refining sends the tree AS YOU HAVE EDITED IT — not the model's last emission — plus a note of what you changed, so the next version starts from what you approved."
+            if not (List.isEmpty corrections) then
+              Fuaran.disclosure
+                "fl-rf-trail"
+                { Defaults.disclosure with
+                    Heading = TextSource.Literal(sprintf "What will be sent as your edits (%d)" corrections.Length)
+                    Children = [ Fuaran.list "fl-rf-trail-list" corrections ] }
+            draft
+            match baseline with
+            | Some b when not running -> comparison session b
+            | _ -> () ] }
+  |> Node.withExtraAttribute "data-fl-rf" "true"

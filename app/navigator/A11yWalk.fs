@@ -140,7 +140,7 @@ module Fuaran.Live.A11yWalk
 // ============================================================================
 
 open Fable.Core
-open Feliz
+open Fuaran.UI
 open Fuaran.UI.Types
 
 module Introspect = Fuaran.UI.Ops.Introspect
@@ -212,10 +212,6 @@ let private valueAt (json: string) (path: string) : obj = jsNative
   return String(v);
 })($0)""")>]
 let private displayOf (v: obj) : string = jsNative
-
-/// Whether a JSON value is present at all (a declared key, whatever its value).
-[<Emit("($0 !== null && $0 !== undefined)")>]
-let private isPresent (v: obj) : bool = jsNative
 
 /// The `required` array published by a resolved kind schema.
 [<Emit("($0 && Array.isArray($0.required)) ? $0.required : []")>]
@@ -504,221 +500,30 @@ let prevFlaggedId (root: Node<obj>) (fromId: string) : string option =
   | None -> order |> List.tryFind flagged.Contains
   | Some i -> order |> List.truncate i |> List.rev |> List.tryFind flagged.Contains
 
-// ─── the lens view ───────────────────────────────────────────────────────────
+// ─── the cursor badge ────────────────────────────────────────────────────────
 //
-// The card region the navigator swaps in when the lens is on. It owns exactly
-// one piece of local state — the draft text of the field being fixed — and
-// commits through `PropertyEditor.commit`, the same call the general panel
-// makes. Nothing here edits a tree.
+// The lens card that once replaced the property panel (its toggle, its draft
+// fields and its fix commits) was retired from the navigator on 2026-07-30 with
+// the keyboard walk, and nothing mounted it since; Phase 3185 removed it rather
+// than convert it. What the walk still shows is this badge, and the audit's
+// whole derivation above, which the tests drive.
 
 /// The per-node cursor badge: the finding count on the focused node, or a tick
-/// when it is clean. Rendered in the card head beside the kind and id.
-let badge (root: Node<obj>) (node: Node<obj>) : ReactElement =
-  match nodeFlags root node with
-  | [] ->
-    Html.span
-      [ prop.className "fl-a11y-badge fl-a11y-badge-ok"
-        prop.title "No accessibility findings on this node"
-        prop.text "✓ a11y" ]
-  | flags ->
-    Html.span
-      [ prop.className "fl-a11y-badge fl-a11y-badge-flagged"
-        prop.title (flags |> List.map _.Message |> String.concat " · ")
-        prop.text (
-          if List.length flags = 1 then
-            "1 a11y finding"
-          else
-            sprintf "%d a11y findings" (List.length flags)
-        ) ]
+/// when it is clean. Drawn in the card head beside the kind and id.
+let badge (root: Node<obj>) (node: Node<obj>) : Node<'Msg> =
+  let label, tone, hint, state =
+    match nodeFlags root node with
+    | [] -> "✓ a11y", ToneVariant.Success, "No accessibility findings on this node", "ok"
+    | flags ->
+      (if List.length flags = 1 then
+         "1 a11y finding"
+       else
+         sprintf "%d a11y findings" (List.length flags)),
+      ToneVariant.Warning,
+      (flags |> List.map _.Message |> String.concat " · "),
+      "flagged"
 
-/// The lens toggle + the walk summary — `n flagged of m`. The count is the
-/// audit's whole readout, so it is stated in words rather than left as a dot.
-let toggle (root: Node<obj> option) (isOn: bool) (onToggle: unit -> unit) : ReactElement =
-  let readout =
-    match root with
-    | None -> "no tree"
-    | Some r ->
-      let flagged, total = summary r
-
-      if flagged = 0 then
-        sprintf "%d nodes · no findings" total
-      else
-        sprintf "%d of %d nodes flagged" flagged total
-
-  Html.div
-    [ prop.className "fl-a11y-controls"
-      prop.children
-        [ Html.button
-            [ prop.className (if isOn then "fl-btn" else "fl-btn ghost")
-              prop.text (
-                if isOn then
-                  "Accessibility lens: on"
-                else
-                  "Accessibility lens: off"
-              )
-              prop.title "Audit the tree as you walk it: what a screen reader gets from each node"
-              prop.ariaPressed isOn
-              prop.onClick (fun _ -> onToggle ()) ]
-          Html.span [ prop.className "fl-nav-count"; prop.text readout ] ] ]
-
-[<ReactComponent>]
-let private LensPanel
-  (session: Session.SessionState)
-  (root: Node<obj>)
-  (node: Node<obj>)
-  (onEdit: Session.SessionState -> unit)
-  : ReactElement =
-  let drafts, setDrafts = React.useState (Map.empty: Map<string, string>)
-  let failure, setFailure = React.useState (None: (string * string) option)
-
-  let nodeKey = idText (NodeId node.Id)
-
-  // A new focus means a new node's findings: drop drafts + the inline error
-  // rather than carry one node's half-typed fix onto another's.
-  React.useEffect (
-    (fun () ->
-      setDrafts Map.empty
-      setFailure None),
-    [| box nodeKey |]
-  )
-
-  let flags = nodeFlags root node
-  let emitted = emittedAria node
-  let declared = declaredTrait node
-
-  let commitFix (path: string) (raw: string) =
-    match PropertyEditor.fields node |> List.tryFind (fun f -> f.Path = path) with
-    | None -> setFailure (Some(path, "that field is no longer derived for this node"))
-    | Some field ->
-      match PropertyEditor.commit session node field raw with
-      | PropertyEditor.Committed next ->
-        setDrafts (Map.remove path drafts)
-        setFailure None
-        onEdit next
-      | PropertyEditor.Rejected message -> setFailure (Some(path, message))
-
-  // ── what a screen reader gets ──
-  let emission =
-    Html.div
-      [ prop.className "fl-a11y-group"
-        prop.children
-          [ Html.h4
-              [ prop.className "fl-nav-group-title"
-                prop.text "Emitted to the accessibility tree" ]
-            (if List.isEmpty emitted then
-               Html.p
-                 [ prop.className "fl-a11y-none"
-                   prop.text
-                     "Nothing — this node emits no aria-* or role attributes. Its accessible name, if it has one, comes from its text content." ]
-             else
-               Html.ul
-                 [ prop.className "fl-a11y-attrs"
-                   prop.children
-                     [ for name, value in emitted ->
-                         Html.li
-                           [ prop.key name
-                             prop.children
-                               [ Html.code [ prop.className "fl-a11y-attr"; prop.text name ]
-                                 Html.span [ prop.className "fl-a11y-attr-value"; prop.text value ] ] ] ] ]) ] ]
-
-  // ── the trait as declared on the wire ──
-  let declaration =
-    Html.div
-      [ prop.className "fl-a11y-group"
-        prop.children
-          [ Html.h4 [ prop.className "fl-nav-group-title"; prop.text "Accessibility trait" ]
-            (if Array.isEmpty declared then
-               Html.p
-                 [ prop.className "fl-a11y-none"
-                   prop.text
-                     "Not declared. The per-kind defaults are applied when a node is CONSTRUCTED, so a tree decoded from wire JSON carries only the ARIA the JSON stated." ]
-             else
-               Html.p
-                 [ prop.className "fl-a11y-declared"
-                   prop.text ("declares " + String.concat ", " (List.ofArray declared)) ]) ] ]
-
-  // ── the findings, each with its one-keystroke fix ──
-  let finding (index: int) (flag: Flag) =
-    let control =
-      match flag.Fix with
-      | None -> [ Html.p [ prop.className "fl-a11y-unfixable"; prop.text flag.Unfixable ] ]
-      | Some path ->
-        let current =
-          PropertyEditor.fields node
-          |> List.tryFind (fun f -> f.Path = path)
-          |> Option.map _.Current
-          |> Option.defaultValue ""
-
-        let draft = drafts |> Map.tryFind path |> Option.defaultValue current
-
-        // Bound rather than written inline: `prop.autoFocus (index = 0)` reads
-        // to F# as a NAMED ARGUMENT, not an equality test.
-        let isFirstFinding = index = 0
-
-        [ Html.div
-            [ prop.className "fl-nav-field"
-              prop.children
-                [ Html.label [ prop.className "fl-nav-field-label"; prop.text path ]
-                  Html.input
-                    [ prop.className "fl-nav-field-input"
-                      prop.type' "text"
-                      // The first finding's field is the one Enter opens, so it
-                      // takes focus when the card mounts — that IS the "one
-                      // keystroke opens the relevant field pre-focused".
-                      prop.autoFocus isFirstFinding
-                      prop.value draft
-                      prop.placeholder "type the fix, then Enter"
-                      prop.onChange (fun (v: string) -> setDrafts (Map.add path v drafts))
-                      prop.onKeyDown (fun ev ->
-                        if ev.key = "Enter" then
-                          ev.preventDefault ()
-                          commitFix path draft)
-                      prop.onBlur (fun _ ->
-                        if draft <> current then
-                          commitFix path draft) ] ] ] ]
-
-    let error =
-      match failure, flag.Fix with
-      | Some(failedPath, message), Some path when failedPath = path ->
-        [ Html.p [ prop.className "fl-nav-field-error"; prop.role "alert"; prop.text message ] ]
-      | _ -> []
-
-    Html.li
-      [ prop.key (flag.Code + "/" + string index)
-        prop.className ("fl-a11y-flag fl-a11y-flag-" + severityTag flag.Severity)
-        prop.children (
-          [ Html.div
-              [ prop.className "fl-a11y-flag-head"
-                prop.children
-                  [ Html.code [ prop.className "fl-a11y-code"; prop.text flag.Code ]
-                    Html.span [ prop.className "fl-a11y-sev"; prop.text (severityTag flag.Severity) ] ] ]
-            Html.p [ prop.className "fl-a11y-flag-msg"; prop.text flag.Message ] ]
-          @ control
-          @ error
-        ) ]
-
-  let findings =
-    Html.div
-      [ prop.className "fl-a11y-group"
-        prop.children
-          [ Html.h4 [ prop.className "fl-nav-group-title"; prop.text "Findings" ]
-            (if List.isEmpty flags then
-               Html.p
-                 [ prop.className "fl-a11y-pass"
-                   prop.text "This node passes — nothing to fix here." ]
-             else
-               Html.ul [ prop.className "fl-a11y-flags"; prop.children (flags |> List.mapi finding) ]) ] ]
-
-  Html.div
-    [ prop.className "fl-a11y-lens"
-      prop.children [ findings; emission; declaration ] ]
-
-/// The lens card for the focused node — what the navigator renders in place of
-/// the general property panel while the lens is on.
-let panel
-  (session: Session.SessionState)
-  (root: Node<obj>)
-  (node: Node<obj>)
-  (onEdit: Session.SessionState -> unit)
-  : ReactElement =
-  LensPanel session root node onEdit
+  Fuaran.badge "fl-a11y-badge" { Label = TextSource.Literal label }
+  |> Node.withTone tone
+  |> Node.withTooltip (TextSource.Literal hint)
+  |> Node.withExtraAttribute "data-fl-a11y-badge" state

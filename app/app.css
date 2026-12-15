@@ -816,34 +816,6 @@ body {
   color: #94a3b8;
 }
 
-/* ── source-projection output box (Phase 329) ── */
-/* The tab strip shared by the Source card (formerly the Output box's tabs). */
-.fl-output-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-.fl-output-tab {
-  padding: 0.3rem 0.6rem;
-  cursor: pointer;
-  border: 1px solid #ddd;
-  border-radius: 6px 6px 0 0;
-  background: #f4f4f4;
-  font-size: 0.8rem;
-}
-.fl-output-tab-active {
-  background: var(--fuaran-tone-brand-bg, #eef);
-  border-color: var(--fuaran-tone-brand-border, #99c);
-  font-weight: 600;
-}
-.fl-dark .fl-output-tab {
-  background: var(--fl-bg);
-  color: var(--fl-fg);
-  border-color: var(--fl-border);
-}
-.fl-dark .fl-output-tab-active {
-  background: var(--fl-surface);
-}
 .fl-empty {
   color: #888;
   font-style: italic;
@@ -1543,222 +1515,42 @@ body {
 }
 
 /* ─── Navigator — tree cursor + rendered-node highlight (Phase 710) ────────── */
+/* The tab is a Fuaran tree (Phase 3185): its controls take the renderer's own
+   styling, and these rules only set what the tab adds — the type scale of its
+   readouts and the focus ring of its keyboard container. */
 
-.fl-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  outline: none;
-}
-
-.fl-nav:focus-visible {
+[data-fl-nav]:focus-visible {
   outline: 2px solid var(--ds-accent);
   outline-offset: 3px;
   border-radius: 0.5rem;
 }
 
-.fl-nav-intro,
-.fl-nav-help {
+[data-fl-nav-intro],
+[data-fl-nav-help],
+[data-fl-nav-count],
+[data-fl-nav-field-why],
+[data-fl-nav-field-ro] {
   margin: 0;
   font-size: 0.8rem;
   color: var(--fuaran-color-text-muted);
 }
 
-.fl-nav-help {
+[data-fl-nav-help] {
   font-size: 0.75rem;
 }
 
-.fl-nav-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-/* The breadcrumb: root → focused node, one clickable segment per ancestor. */
-
-.fl-nav-crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.15rem;
-}
-
-.fl-nav-crumb {
-  font: inherit;
-  font-size: 0.78rem;
-  padding: 0.15rem 0.45rem;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--fuaran-color-text-muted);
-  cursor: pointer;
-}
-
-.fl-nav-crumb:hover {
-  color: var(--ds-accent);
-  border-color: var(--fuaran-color-border, #dad2c0);
-}
-
-.fl-nav-crumb + .fl-nav-crumb::before {
-  content: '›';
-  margin-right: 0.4rem;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-nav-crumb-active {
-  color: var(--ds-accent);
+[data-fl-nav-kind] {
   font-weight: 600;
-  border-color: var(--ds-accent);
 }
 
-/* The read-only node card. */
-
-.fl-nav-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.6rem 0.7rem;
-  border: var(--ds-border);
-  border-radius: 0.6rem;
-  background: var(--fuaran-color-elevated, #fcfaf4);
-}
-
-.fl-nav-card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-
-.fl-nav-kind {
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.fl-nav-id {
+[data-fl-nav-id] {
   font-family: var(--ds-font-mono);
-  font-size: 0.75rem;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-nav-count {
-  margin-left: auto;
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-nav-props {
-  max-height: 14rem;
-}
-
-.fl-nav-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.fl-nav-controls .fl-btn {
   font-size: 0.78rem;
-  padding: 0.3rem 0.6rem;
 }
 
-/* The step row pinned above the breadcrumb (2026-07-30): two wide, obvious
-   click targets so the walk needs no keyboard and no scrolling to the full
-   control row below the card. */
-.fl-nav-step-row .fl-btn {
-  flex: 1;
-  font-size: 0.85rem;
-  padding: 0.4rem 0.6rem;
-}
-
-.fl-nav-empty {
-  font-size: 0.85rem;
-}
-
-/* The schema-derived property panel (Phase 711). Rows are generated, so the
-   styling is a single generic shape — there is deliberately no per-kind or
-   per-field rule here, exactly as there is no per-kind panel code. */
-
-.fl-nav-edit {
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-}
-
-.fl-nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.fl-nav-group-title {
-  margin: 0;
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-nav-field {
-  display: grid;
-  grid-template-columns: minmax(6rem, 9rem) 1fr;
-  align-items: baseline;
-  gap: 0.35rem 0.6rem;
-}
-
-.fl-nav-field-label {
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-nav-field-input {
-  width: 100%;
-  min-width: 0;
-  font-size: 0.8rem;
-  padding: 0.25rem 0.4rem;
-  border: 1px solid var(--ds-border);
-  border-radius: 4px;
-  background: var(--ds-surface);
-  color: inherit;
-}
-
-.fl-nav-field-input:focus-visible {
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 1px;
-}
-
-.fl-nav-field-check {
-  justify-self: start;
-}
-
-.fl-nav-field-ro {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-
-.fl-nav-field-value {
-  font-size: 0.76rem;
-  overflow-wrap: anywhere;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-nav-field-why {
-  font-size: 0.7rem;
+[data-fl-nav-empty] {
+  color: #888;
   font-style: italic;
-  color: var(--fuaran-color-text-muted);
-}
-
-/* The refused-commit message sits under the control, spanning the value
-   column — the validator's own words, never a paraphrase. */
-
-.fl-nav-field-error {
-  grid-column: 2;
-  margin: 0;
-  font-size: 0.72rem;
-  color: var(--ds-critical, #c0392b);
 }
 
 /* The in-place highlight on the rendered node the cursor is on. An outline
@@ -1775,49 +1567,21 @@ body {
 /* ─── the Source card (Navigator ⇄ source sync, Phase 714; unified tab card
    2026-07-30) ─────────────────────────────────────────────────────────────── */
 
-.fl-source {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+[data-fl-source] {
   min-width: 0;
 }
 
-/* The Source card owns the right column's lower half — give the code the room
-   the old side-by-side panes never had. */
-.fl-source .fl-ps-code {
-  max-height: 34rem;
+/* Nine source tabs do not fit one row of the right column: let them wrap
+   rather than widen the page. */
+[data-fl-source] [role='tablist'] {
+  flex-wrap: wrap;
 }
 
-.fl-ps-copy {
-  font: inherit;
-  font-size: 0.7rem;
-  padding: 0.1rem 0.55rem;
-  border: 1px solid var(--fuaran-color-border, #dad2c0);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--fuaran-color-text-muted);
-  cursor: pointer;
-}
-
-.fl-ps-copy:hover {
-  color: var(--ds-accent);
-  border-color: var(--ds-accent);
-}
-
-.fl-ps-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.fl-ps-pane-head {
-  display: flex;
+[data-fl-ps-pane-head] {
   align-items: baseline;
-  gap: 0.5rem;
 }
 
-.fl-ps-lang {
+[data-fl-ps-lang] {
   font-size: 0.78rem;
   font-weight: 600;
 }
@@ -1825,14 +1589,34 @@ body {
 /* Where the highlight landed — a line range, and the enclosing node's id when
    this language does not project the focused node itself. */
 
-.fl-ps-where {
+[data-fl-ps-where] {
   margin-left: auto;
   font-size: 0.7rem;
   color: var(--fuaran-color-text-muted);
 }
 
-.fl-ps-code {
-  max-height: 15rem;
+/* The projection, drawn as three runs of text (before / the mapped construct /
+   after) that read as the one text they were cut from. */
+
+[data-fl-ps-code] {
+  display: block;
+  margin: 0;
+  padding: 0.75rem;
+  overflow: auto;
+  max-height: 34rem;
+  background: var(--fl-code-bg);
+  color: var(--fl-code-fg);
+  border-radius: 8px;
+  font-family: var(--ds-font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* The renderer draws the code box's group and its three text runs as blocks;
+   the projection is one text, so every one of them flows inline. */
+[data-fl-ps-code] * {
+  display: inline;
   white-space: pre;
 }
 
@@ -1840,19 +1624,20 @@ body {
    run over many lines, and an outline around a multi-line inline range is not a
    shape anyone can read. */
 
-.fl-ps-hit {
+[data-fl-ps-hit] {
   background: color-mix(in srgb, var(--ds-accent) 26%, transparent);
-  color: inherit;
   border-radius: 2px;
 }
 
 /* Nearest-enclosing, not exact — dimmer, so the two facts do not look alike. */
 
-.fl-ps-hit-enclosing {
+[data-fl-ps-hit='enclosing'] {
   background: color-mix(in srgb, var(--ds-accent) 12%, transparent);
 }
 
-.fl-ps-empty {
+[data-fl-ps-empty] {
+  color: #888;
+  font-style: italic;
   font-size: 0.85rem;
 }
 
@@ -1869,274 +1654,39 @@ body {
   gap: 0.75rem;
 }
 
-.fl-rf {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+[data-fl-rf] {
   border-top: 1px solid var(--ds-rule, rgba(128, 128, 128, 0.3));
   padding-top: 0.75rem;
 }
 
 /* The stage strip — the whole affordance in one line. */
 
-.fl-rf-stage {
+[data-fl-rf-stage] {
   font-size: 0.85rem;
   font-weight: 600;
-  margin: 0;
 }
 
-.fl-rf-input {
-  min-height: 3rem;
-}
-
-.fl-rf-trail,
-.fl-rf-result {
+[data-fl-rf-result] {
   font-size: 0.85rem;
 }
 
-.fl-rf-changes {
-  margin: 0.25rem 0 0;
-  padding-left: 1.25rem;
-}
-
-.fl-rf-change {
+[data-fl-rf-changes] {
   font-family: var(--ds-font-mono);
   font-size: 0.8rem;
 }
 
-.fl-rf-retention {
-  margin: 0.35rem 0 0;
-}
+/* The site view: the page-tab strip and the bundle paste box sit above the
+   walk, separated from it. */
 
-/* ── The accessibility lens (Phase 717) ────────────────────────────────────
-   The navigator's walk, turned into an audit. The badge rides the card head on
-   every walk (lens open or not), so the plain walk still reports what it passes;
-   the lens panel replaces the general property panel when the audit is on. */
-
-.fl-a11y-badge {
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  white-space: nowrap;
-}
-
-/* Clean and flagged must not look alike at a glance — the whole readout of a
-   walk is which of the two you are looking at. */
-
-.fl-a11y-badge-ok {
-  color: var(--ds-muted);
-  border-color: var(--ds-border);
-}
-
-.fl-a11y-badge-flagged {
-  color: var(--ds-danger, #b42318);
-  border-color: currentColor;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-
-.fl-a11y-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.fl-a11y-lens {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
-
-.fl-a11y-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.fl-a11y-flags {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.fl-a11y-flag {
-  border: 1px solid var(--ds-border);
-  border-left-width: 3px;
-  border-radius: 6px;
-  padding: 0.55rem 0.7rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.fl-a11y-flag-error {
-  border-left-color: var(--ds-danger, #b42318);
-}
-
-.fl-a11y-flag-warning {
-  border-left-color: var(--ds-warning, #b54708);
-}
-
-.fl-a11y-flag-head {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.fl-a11y-code {
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.fl-a11y-sev {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ds-muted);
-}
-
-.fl-a11y-flag-msg {
-  margin: 0;
-  font-size: 0.85rem;
-  line-height: 1.45;
-}
-
-/* An unfixable finding is still a finding — say why no field is offered rather
-   than showing an input that could not help. */
-
-.fl-a11y-unfixable {
-  margin: 0;
-  font-size: 0.8rem;
-  font-style: italic;
-  color: var(--ds-muted);
-}
-
-.fl-a11y-attrs {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.fl-a11y-attrs li {
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  font-size: 0.82rem;
-}
-
-.fl-a11y-attr {
-  font-weight: 600;
-}
-
-.fl-a11y-attr-value {
-  color: var(--ds-muted);
-  overflow-wrap: anywhere;
-}
-
-.fl-a11y-none,
-.fl-a11y-declared,
-.fl-a11y-pass {
-  margin: 0;
-  font-size: 0.82rem;
-  color: var(--ds-muted);
-  line-height: 1.45;
-}
-
-/* ─── Navigator structural edits (Phase 713) ────────────────────────────────── */
-
-/* The structural row sits between the node card and the walk controls: it acts
-   on the node the card describes, so it belongs beside it rather than in the
-   navigation strip below. As with the property panel, there is deliberately no
-   per-kind rule — the palette's contents are derived, so its styling is one
-   generic shape. */
-
-.fl-nav-structural {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.fl-nav-palette {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--fuaran-color-border, var(--ds-border));
-  border-radius: 6px;
-}
-
-.fl-nav-palette .fl-nav-field-input {
-  width: auto;
-  min-width: 9rem;
-}
-
-/* Carrying a node while you walk is a MODE, and a mode the user can forget
-   they are in — so it is stated in place, not hinted at by a changed cursor. */
-
-.fl-nav-held {
-  margin: 0;
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-nav-structural .fl-nav-field-error {
-  grid-column: auto;
-}
-
-/* The site view: the page-tab strip, the paired-undo button, the bundle paste
-   box, and the notice line. Reuses the navigator's control vocabulary — the
-   only new shapes are the paste box's size and the strip's separation from the
-   walk below it. */
-
-.fl-site {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+[data-fl-site] {
   margin: 0 0 0.6rem;
   padding: 0 0 0.6rem;
   border-bottom: 1px solid var(--fuaran-color-border, var(--ds-border));
 }
 
-.fl-site-load {
-  font-size: 0.8rem;
-}
-
-.fl-site-load summary {
-  cursor: pointer;
-  color: var(--fuaran-color-text-muted);
-}
-
-.fl-site-paste {
-  width: 100%;
+[data-fl-site-load] textarea {
   font-family: var(--fuaran-font-mono, monospace);
   font-size: 0.72rem;
-  margin: 0.35rem 0;
-}
-
-.fl-site-notice {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin: 0;
-}
-
-.fl-site-move {
-  flex-wrap: wrap;
-}
-
-.fl-site-move .fl-nav-field-input {
-  width: auto;
-  min-width: 9rem;
 }
 
 /* Phase 718 — the Navigator tool's link across to the showcase page that

@@ -11,7 +11,6 @@ module Fuaran.Live.Testing.RefineProbes
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.OpStream.Replay

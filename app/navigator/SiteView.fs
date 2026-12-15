@@ -58,7 +58,7 @@ module Fuaran.Live.SiteView
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops
 open Fuaran.UI.Ops.Types
@@ -456,126 +456,187 @@ let noticeText (notice: Notice) : string =
     + toPage
     + "' those reads fall back to their declared defaults."
 
-let private noticeRow (notice: Notice) (dispatch: Action -> unit) : ReactElement =
-  let className, role =
-    match notice with
-    | Notice.Info _ -> "fl-nav-count", "status"
-    | Notice.Refused _ -> "fl-nav-field-error", "alert"
-    | Notice.MovedWithStateReads _ -> "fl-nav-held", "status"
+/// The site view's own state: the bundle being pasted, the last load refusal,
+/// and the destination the move picker has chosen. The site itself is the
+/// host's, folded by `step`.
+type Model =
+  { Draft: string
+    LoadError: string option
+    MoveTo: string }
 
-  Html.p
-    [ prop.className (className + " fl-site-notice")
-      prop.role role
-      prop.children
-        [ Html.span [ prop.text (noticeText notice) ]
-          Html.button
-            [ prop.className "fl-btn ghost"
-              prop.text "✕"
-              prop.title "Dismiss"
-              prop.onClick (fun _ -> dispatch Action.DismissNotice) ] ] ]
+let init: Model =
+  { Draft = ""
+    LoadError = None
+    MoveTo = "" }
+
+[<RequireQualifiedAccess>]
+type Msg =
+  | SetDraft of string
+  | LoadDraft
+  | SetMoveTo of string
+  /// An action for the host to fold with `step`.
+  | Act of Action
+
+/// Fold a message. The second value is the site action the host folds with
+/// `step`: a pasted bundle that decodes, or any action a control raised. A
+/// bundle that does not decode stays in the box with its reason beside it.
+let update (msg: Msg) (model: Model) : Model * Action option =
+  match msg with
+  | Msg.SetDraft text -> { model with Draft = text }, None
+  | Msg.SetMoveTo page -> { model with MoveTo = page }, None
+  | Msg.Act action -> model, Some action
+  | Msg.LoadDraft ->
+    match loadPages model.Draft with
+    | Error message -> { model with LoadError = Some message }, None
+    | Ok _ ->
+      { model with
+          Draft = ""
+          LoadError = None },
+      Some(Action.Load model.Draft)
+
+let private ghost (id: string) (label: string) (hint: string) (enabled: bool) (msg: Msg) : Node<Msg> =
+  Fuaran.secondaryButton
+    id
+    { Defaults.button with
+        Label = TextSource.Literal label
+        Tooltip = Some(TextSource.Literal hint)
+        Disabled = (if enabled then None else Some(Binding.Static(Some true)))
+        OnClick = Action.dispatch msg }
+
+let private noticeRow (notice: Notice) : Node<Msg> =
+  let tone, kind =
+    match notice with
+    | Notice.Info _ -> ToneVariant.Info, "info"
+    | Notice.Refused _ -> ToneVariant.Critical, "refused"
+    | Notice.MovedWithStateReads _ -> ToneVariant.Warning, "state-warning"
+
+  Fuaran.box
+    "fl-site-notice"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Children =
+          [ Fuaran.callout
+              "fl-site-notice-text"
+              { Defaults.callout with
+                  Body = TextSource.Literal(noticeText notice) }
+            |> Node.withTone tone
+            ghost "fl-site-dismiss" "✕" "Dismiss" true (Msg.Act Action.DismissNotice) ] }
+  |> Node.withExtraAttribute "data-fl-site-notice" kind
 
 /// The site bar: the page tabs + paired undo when a set is loaded, and the
 /// bundle paste box either way (loading a set is how a site starts).
-[<ReactComponent>]
-let SiteBar (site: Site option) (session: Session.SessionState) (dispatch: Action -> unit) : ReactElement =
-  let draft, setDraft = React.useState ""
-  let loadError, setLoadError = React.useState (None: string option)
-
-  let doLoad () =
-    match loadPages draft with
-    | Error message -> setLoadError (Some message)
-    | Ok _ ->
-      setLoadError None
-      setDraft ""
-      dispatch (Action.Load draft)
+let barView (model: Model) (site: Site option) (session: Session.SessionState) : Node<Msg> =
+  let loadForm =
+    Fuaran.form
+      "fl-site-load-form"
+      { Defaults.form with
+          SubmitLabel = TextSource.Literal "Load page set"
+          OnSubmit = Action.dispatch Msg.LoadDraft
+          Fields =
+            [ { Id = "fl-site-paste"
+                Label = TextSource.Literal "Page-set bundle JSON"
+                Kind =
+                  FormFieldKind.textAreaControl (Binding.Static(Some model.Draft), 4, Msg.SetDraft >> Action.dispatch)
+                Required = true
+                Help =
+                  Some(
+                    TextSource.Literal(
+                      "Paste a bundle of named trees: {\"$pages\":\""
+                      + bundleMarker
+                      + "\",\"version\":1,\"pages\":[{\"name\":\"Home\",\"tree\":{…}},…]}. "
+                      + "Each tree is ordinary canonical wire JSON; each page keeps its own op history."
+                    )
+                  )
+                Rule = None
+                Affordance = None } ] }
 
   let loadBox =
-    Html.details
-      [ prop.className "fl-site-load"
-        prop.children
-          [ Html.summary
-              [ prop.text (
-                  match site with
-                  | None -> "Work across pages — load a page set…"
-                  | Some _ -> "Load a different page set…"
-                ) ]
-            Html.p
-              [ prop.className "fl-nav-field-why"
-                prop.text (
-                  "Paste a bundle of named trees: {\"$pages\":\""
-                  + bundleMarker
-                  + "\",\"version\":1,\"pages\":[{\"name\":\"Home\",\"tree\":{…}},…]}. "
-                  + "Each tree is ordinary canonical wire JSON; each page keeps its own op history."
-                ) ]
-            Html.textarea
-              [ prop.className "fl-nav-field-input fl-site-paste"
-                prop.ariaLabel "Page-set bundle JSON"
-                prop.rows 4
-                prop.value draft
-                prop.onChange (fun (v: string) -> setDraft v) ]
-            Html.button
-              [ prop.className "fl-btn"
-                prop.text "Load page set"
-                prop.disabled (draft.Trim() = "")
-                prop.onClick (fun _ -> doLoad ()) ]
-            (match loadError with
-             | Some message -> Html.p [ prop.className "fl-nav-field-error"; prop.role "alert"; prop.text message ]
-             | None -> Html.none) ] ]
+    Fuaran.disclosure
+      "fl-site-load"
+      { Defaults.disclosure with
+          Heading =
+            TextSource.Literal(
+              match site with
+              | None -> "Work across pages — load a page set…"
+              | Some _ -> "Load a different page set…"
+            )
+          Children =
+            [ loadForm
+              match model.LoadError with
+              | Some message ->
+                Fuaran.callout
+                  "fl-site-load-error"
+                  { Defaults.callout with
+                      Body = TextSource.Literal message }
+                |> Node.withTone ToneVariant.Critical
+              | None -> () ] }
+    |> Node.withExtraAttribute "data-fl-site-load" "true"
 
-  match site with
-  | None -> Html.div [ prop.className "fl-site"; prop.children [ loadBox ] ]
-  | Some s ->
-    let tabs =
-      Html.div
-        [ prop.className "fl-nav-controls fl-site-pages"
-          prop.role "tablist"
-          prop.ariaLabel "Site pages"
-          prop.children
-            [ for name in s.Names do
-                // Bound to a name first: `(name = s.Active)` passed inline
-                // parses as a NAMED ARGUMENT called `name`, not an equality.
-                let isActive = name = s.Active
+  let children =
+    match site with
+    | None -> [ loadBox ]
+    | Some s ->
+      let pages =
+        Fuaran.box
+          "fl-site-pages"
+          { Defaults.box with
+              Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+              Children =
+                [ for name in s.Names do
+                    let isActive = name = s.Active
 
-                Html.button
-                  [ prop.key name
-                    prop.className (if isActive then "fl-btn" else "fl-btn ghost")
-                    prop.role "tab"
-                    prop.ariaSelected isActive
-                    prop.text name
-                    prop.title ("Switch to '" + name + "' — its own op history is preserved")
-                    prop.onClick (fun _ ->
-                      if name <> s.Active then
-                        dispatch (Action.Switch name)) ]
-              Html.button
-                [ prop.className "fl-btn ghost"
-                  prop.text "↶ Undo move"
-                  prop.disabled (not (canUndoMove s session))
-                  prop.title
+                    let button =
+                      (if isActive then
+                         Fuaran.primaryButton
+                       else
+                         Fuaran.secondaryButton)
+                        ("fl-site-page-" + name)
+                        { Defaults.button with
+                            Label = TextSource.Literal name
+                            Tooltip =
+                              Some(TextSource.Literal("Switch to '" + name + "' — its own op history is preserved"))
+                            OnClick =
+                              if isActive then
+                                Action.Chain []
+                              else
+                                Action.dispatch (Msg.Act(Action.Switch name)) }
+
+                    if isActive then
+                      button |> Node.withExtraAttribute "aria-current" "page"
+                    else
+                      button
+                  ghost
+                    "fl-site-undo"
+                    "↶ Undo move"
                     "Undo the last cross-page move as one action — both pages step back one op. Available while the move is still the newest op on both pages."
-                  prop.onClick (fun _ -> dispatch Action.UndoMove) ] ] ]
+                    (canUndoMove s session)
+                    (Msg.Act Action.UndoMove) ] }
+        |> Node.withExtraAttribute "data-fl-site-pages" "true"
+        |> Node.withExtraAttribute "aria-label" "Site pages"
 
-    Html.div
-      [ prop.className "fl-site"
-        prop.children
-          [ tabs
-            (match s.Notice with
-             | Some notice -> noticeRow notice dispatch
-             | None -> Html.none)
-            loadBox ] ]
+      [ pages
+        match s.Notice with
+        | Some notice -> noticeRow notice
+        | None -> ()
+        loadBox ]
+
+  Fuaran.box
+    "fl-site"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Children = children }
+  |> Node.withExtraAttribute "data-fl-site" "true"
 
 /// The "Move to page…" row for the structural panel: pick a destination page
 /// for the focused subtree. Advises about `$state` reads BEFORE the click (the
-/// typed notice repeats it after). Rendered only when a site with somewhere to
-/// move to is loaded and the focus is not the root.
-[<ReactComponent>]
-let MovePicker
+/// typed notice repeats it after). `None` unless a site with somewhere to move
+/// to is loaded.
+let movePicker
+  (model: Model)
   (site: Site option)
   (session: Session.SessionState)
   (focused: NodeId option)
-  (dispatch: Action -> unit)
-  : ReactElement =
-  let sel, setSel = React.useState ""
-
+  : Node<Msg> option =
   let choices =
     match site with
     | Some s -> s.Names |> List.filter (fun name -> name <> s.Active)
@@ -588,41 +649,59 @@ let MovePicker
 
   match site, choices with
   | Some _, _ :: _ ->
-    let chosen = if List.contains sel choices then sel else List.head choices
+    let chosen =
+      if List.contains model.MoveTo choices then
+        model.MoveTo
+      else
+        List.head choices
 
     let advisory =
       match session.Tree, focused with
       | Some root, Some id ->
         match stateKeys root id with
-        | [] -> Html.none
+        | [] -> None
         | keys ->
-          Html.span
-            [ prop.className "fl-nav-field-why"
-              prop.text (
-                "reads module state ("
-                + String.concat ", " keys
-                + ") — state stays with this page"
-              ) ]
-      | _ -> Html.none
+          Some(
+            Fuaran.text
+              "fl-site-move-why"
+              ("reads module state ("
+               + String.concat ", " keys
+               + ") — state stays with this page")
+            |> Node.withExtraAttribute "data-fl-nav-field-why" "true"
+          )
+      | _ -> None
 
-    Html.div
-      [ prop.className "fl-nav-controls fl-site-move"
-        prop.children
-          [ Html.select
-              [ prop.className "fl-nav-field-input"
-                prop.ariaLabel "Destination page"
-                prop.value chosen
-                prop.onChange (fun (v: string) -> setSel v)
-                prop.children [ for name in choices -> Html.option [ prop.value name; prop.text name ] ] ]
-            Html.button
-              [ prop.className "fl-btn ghost"
-                prop.text "⇥ Move to page"
-                prop.disabled (not movable)
-                prop.title
+    let target =
+      match focused with
+      | Some id when movable -> Msg.Act(Action.Move(StructuralEdit.idText id, chosen))
+      | _ -> Msg.SetMoveTo chosen
+
+    Some(
+      Fuaran.box
+        "fl-site-move"
+        { Defaults.box with
+            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+            Children =
+              [ Fuaran.select
+                  "fl-site-move-to"
+                  { Defaults.select with
+                      Label = TextSource.Literal "Destination page"
+                      Source =
+                        Binding.Static(
+                          Some
+                            [ for name in choices ->
+                                { Value = name
+                                  Label = TextSource.Literal name } ]
+                        )
+                      Value = Some(Binding.Static(Some chosen))
+                      OnChange = Some(fun v -> Action.dispatch (Msg.SetMoveTo(defaultArg v ""))) }
+                ghost
+                  "fl-site-move-go"
+                  "⇥ Move to page"
                   "Lift this subtree off this page and append it to the destination page's root — two ordinary ops, one on each page, undoable as one action"
-                prop.onClick (fun _ ->
-                  match focused with
-                  | Some id -> dispatch (Action.Move(StructuralEdit.idText id, chosen))
-                  | None -> ()) ]
-            advisory ] ]
-  | _ -> Html.none
+                  movable
+                  target
+                yield! Option.toList advisory ] }
+      |> Node.withExtraAttribute "data-fl-site-move" "true"
+    )
+  | _ -> None

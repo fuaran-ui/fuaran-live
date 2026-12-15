@@ -1473,48 +1473,54 @@ let private panelRow (panel: Panels.Panel) (check: Panels.VerifyReport option) :
 
 /// Run mode (Phase 2078): the posture and the run's records are `Node` views,
 /// and the running app between them is the emission, drawn apart in its own
-/// state scope (`RunMode.draw`). A click on it reaches the bounded loop through
-/// this one listener, on the element that holds it.
-let private runView (run: RunMode.State) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-run"
-      prop.children
-        [ RunMode.posture |> drawNode ignore
-          Html.div
-            [ prop.className "fl-run-surface"
-              prop.onClick (fun ev ->
-                match RunMode.interaction (box ev) with
-                | Some nodeId -> dispatch (RunInteract nodeId)
-                | None -> ())
-              prop.children [ RunMode.draw run |> Rendered.toReact ] ]
-          RunMode.records run |> drawNode ignore ] ]
+/// state scope (`RunMode.draw`) through the page's one model-tree seam. A click
+/// on it reaches the bounded loop through this one listener, on the element
+/// that holds it, which is also the Navigator's highlight scope.
+let private runView (run: RunMode.State) (dispatch: Msg -> unit) : Node<Msg> =
+  Fuaran.box
+    "fl-run"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children =
+          [ RunMode.posture
+            ModelTree.slot "fl-run-app" (fun () ->
+              Html.div
+                [ prop.className "fl-preview-root fl-run-surface"
+                  prop.onClick (fun ev ->
+                    match RunMode.interaction (box ev) with
+                    | Some nodeId -> dispatch (RunInteract nodeId)
+                    | None -> ())
+                  prop.children [ RunMode.draw run |> Rendered.toReact ] ]
+              |> Rendered.ofReact)
+            RunMode.records run ] }
 
-/// An ask row (Phase 465 §18): the head and the answer controls drawn as
-/// `Node` views, the decoded question between them rendered in the ask's own
-/// state scope under its deny-by-default runtime — see `Ask.runtime`.
-let private askRow (record: Ask.AskRecord) (dispatch: Msg -> unit) : ReactElement =
+/// An ask row (Phase 465 §18): the head and the answer controls are `Node`
+/// views, and the decoded question between them is drawn apart, in the ask's
+/// own state scope under its deny-by-default runtime (see `Ask.runtime`),
+/// through the page's one model-tree seam.
+let private askRow (record: Ask.AskRecord) : Node<Msg> =
   let id = record.Envelope.ElicitationId
 
-  Html.div
-    [ prop.className (
-        if record.Outcome.IsSome then
-          "fl-ask fl-ask-resolved"
-        else
-          "fl-ask"
-      )
-      prop.children
-        [ Ask.head record |> drawNode (AskPane >> dispatch)
-          Html.div
-            [ prop.className "fl-ask-body"
-              prop.children
-                [ Render.renderWithSourcesInScope
-                    (Ask.scopeId id)
-                    BindingResolver.empty
-                    Ask.runtime.Value
-                    ignore
-                    record.Envelope.Tree
-                  |> Rendered.toReact ] ]
-          Ask.foot record |> drawNode (AskPane >> dispatch) ] ]
+  Fuaran.box
+    ("fl-ask-row-" + id)
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children =
+          [ Ask.head record |> UiNode.mapMsg AskPane
+            ModelTree.slot ("fl-ask-body-" + id) (fun () ->
+              Html.div
+                [ prop.className "fl-ask-body"
+                  prop.children
+                    [ Render.renderWithSourcesInScope
+                        (Ask.scopeId id)
+                        BindingResolver.empty
+                        Ask.runtime.Value
+                        ignore
+                        record.Envelope.Tree
+                      |> Rendered.toReact ] ]
+              |> Rendered.ofReact)
+            Ask.foot record |> UiNode.mapMsg AskPane ] }
+  |> UiNode.withExtraAttribute "data-fl-ask" (if record.Outcome.IsSome then "resolved" else "open")
 
 let private timelineEntryView
   (panels: Panels.PanelStore)
@@ -1584,7 +1590,7 @@ let private timelineEntryView
       Html.li
         [ prop.key key
           prop.className "fl-tl fl-tl-ask"
-          prop.children [ askRow record dispatch ] ]
+          prop.children [ askRow record |> drawNode dispatch ] ]
     | None -> tlRow key "fl-tl fl-tl-ask" "ask" summary
   | Agent.TimelineEntry.Halt(_, reason, detail) ->
     let body =
@@ -1697,58 +1703,64 @@ let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactEleme
 /// Run makes it work. The same decoded tree either way — the difference is
 /// entirely in who is holding it, which is the claim the toggle exists to make
 /// checkable rather than assertable.
-let private runToggle (model: Model) (dispatch: Msg -> unit) : ReactElement =
+let private runToggle (model: Model) : Node<Msg> =
   let running = model.Run.IsSome
 
-  Html.div
-    [ prop.className "fl-run-toggle"
-      prop.children
-        [ Html.button
-            [ prop.className (if running then "fl-run-tab" else "fl-run-tab is-active")
-              prop.disabled (not running)
-              prop.title "The static render — what the model emitted."
-              prop.text "Inspect"
-              prop.onClick (fun _ ->
-                if running then
-                  dispatch ToggleRun) ]
-          Html.button
-            [ prop.className (if running then "fl-run-tab is-active" else "fl-run-tab")
-              prop.disabled running
-              prop.title
-                "Run the emission under the bounded program loop — state, bounded actions and closure-free effects, in this tab, with no server round-trip."
-              prop.text "Run"
-              prop.onClick (fun _ ->
-                if not running then
-                  dispatch ToggleRun) ] ] ]
+  let tab (id: string) (label: string) (tooltip: string) (active: bool) =
+    Fuaran.button
+      id
+      { Defaults.button<Msg> with
+          Label = TextSource.Literal label
+          Tooltip = Some(TextSource.Literal tooltip)
+          Disabled = Some(Binding.Static(Some active))
+          OnClick = Action.dispatch ToggleRun }
+    |> UiNode.withExtraAttribute "data-fl-active" (if active then "true" else "false")
+
+  Fuaran.box
+    "fl-run-toggle"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, false, None)
+        Children =
+          [ tab "fl-run-tab-inspect" "Inspect" "The static render — what the model emitted." (not running)
+            tab
+              "fl-run-tab-run"
+              "Run"
+              "Run the emission under the bounded program loop — state, bounded actions and closure-free effects, in this tab, with no server round-trip."
+              running ] }
+
+/// The session's tree as the model emitted it, drawn apart by the renderer's
+/// own default runtime through the page's one model-tree seam. Its wrapper is
+/// the Navigator's highlight scope (Phase 710): it is how "the rendered element
+/// carrying this node id" is resolved to the SESSION tree rather than to a
+/// same-id node in some other tree on the page (a transcript panel, an ask).
+let private previewTree (tree: Node<obj>) : Node<Msg> =
+  // Drawn only when the slot is: never while Run mode holds the preview.
+  let renderStatic () =
+    Html.div
+      [ prop.className "fl-preview-root"
+        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
+    |> Rendered.ofReact
+
+  ModelTree.slot "fl-preview-tree" renderStatic
 
 /// `runControls` is `None` for a surface that must not offer Run at all — the
 /// audience window, whose whole contract is that it mirrors the presenter and
 /// authors nothing. Explicit rather than a dead toggle wired to `ignore`: a
 /// control that is present and does nothing is worse than one that is absent.
-let private previewPane (runControls: (Msg -> unit) option) (model: Model) : ReactElement =
-  // The `.fl-preview-root` wrapper is the Navigator's highlight scope (Phase
-  // 710): it is how "the rendered element carrying this node id" is resolved to
-  // the SESSION tree rather than to a same-id node in some other tree rendered
-  // elsewhere on the page (a transcript panel, an ask envelope). Purely a
-  // scoping hook — it carries no layout of its own.
-  match model.Session.Tree with
-  | None -> Html.div [ prop.className "fl-empty"; prop.text "Your generated UI renders here." ]
-  | Some tree ->
-    let renderStatic () =
-      Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact
-
-    let children =
-      match runControls with
-      | None -> [ renderStatic () ]
-      | Some dispatch ->
-        let body =
-          match model.Run with
-          | None -> renderStatic ()
-          | Some run -> runView run dispatch
-
-        [ runToggle model dispatch; body ]
-
-    Html.div [ prop.className "fl-preview-root"; prop.children children ]
+let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Node<Msg> =
+  match model.Session.Tree, runControls with
+  | None, _ -> Fuaran.text "fl-preview-empty" "Your generated UI renders here."
+  | Some tree, None -> previewTree tree
+  | Some tree, Some dispatch ->
+    Fuaran.box
+      "fl-preview"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+          Children =
+            [ runToggle model
+              match model.Run with
+              | None -> previewTree tree
+              | Some run -> runView run dispatch ] }
 
 // The former Inspector pane (the wire JSON in a `<pre>`) is superseded by the
 // Source card's "Wire JSON" tab (2026-07-30 recomposition).
@@ -2009,7 +2021,7 @@ let private audienceView (model: Model) : ReactElement =
             [ prop.className "fl-audience-banner"
               prop.text
                 "🔴 Live audience – this screen is being driven from another window. No server: the UI arrives as data and re-renders live." ]
-          paneCard "Live preview" (previewPane None model) ] ]
+          paneCard "Live preview" (previewPane None model |> drawNode ignore) ] ]
 
 /// A collapsible "tool" panel – progressive disclosure for the secondary
 /// features so the core prompt→preview workspace stays front-and-centre. The
@@ -2167,7 +2179,7 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
                     Html.div
                       [ prop.className "pg-col"
                         prop.children
-                          [ paneCard "Live preview" (previewPane (Some dispatch) model)
+                          [ paneCard "Live preview" (previewPane (Some dispatch) model |> drawNode dispatch)
                             paneCard "Source – the tree as text" (sourcePane model dispatch) ] ] ] ]
             // Secondary tools – collapsed by default; Examples opens on first run.
             Html.section

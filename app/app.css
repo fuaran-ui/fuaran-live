@@ -499,16 +499,16 @@ body {
 .fl-tl-ask {
   display: block;
 }
-.fl-ask {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+[data-fuaran-node-id^='fl-ask-row-'] {
   padding: 0.75rem;
   border: 1px solid var(--fuaran-color-accent, #1e4754);
   border-radius: 8px;
   background: var(--fl-surface);
 }
-.fl-ask-resolved {
+[data-fuaran-node-id^='fl-ask-row-'] > * {
+  gap: 0.6rem;
+}
+[data-fuaran-node-id^='fl-ask-row-'][data-fl-ask='resolved'] {
   border-color: var(--fl-border);
   opacity: 0.92;
 }
@@ -517,7 +517,7 @@ body {
   border-radius: 6px;
   padding: 0.6rem;
 }
-.fl-ask-resolved .fl-ask-body {
+[data-fl-ask='resolved'] .fl-ask-body {
   pointer-events: none;
   opacity: 0.8;
 }
@@ -1025,6 +1025,10 @@ body {
   border-color: var(--fl-accent);
   color: #fff;
 }
+/* Dark text on the mist accent: white on it fails the contrast floor. */
+.fl-dark [data-fuaran-node-id^='fl-pb-kind-'].fuaran-appearance-solid > .fuaran-button {
+  color: var(--fl-accent-fg);
+}
 [data-fuaran-node-id^='fl-pb-group-'].fuaran-appearance-solid > .fuaran-button {
   background: transparent;
   border-color: var(--fl-accent);
@@ -1063,6 +1067,8 @@ body {
   content: '';
   position: absolute;
   inset: 0;
+  /* Above the summary, whose opacity makes it a layer of its own. */
+  z-index: 1;
   border-radius: inherit;
 }
 [data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-title'] > .fuaran-button:focus-visible {
@@ -1088,6 +1094,7 @@ body {
   [data-fuaran-node-id='fl-pair-entry-head'] > *,
   [data-fuaran-node-id='fl-pb-kinds'] > *,
   [data-fuaran-node-id='fl-hp-hosts'] > *,
+  [data-fuaran-node-id='fl-run-toggle'] > *,
   [data-fuaran-node-id^='fl-prh-'] > *,
   [data-fuaran-node-id='fl-pb-groups'] > *,
   [data-fuaran-node-id='fl-console-examples'] > *,
@@ -1662,13 +1669,16 @@ body {
    it is — the default-deny effect registry working as designed, on a page whose
    whole subject is what a generated app may and may not do. */
 
-.fl-run-toggle {
-  display: flex;
-  gap: 0.25rem;
-  margin: 0 0 0.7rem;
+/* The preview's Inspect / Run pair (Phase 2078: a Node view). The active face
+   is the disabled one, drawn filled rather than faded. */
+[data-fuaran-node-id='fl-preview'] > * {
+  gap: 0.7rem;
 }
-
-.fl-run-tab {
+[data-fuaran-node-id='fl-run-toggle'] > * {
+  gap: 0.25rem;
+}
+[data-fuaran-node-id^='fl-run-tab-'] button {
+  font: inherit;
   border: 1px solid var(--fl-border);
   background: transparent;
   color: var(--fl-muted);
@@ -1677,22 +1687,60 @@ body {
   font-size: 0.78rem;
   cursor: pointer;
 }
-
-.fl-run-tab.is-active {
+[data-fuaran-node-id^='fl-run-tab-'][data-fl-active='true'] button {
   background: var(--fl-accent);
   border-color: var(--fl-accent);
   color: var(--fl-accent-fg);
   cursor: default;
+  opacity: 1;
+}
+[data-fuaran-node-id='fl-preview-empty'] {
+  color: #888;
+  font-style: italic;
 }
 
 /* The posture and the run's two records are `Node` views (Phase 2078), and the
    running app between them is the emission; the page frames the three boxes,
    and sets the data in them in mono: a `$state` key and its value, and a
    step's head (an event on a node id). */
-.fl-run {
-  display: flex;
-  flex-direction: column;
+[data-fuaran-node-id='fl-run'] > * {
   gap: 0.7rem;
+}
+/* The posture's two badges and the records' titles keep the type they had as
+   HTML: mono, small, the titles muted and tracked. */
+[data-fuaran-node-id='fl-run-posture'] .fuaran-badge {
+  font-family: var(--ds-font-mono);
+  font-size: 0.72rem;
+  font-weight: 400;
+  border-radius: 999px;
+  padding: 0.12rem 0.55rem;
+  border: 1px solid var(--fl-border);
+}
+[data-fuaran-node-id='fl-run-posture-yes'] .fuaran-badge {
+  color: var(--fuaran-tone-positive-fg, #2f6b4f);
+  background: var(--fuaran-tone-positive-bg, #e2ece4);
+}
+[data-fuaran-node-id='fl-run-posture-no'] .fuaran-badge {
+  color: var(--fl-error-fg);
+  background: var(--fl-error-bg);
+}
+[data-fuaran-node-id='fl-run-state-title'],
+[data-fuaran-node-id='fl-run-journal-title'] {
+  font-family: var(--ds-font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--fl-muted);
+}
+[data-fuaran-node-id='fl-run-state-empty'],
+[data-fuaran-node-id='fl-run-journal-empty'] {
+  font-size: 0.78rem;
+}
+/* The Source card's Copy: small, quiet, the page's own face. */
+[data-fuaran-node-id='fl-ps-copy'] > .fuaran-button {
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--fl-muted);
 }
 .fl-run-surface,
 [data-fuaran-node-id='fl-run-state'],

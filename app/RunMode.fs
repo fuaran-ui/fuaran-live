@@ -277,7 +277,7 @@ let private role (name: string) : Node<'Msg> -> Node<'Msg> =
           Role = Some(AriaRole.Custom name) }
   )
 
-let private column (id: string) (gap: int) (children: Node<unit> list) : Node<unit> =
+let private column (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
   Fuaran.box
     id
     { Defaults.box with
@@ -285,7 +285,7 @@ let private column (id: string) (gap: int) (children: Node<unit> list) : Node<un
         Children = children }
 
 /// The live `$state` map — the bounded algebra's whole memory, on screen.
-let private statePanel (state: State) : Node<unit> =
+let private statePanel (state: State) : Node<'msg> =
   let entries = state.Program.Store.State |> Map.toList
 
   column
@@ -313,7 +313,7 @@ let private statePanel (state: State) : Node<unit> =
 /// about it. A denial is shown as a first-class outcome rather than an error,
 /// because it IS one: the host declining a capability is the default-deny
 /// posture working, not the app breaking.
-let private stepLines (record: StepRecord) : Node<unit> list =
+let private stepLines (record: StepRecord) : Node<'msg> list =
   let at (part: string) (i: int) =
     sprintf "fl-run-step-%d-%s-%d" record.Seq part i
 
@@ -335,7 +335,7 @@ let private stepLines (record: StepRecord) : Node<unit> list =
       Fuaran.text (at "diagnostic" i) ("inert · " + d)
       |> Node.withRole StyleRole.Caption ]
 
-let private journal (state: State) : Node<unit> =
+let private journal (state: State) : Node<'msg> =
   column
     "fl-run-journal"
     4
@@ -355,7 +355,7 @@ let private journal (state: State) : Node<unit> =
 /// The one-line statement of what this host will and will not do, shown above
 /// the running app so the posture is legible BEFORE a denial appears rather
 /// than only after one.
-let posture: Node<unit> =
+let posture<'msg> : Node<'msg> =
   Fuaran.box
     "fl-run-posture"
     { Defaults.box with
@@ -369,5 +369,5 @@ let posture: Node<unit> =
             |> Node.withTone ToneVariant.Warning ] }
 
 /// The run's two records, below the running app: its store and its journal.
-let records (state: State) : Node<unit> =
+let records (state: State) : Node<'msg> =
   column "fl-run-records" 10 [ statePanel state; journal state ]

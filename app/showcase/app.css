@@ -1451,143 +1451,24 @@ body.rcv {
 }
 
 /* ============================================================================
-   The Pandas Dashboard (pn-) – four lines of Python, a serverless dashboard.
+   The Pandas Dashboard – four lines of Python, a serverless dashboard.
    ========================================================================= */
 
-.pn-split {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-@media (min-width: 860px) {
-  .pn-split {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-.pn-cell-pane,
-.pn-render-pane {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-/* Notebook cell. */
-.pn-cell-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.pn-cell-tag,
-.pn-render-tag {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.pn-run-row {
-  margin-top: 0.6rem;
-  display: flex;
-}
-
-.pn-run-btn {
-  min-height: 2.75rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-accent, #3358d4);
-  color: #fff;
-  border-color: transparent;
-  font-size: 0.88rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0 1rem;
-}
-.pn-run-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.pn-cell {
-  box-sizing: border-box;
-  width: 100%;
-  border: var(--ds-border);
-  border-left: 3px solid var(--fuaran-color-accent, #3358d4);
-  border-radius: 0.5rem;
-  padding: 0.7rem 0.85rem;
-  background: #0f1622;
-  color: #d6e2f0;
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  line-height: 1.55;
-  resize: vertical;
-  tab-size: 4;
-}
-.pn-progress {
-  font-size: 0.82rem;
-  color: var(--fuaran-color-accent, #3358d4);
-  font-family: var(--ds-font-mono);
-}
-.pn-err {
-  font-size: 0.8rem;
-  color: var(--fuaran-color-critical, #c8452f);
-  background: #fbe8e5;
-  border-radius: 0.4rem;
-  padding: 0.5rem 0.7rem;
-  overflow-x: auto;
-}
-
-/* Rendered dashboard. */
-.pn-stage {
+/* The cell's own output sits on the elevated card the other compute pages use. */
+[data-pn-stage] > * {
   box-sizing: border-box;
   min-width: 0;
+  min-height: 8rem;
   border: var(--ds-border);
   border-radius: 0.75rem;
   padding: 1rem;
   background: var(--fuaran-color-elevated, #fff);
-  min-height: 10rem;
+  color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.pn-stage * {
-  box-sizing: border-box;
-}
-.pn-empty {
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  font-size: 0.9rem;
-}
-
-/* Op ticker. */
-.pn-ticker {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.8rem 1rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-}
-.pn-ticker-head {
-  font-weight: 600;
-  font-size: 0.9rem;
-  margin-bottom: 0.4rem;
-}
-.pn-ops {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.pn-op code {
+[data-fuaran-node-id='pn-cell-form'] textarea {
   font-family: var(--ds-font-mono);
   font-size: 0.8rem;
-  color: #226844;
-}
-
-/* Wire drawer. */
-.pn-wire > summary {
-  cursor: pointer;
-  font-size: 0.88rem;
-  color: var(--fuaran-color-accent, #3358d4);
 }
 
 /* ============================================================================
@@ -2199,7 +2080,7 @@ body.rcv {
 }
 
 /* ── The Scenario Desk (2759): the desk, who reads what, the view as data ── */
-.sd-desk {
+[data-fuaran-node-id='sd-desk'] {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2209,68 +2090,9 @@ body.rcv {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.sd-split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-  gap: 1rem;
-  align-items: start;
-  margin-top: 1rem;
-}
-.sd-empty {
-  border: 1px dashed var(--fuaran-color-border, #c9ced4);
-  border-radius: 0.75rem;
-  padding: 1rem;
-}
-.sd-empty-heading {
-  margin-top: 0;
-  font-weight: 600;
-}
-.sd-subhead {
-  margin: 0.8rem 0 0.3rem;
-  font-size: 0.85rem;
-}
-.sd-readers {
-  margin: 0;
-  padding-left: 1.2rem;
-  font-size: 0.85rem;
-}
-.sd-readers code {
-  font-family: var(--ds-font-mono);
-}
-.sd-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.8rem;
-}
-.sd-button {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.sd-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.sd-paste {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 6rem;
-  margin: 0.8rem 0 0.5rem;
+[data-fuaran-node-id='sd-paste-form'] textarea {
   font-family: var(--ds-font-mono);
   font-size: 0.75rem;
-}
-.sd-match {
-  font-weight: 600;
-}
-.sd-differs,
-.sd-refusal {
-  color: var(--fuaran-color-critical, #b42318);
 }
 
 /* ── The curve you can drag (2761): the control, the method switch, the knots ──

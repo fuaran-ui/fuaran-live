@@ -202,6 +202,15 @@ let private undoGridManifest: ChildManifest =
     [ pageKind "undo-grid/publish" Shape.Signal false []
       pageKind "undo-grid/records" Shape.Stream false [ "record" ] ]
 
+let private scenarioDeskManifest: ChildManifest =
+  pageManifest
+    "scenario-desk"
+    [ pageKind "scenario-desk/copy" Shape.Signal false []
+      pageKind "scenario-desk/stores" Shape.Stream false [ "read" ] ]
+
+let private pandasManifest: ChildManifest =
+  pageManifest "pandas" [ pageKind "pandas/run-cell" Shape.Stream false [ "progress"; "ok"; "err" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -631,7 +640,7 @@ let pages: Page list =
       None
       false
       "Move a parameter and watch two scenarios of one plan diverge line by line, with the sites that read it named. Then sort and filter the table and copy the view as one pipeline: pasted back, it gives the same rows, byte for byte."
-      (legacy (fun () -> importValueDynamic ScenarioDesk.page))
+      (child scenarioDeskManifest (fun () -> importValueDynamic ScenarioDesk.childBody))
     page
       "pivot-sandbox"
       "The Pivot Sandbox"
@@ -671,7 +680,7 @@ let pages: Page list =
       None
       false
       "Four lines of Python in the browser – real pandas – and a serverless interactive dashboard appears, patched by ops on re-run."
-      (legacy (fun () -> importValueDynamic Pandas.page))
+      (child pandasManifest (fun () -> importValueDynamic Pandas.childBody))
     page
       "seeded-reproducibility"
       "Seeded Reproducibility Lab"

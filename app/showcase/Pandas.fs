@@ -17,6 +17,10 @@ module Fuaran.Showcase.Pandas
 //  lineage) and shows the op ticker – the UI is PATCHED, not re-rendered. That is
 //  what separates this from a Streamlit server that re-runs the whole script.
 //
+//  Since Phase 3186 the page is a pure component: a run of the cell is a declared
+//  stream (its progress, then its wire or its error), held only while the run is
+//  in flight, and nothing downloads the runtime until the visitor presses Run.
+//
 //  Honest scope: pandas + the package + the authoring + the decode + the tree-diff
 //  all run for real, client-side. Pyodide's cold start (~10 MB CPython + pandas) is
 //  lazy and behind the Run button; heavy workloads are slow in-browser – the honesty
@@ -27,10 +31,10 @@ module Fuaran.Showcase.Pandas
 // ============================================================================
 
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.MVU
+open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.Ops.Types
 
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -79,177 +83,243 @@ type private Phase =
   | Ready
   | Failed
 
-[<ReactComponent>]
-let private PandasView () : ReactElement =
-  let code, setCode = React.useState (defaultCell ())
-  let phase, setPhase = React.useState Phase.Idle
-  let progress, setProgress = React.useState ""
-  let tree, setTree = React.useState (None: Node<obj> option)
-  let ops, setOps = React.useState ([]: TreeOp<obj> list)
-  let wire, setWire = React.useState ""
-  let err, setErr = React.useState ""
-  let ranOnce, setRanOnce = React.useState false
-  // How many times the cell has produced a tree. An empty op script means two
-  // different things and the ticker must not conflate them: on run 1 there was no
-  // previous tree to diff against, and on any later run it means the re-run derived
-  // a BYTE-IDENTICAL tree – which is the id derivation's headline property, not a
-  // first render. (Reachable in one click: re-run the cell unedited.)
-  let runs, setRuns = React.useState 0
+type private Model =
+  {
+    Code: string
+    Phase: Phase
+    Progress: string
+    Tree: Node<obj> option
+    Ops: TreeOp<obj> list
+    Wire: string
+    Err: string
+    /// How many times the cell has produced a tree. An empty op script means two
+    /// different things and the ticker must not conflate them: on run 1 there was
+    /// no previous tree to diff against, and on any later run it means the re-run
+    /// derived a BYTE-IDENTICAL tree – which is the id derivation's headline
+    /// property, not a first render. (Reachable in one click: re-run the cell
+    /// unedited.)
+    Runs: int
+    /// Which press of Run is in flight: it keys the run's stream, so each press
+    /// is its own subscription.
+    Started: int
+  }
 
-  let run () : unit =
-    setPhase Phase.Running
-    setErr ""
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetCode of string
+  | Run
+  | Progress of string
+  | Emitted of wire: string
+  | Failed of string
+  | NoOp
 
-    runCellCb
-      code
-      (fun msg -> setProgress msg)
-      (fun w ->
-        match Decode.decodeNodeObj w with
-        | Error e ->
-          setErr (sprintf "%s at %s – %s" e.Code e.Path e.Message)
-          setPhase Phase.Failed
-        | Ok node ->
-          let derived =
-            match tree with
-            | Some prev -> Diff.diffBatched prev node
-            | None -> []
+[<RequireQualifiedAccess>]
+type private PandasResource =
+  /// One run of the cell on the in-browser Python host: its progress lines,
+  /// then the wire it emitted or the error it raised.
+  | RunCell of code: string
 
-          // `diffBatched` wraps its op-script in a top-level `Batch`;
-          // flatten it so the ticker lists each individual patch op.
-          let flat =
-            derived
-            |> List.collect (fun op ->
-              match op with
-              | TreeOp.Batch xs -> xs
-              | _ -> [ op ])
+let private startResource (_key: ResourceKey) (res: PandasResource) : Started<Msg> =
+  match res with
+  | PandasResource.RunCell code ->
+    { Invocation =
+        { Kind = "pandas/run-cell"
+          Args = None
+          Destination = Local }
+      Start =
+        fun emit ->
+          runCellCb
+            code
+            (fun line -> emit "progress" (Msg.Progress line))
+            (fun wire -> emit "ok" (Msg.Emitted wire))
+            (fun e -> emit "err" (Msg.Failed e))
 
-          setOps flat
-          setTree (Some node)
-          setWire w
-          setRuns (runs + 1)
-          setRanOnce true
-          setPhase Phase.Ready)
-      (fun e ->
-        setErr e
-        setPhase Phase.Failed)
+          // The host has no way to stop a run part-way; leaving the page drops
+          // the subscription, and the run's late answer with it.
+          { new System.IDisposable with
+              member _.Dispose() = () } }
 
-  let isRunning = phase = Phase.Running
+let private init (_flags: string) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
+  { Code = defaultCell ()
+    Phase = Phase.Idle
+    Progress = ""
+    Tree = None
+    Ops = []
+    Wire = ""
+    Err = ""
+    Runs = 0
+    Started = 0 },
+  []
+
+let private update (msg: Msg) (model: Model) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.SetCode code -> { model with Code = code }, []
+  | Msg.Run when model.Phase = Phase.Running -> model, []
+  | Msg.Run ->
+    { model with
+        Phase = Phase.Running
+        Err = ""
+        Started = model.Started + 1 },
+    []
+  | Msg.Progress line -> { model with Progress = line }, []
+  | Msg.Emitted w ->
+    match Decode.decodeNodeObj w with
+    | Error e ->
+      { model with
+          Err = sprintf "%s at %s – %s" e.Code e.Path e.Message
+          Phase = Phase.Failed },
+      []
+    | Ok node ->
+      let derived =
+        match model.Tree with
+        | Some prev -> Diff.diffBatched prev node
+        | None -> []
+
+      // `diffBatched` wraps its op-script in a top-level `Batch`;
+      // flatten it so the ticker lists each individual patch op.
+      let flat =
+        derived
+        |> List.collect (fun op ->
+          match op with
+          | TreeOp.Batch xs -> xs
+          | _ -> [ op ])
+
+      { model with
+          Ops = flat
+          Tree = Some node
+          Wire = w
+          Runs = model.Runs + 1
+          Phase = Phase.Ready },
+      []
+  | Msg.Failed e ->
+    { model with
+        Err = e
+        Phase = Phase.Failed },
+    []
+  | Msg.NoOp -> model, []
+
+/// The run in flight, and only while it is: nothing reaches the host until the
+/// visitor presses Run, so the runtime is never downloaded unasked.
+let private resources (model: Model) : Map<ResourceKey, PandasResource> =
+  if model.Phase = Phase.Running then
+    Map.ofList [ ResourceKey [ "run"; string model.Started ], PandasResource.RunCell model.Code ]
+  else
+    Map.empty
+
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+let private pane (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private pageView (model: Model) : Node<Msg> =
+  let isRunning = model.Phase = Phase.Running
 
   let cellPane =
-    Html.div
-      [ prop.className "pn-cell-pane"
-        prop.children
-          [ Html.div
-              [ prop.className "pn-cell-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className "pn-cell-tag"
-                        prop.text "In [1]: Python – pandas, in your browser" ] ] ]
-            Html.textarea
-              [ prop.className "pn-cell"
-                prop.value code
-                prop.rows 8
-                prop.onChange (fun (v: string) -> setCode v) ]
-            Html.div
-              [ prop.className "pn-run-row"
-                prop.children
-                  [ Html.button
-                      [ prop.className "pn-run-btn"
-                        prop.disabled isRunning
-                        prop.text (
-                          match phase with
-                          | Phase.Running -> "Running…"
-                          | _ when ranOnce -> "Re-run ▸"
-                          | _ -> "Run ▸"
-                        )
-                        prop.onClick (fun _ -> run ()) ] ] ]
-            (match phase with
-             | Phase.Running -> Html.div [ prop.className "pn-progress"; prop.text ("● " + progress) ]
-             | Phase.Failed -> Html.div [ prop.className "pn-err"; prop.children [ Html.code [ prop.text err ] ] ]
-             | _ -> Html.none) ] ]
+    pane
+      "pn-cell-pane"
+      [ Fuaran.form
+          "pn-cell-form"
+          { Defaults.form with
+              SubmitLabel =
+                TextSource.Literal(
+                  match model.Phase with
+                  | Phase.Running -> "Running…"
+                  | _ when model.Runs > 0 -> "Re-run ▸"
+                  | _ -> "Run ▸"
+                )
+              OnSubmit = Action.dispatch Msg.Run
+              Disabled = (if isRunning then Some(Binding.Static(Some true)) else None)
+              Fields =
+                [ { Id = "pn-cell"
+                    Label = TextSource.Literal "In [1]: Python – pandas, in your browser"
+                    Kind =
+                      FormFieldKind.textAreaControl (Binding.Static(Some model.Code), 8, Msg.SetCode >> Action.dispatch)
+                    Required = false
+                    Help = None
+                    Rule = None
+                    Affordance = None } ] }
+        match model.Phase with
+        | Phase.Running -> caption "pn-progress" ("● " + model.Progress)
+        | Phase.Failed -> Fuaran.codeBlock "pn-err" "text" model.Err |> Node.withTone ToneVariant.Critical
+        | _ -> () ]
 
   let renderedPane =
-    Html.div
-      [ prop.className "pn-render-pane"
-        prop.children
-          [ Html.span
-              [ prop.className "pn-render-tag"
-                prop.text "Out [1]: the dashboard (rendered from the wire the cell emitted)" ]
-            Html.div
-              [ prop.className "pn-stage"
-                prop.children
-                  [ match tree with
-                    | Some node -> Render.renderWithSources BindingResolver.empty ignore node |> Rendered.toReact
-                    | None ->
-                      Html.div
-                        [ prop.className "pn-empty"
-                          prop.text
-                            "Run the cell – the first click downloads CPython + pandas (~10 MB) and installs fuaran-ui, then renders." ] ] ] ] ]
+    pane
+      "pn-render-pane"
+      [ caption "pn-render-tag" "Out [1]: the dashboard (rendered from the wire the cell emitted)"
+        Fuaran.box
+          "pn-stage"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+              Children =
+                [ match model.Tree with
+                  | Some node -> Node.mapMsg (fun (_: obj) -> Msg.NoOp) node
+                  | None ->
+                    caption
+                      "pn-empty"
+                      "Run the cell – the first click downloads CPython + pandas (~10 MB) and installs fuaran-ui, then renders." ] }
+        |> Node.withExtraAttribute "data-pn-stage" "true" ]
 
   let ticker =
-    if not ranOnce then
-      Html.none
-    else
-      Html.div
-        [ prop.className "pn-ticker"
-          prop.children
-            [ Html.div
-                [ prop.className "pn-ticker-head"
-                  prop.text (
-                    if List.isEmpty ops && runs <= 1 then
-                      "Op ticker – first render (the whole tree was emitted)"
-                    elif List.isEmpty ops then
-                      "Op ticker – no ops: the re-run derived an identical tree, so there was nothing to patch"
-                    else
-                      sprintf "Op ticker – the UI was PATCHED with %d op(s), not re-rendered" (List.length ops)
-                  ) ]
-              (if List.isEmpty ops then
-                 Html.none
-               else
-                 Html.ul
-                   [ prop.className "pn-ops"
-                     prop.children
-                       [ for op in ops ->
-                           Html.li
-                             [ prop.className "pn-op"
-                               prop.children [ Html.code [ prop.text (opSummary op) ] ] ] ] ]) ] ]
+    [ if model.Runs > 0 then
+        Fuaran.heading
+          "pn-ticker-head"
+          { Defaults.heading with
+              Level = 4
+              Text =
+                TextSource.Literal(
+                  if List.isEmpty model.Ops && model.Runs <= 1 then
+                    "Op ticker – first render (the whole tree was emitted)"
+                  elif List.isEmpty model.Ops then
+                    "Op ticker – no ops: the re-run derived an identical tree, so there was nothing to patch"
+                  else
+                    sprintf "Op ticker – the UI was PATCHED with %d op(s), not re-rendered" (List.length model.Ops)
+                ) }
+
+        if not (List.isEmpty model.Ops) then
+          Fuaran.codeBlock "pn-ops" "text" (model.Ops |> List.map opSummary |> String.concat "\n") ]
 
   let wireDrawer =
-    if wire = "" then
-      Html.none
-    else
-      Html.details
-        [ prop.className "pn-wire"
-          prop.children
-            [ Html.summary [ prop.text "The wire JSON your cell emitted – paste it into any Fuaran host" ]
-              Html.pre [ prop.className "wire-json"; prop.children [ Html.code [ prop.text wire ] ] ] ] ]
+    [ if model.Wire <> "" then
+        Exhibit.wireDrawerTree "pn-wire" "The wire JSON your cell emitted – paste it into any Fuaran host" model.Wire ]
 
   let honesty =
-    Exhibit.honesty
+    Exhibit.honestyMarkdownTree
+      "px-honesty-pandas"
       "Four lines, no server"
-      [ Html.li
-          [ prop.text
-              "Everything runs in your browser: real CPython and pandas via Pyodide compute over the bundled CSV, the published fuaran-ui package — installed here with micropip, the same release you get from PyPI — authors a Fuaran tree, and the F# host decodes the canonical wire and renders it. No server re-runs your script; Streamlit's model is exactly the thing this replaces." ]
-        Html.li
-          [ prop.text
-              "Re-run with a change and the page derives the real structural tree-diff between the old tree and the new one, then shows the op ticker: the UI is patched with a handful of typed operations, not re-rendered. That is the difference between an artefact that is data and a script that re-executes." ]
-        Html.li
-          [ prop.text
-              "Honest limits: Pyodide's cold start and heavy pandas workloads are slow in-browser, so this demo sizes its data to feel instant. Neither limit is the language's — run pip install fuaran-ui in your own environment and these same four lines author the same tree over as much data as your machine will hold." ]
-        Html.li
-          [ prop.children
-              [ Html.text "The wire the cell emitted is your app – the same bytes any conformant host renders, the "
-                Html.a [ prop.href "#/pillar/wire"; prop.text "one-wire-many-worlds" ]
-                Html.text " thesis, authored from a notebook." ] ] ]
+      [ "Everything runs in your browser: real CPython and pandas via Pyodide compute over the bundled CSV, the published fuaran-ui package — installed here with micropip, the same release you get from PyPI — authors a Fuaran tree, and the F# host decodes the canonical wire and renders it. No server re-runs your script; Streamlit's model is exactly the thing this replaces."
+        "Re-run with a change and the page derives the real structural tree-diff between the old tree and the new one, then shows the op ticker: the UI is patched with a handful of typed operations, not re-rendered. That is the difference between an artefact that is data and a script that re-executes."
+        "Honest limits: Pyodide's cold start and heavy pandas workloads are slow in-browser, so this demo sizes its data to feel instant. Neither limit is the language's — run pip install fuaran-ui in your own environment and these same four lines author the same tree over as much data as your machine will hold."
+        "The wire the cell emitted is your app – the same bytes any conformant host renders, the [one-wire-many-worlds](#/pillar/wire) thesis, authored from a notebook." ]
 
-  Exhibit.frame
-    "pn"
+  Exhibit.frameTree
+    "pandas"
     "The Pandas Dashboard"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-pandas"
       "A data scientist types a few lines of Python. A live, interactive dashboard appears beside the cell – no JavaScript written, and no server running.")
-    [ Html.div [ prop.className "pn-split"; prop.children [ cellPane; renderedPane ] ]
-      ticker
-      wireDrawer ]
+    ([ Fuaran.gridLayoutTemplated
+         "pn-split"
+         "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))"
+         { Defaults.gridLayout with
+             Children = [ cellPane; renderedPane ] } ]
+     @ ticker
+     @ wireDrawer)
     honesty
 
-let page: ReactElement = PandasView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, PandasResource, TreeView<Msg>> =
+  { Init = (fun flags -> init flags)
+    Update = (fun _ msg model -> update msg model)
+    Resources = resources
+    View = fun model -> TreeView.ofTree (pageView model) }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase (fun (_: NoEffect) -> invalidOp "the page performs no effects") startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

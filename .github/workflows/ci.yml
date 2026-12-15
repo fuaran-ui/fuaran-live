@@ -232,3 +232,13 @@ jobs:
       # against the running gallery; see gates/smoke/showcase.spec.ts.
       - name: Showcase page-load gate
         run: pnpm run smoke:showcase
+
+      # Phase 2078 — the playground behaviour gate. Builds the playground
+      # (dist/) and drives it as a visitor does, with no key and no network
+      # call: the theme, the keyless demo run, an example, every Source tab, the
+      # Editor, Run mode, the Console, the pattern bank, the host preview, a
+      # permalink, both `?live=` windows and a keyboard-opened disclosure, at
+      # 1024 px and 390 px, plus text contrast in both themes. It asserts what a
+      # reader sees, never a class name; see gates/smoke/playground.spec.ts.
+      - name: Playground behaviour gate
+        run: pnpm run smoke:playground

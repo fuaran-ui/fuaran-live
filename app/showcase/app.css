@@ -1655,6 +1655,20 @@ body.rcv {
 [data-ch-row] > * {
   align-items: center;
 }
+/* Each series toggle sits beside its label, both at the start of the row,
+   rather than centred in a full-width field under it. */
+[data-fuaran-node-id='ch-series'] .fuaran-form-field {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+[data-fuaran-node-id='ch-series'] .fuaran-form-label,
+[data-fuaran-node-id='ch-series'] .fuaran-form-toggle {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
 
 /* ─── The Navigator (Phase 718) ─────────────────────────────────────────────
    Edit a running app through its own wire format. The page is a Fuaran tree

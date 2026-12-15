@@ -615,7 +615,7 @@ let pages: Page list =
       None
       false
       "Every number is computed live by a transform pipeline that is itself data on the wire – edit an input, watch it recompute; open the wire, the formulas are right there."
-      (legacy (fun () -> importValueDynamic LivingSheet.page))
+      (child (ChildManifest.usingHost "living-sheet" []) (fun () -> importValueDynamic LivingSheet.childBody))
     page
       "show-your-working"
       "Show Your Working"
@@ -623,7 +623,7 @@ let pages: Page list =
       None
       true
       "Click any number on a dashboard and step through how it was computed: each step by name, the columns it leaves and the table after it, ending on the number you clicked. The computation travelled with the view."
-      (legacy (fun () -> importValueDynamic ShowYourWorking.page))
+      (child (ChildManifest.usingHost "show-your-working" []) (fun () -> importValueDynamic ShowYourWorking.childBody))
     page
       "scenario-desk"
       "The Scenario Desk"
@@ -811,6 +811,14 @@ let pageEgress
         (Fuaran.UI.Renderer.Sanitize.EgressOrigin.ExactHost "buttondown.com")
         [ Fuaran.UI.Renderer.Sanitize.EgressClass.Hyperlink ]
     )
+  | _ -> None
+
+/// A page's own derivation disclosure, laid by the shell over its render policy
+/// only while that page is the route: Show Your Working's headline figures carry
+/// the renderer's "How this was computed" (`RenderPolicy.DerivationTrace`).
+let pageDerivationTrace (id: string) : Fuaran.UI.Renderer.DerivationTracePolicy option =
+  match id with
+  | "show-your-working" -> Some(Fuaran.UI.Renderer.DerivationTracePolicy.Show Exhibit.derivationRowLimit)
   | _ -> None
 
 /// The evaluation destination, a pure-Fuaran MVU child outside the pillar index.

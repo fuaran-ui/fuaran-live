@@ -518,19 +518,24 @@ let private view (model: HostModel) : TreeView<HostMsg> =
             Pages.footerTree () ] }
   |> TreeView.create (routeSources model.Route)
 
-/// The shell's policy, with the active page's own egress declaration laid over
-/// it (`Registry.pageEgress`) while that page is the route. `showcaseRenderPolicy`
+/// The shell's policy, with the active page's own egress declaration and
+/// derivation disclosure laid over it (`Registry.pageEgress`,
+/// `Registry.pageDerivationTrace`) while that page is the route. `showcaseRenderPolicy`
 /// itself is never widened: leaving the page drops the declaration.
 let private configureRenderContext (ctx: Render.RenderContext<HostMsg>) : Render.RenderContext<HostMsg> =
+  let route = Map.tryFind RoutePageKey ctx.Sources.State |> Option.map unbox<string>
+
   let policy =
-    match
-      Map.tryFind RoutePageKey ctx.Sources.State
-      |> Option.bind (unbox<string> >> Registry.pageEgress)
-    with
+    match route |> Option.bind Registry.pageEgress with
     | Some declare ->
       { showcaseRenderPolicy with
           Egress = declare showcaseRenderPolicy.Egress }
     | None -> showcaseRenderPolicy
+
+  let policy =
+    match route |> Option.bind Registry.pageDerivationTrace with
+    | Some trace -> { policy with DerivationTrace = trace }
+    | None -> policy
 
   { ctx with
       Runtime = childRuntime

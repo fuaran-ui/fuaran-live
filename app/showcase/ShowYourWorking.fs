@@ -23,15 +23,17 @@ module Fuaran.Showcase.ShowYourWorking
 //  The headline figures are rendered by the shipped renderer with its own
 //  derivation disclosure switched on (`RenderPolicy.DerivationTrace`), so the
 //  "How this was computed" under each one is the renderer's, not this page's.
+//  The shell lays that policy over this page while it is the route
+//  (`Registry.pageDerivationTrace`).
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -183,7 +185,7 @@ let screenText (figure: Figure) : string =
   | Error m -> m
 
 /// How many rows of each table the stepped view and the disclosure show.
-let rowLimit: int = 12
+let rowLimit: int = Exhibit.derivationRowLimit
 
 /// How the figure was computed: the trace, with the table after every step.
 let trace (figure: Figure) : Result<Derivation.DerivationTrace, Derivation.DerivationRefusal> =
@@ -222,61 +224,76 @@ let emptyWireNote: string =
 
 // ─── drawing a stage ─────────────────────────────────────────────────────────
 
+type private Model = { Selected: string option; Stage: int }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Choose of id: string
+  | Stage of index: int
+  | NoOp
+
+let private init (_flags: string) : Model * Fuaran.MVU.Step<Msg, NoEffect> list = { Selected = None; Stage = 0 }, []
+
+let private update (msg: Msg) (model: Model) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.Choose id -> { Selected = Some id; Stage = 0 }, []
+  | Msg.Stage index -> { model with Stage = index }, []
+  | Msg.NoOp -> model, []
+
 let private cellText (c: Cell) : string =
   match BindingResolver.cellToText c with
   | Ok text -> text
   | Error _ -> ""
 
-let private schemaColumns (schema: SchemaKnowledge) : ReactElement =
-  Html.ul
-    [ prop.className "syw-columns"
-      prop.children
-        [ for c in SchemaWalk.columns schema ->
-            Html.li
-              [ prop.className "syw-column"
-                prop.children
-                  [ Html.code [ prop.text c.Name ]
-                    match c.Type with
-                    | Some t -> Html.span [ prop.className "syw-column-type"; prop.text (ColumnType.tag t) ]
-                    | None -> Html.none ] ] ] ]
+let private subhead (id: string) (text: string) : Node<Msg> =
+  Fuaran.heading
+    id
+    { Defaults.heading with
+        Level = 5
+        Text = TextSource.Literal text }
 
-let private stageTable (table: Derivation.StageTable) : ReactElement =
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+let private schemaColumns (schema: SchemaKnowledge) : Node<Msg> =
+  Fuaran.table
+    "syw-columns"
+    { Defaults.table<Msg> with
+        Headers = [ "column"; "type" ] |> List.map TextSource.Literal
+        Rows =
+          [ for c in SchemaWalk.columns schema ->
+              [ TextSource.Literal c.Name
+                TextSource.Literal(c.Type |> Option.map ColumnType.tag |> Option.defaultValue "") ] ] }
+
+let private stageTable (table: Derivation.StageTable) : Node<Msg> list =
   let names = Table.columnNames table.Rows
-
   let columns = names |> List.choose (fun n -> Table.tryColumn n table.Rows)
-
   let shown = Table.rowCount table.Rows
 
-  Html.div
-    [ prop.className "syw-table-wrap"
-      prop.children
-        [ Html.p
-            [ prop.className "syw-rowcount"
-              prop.text (
-                if shown < table.RowCount then
-                  sprintf "%d rows; the first %d shown" table.RowCount shown
-                elif table.RowCount = 1 then
-                  "1 row"
-                else
-                  sprintf "%d rows" table.RowCount
-              ) ]
-          Html.table
-            [ prop.className "syw-table"
-              prop.children
-                [ Html.thead [ Html.tr [ for n in names -> Html.th [ prop.scope "col"; prop.text n ] ] ]
-                  Html.tbody
-                    [ for i in 0 .. shown - 1 ->
-                        Html.tr
-                          [ for col in columns -> Html.td [ prop.text (cellText (Fuaran.Core.Column.cell i col)) ] ] ] ] ] ] ]
+  [ caption
+      "syw-rowcount"
+      (if shown < table.RowCount then
+         sprintf "%d rows; the first %d shown" table.RowCount shown
+       elif table.RowCount = 1 then
+         "1 row"
+       else
+         sprintf "%d rows" table.RowCount)
+    Fuaran.table
+      "syw-table"
+      { Defaults.table<Msg> with
+          Headers = names |> List.map TextSource.Literal
+          Rows =
+            [ for i in 0 .. shown - 1 ->
+                [ for col in columns -> TextSource.Literal(cellText (Fuaran.Core.Column.cell i col)) ] ] } ]
 
-let private stageBody (stage: Derivation.DerivationStage) : ReactElement list =
-  [ Html.h5 [ prop.className "syw-subhead"; prop.text "Columns after it" ]
+let private stageBody (stage: Derivation.DerivationStage) : Node<Msg> list =
+  [ subhead "syw-columns-head" "Columns after it"
     schemaColumns stage.Schema
-    Html.h5 [ prop.className "syw-subhead"; prop.text "The table after it" ]
+    subhead "syw-table-head" "The table after it"
     match stage.Table with
-    | Some(Ok table) -> stageTable table
-    | Some(Error refusal) -> Html.p [ prop.className "syw-refusal"; prop.text refusal ]
-    | None -> Html.none ]
+    | Some(Ok table) -> yield! stageTable table
+    | Some(Error refusal) -> Fuaran.text "syw-stage-refusal" refusal |> Node.withTone ToneVariant.Critical
+    | None -> () ]
 
 /// One entry of the step list: index 0 is the input, index `i` the `i`th step.
 let private stageName (t: Derivation.DerivationTrace) (index: int) : string =
@@ -291,206 +308,201 @@ let private stageName (t: Derivation.DerivationTrace) (index: int) : string =
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-let private disclosurePolicy: RenderPolicy =
-  { RenderPolicy.defaults with
-      DerivationTrace = DerivationTracePolicy.Show rowLimit }
+let private chooser (selected: string option) (id: string) (figure: Figure) (label: string) : Node<Msg> =
+  let spec =
+    { Defaults.button with
+        Label = TextSource.Literal label
+        Tooltip = Some(TextSource.Literal("Show the working for " + figure.Label + ": " + screenText figure))
+        OnClick = Action.dispatch (Msg.Choose figure.Id) }
 
-/// A headline figure, rendered by the shipped renderer with its derivation
-/// disclosure on.
-let private renderHeadline (figure: Figure) : ReactElement =
-  let n = node figure
+  if selected = Some figure.Id then
+    Fuaran.primaryButton id spec
+  else
+    Fuaran.secondaryButton id spec
 
-  Render.render
-    { Render.RenderContext.create BindingResolver.empty ignore n with
-        Runtime = Exhibit.runtime
-        Policy = disclosurePolicy }
-    n
-  |> Rendered.toReact
+let private navButton (id: string) (label: string) (enabled: bool) (index: int) : Node<Msg> =
+  Fuaran.secondaryButton
+    id
+    { Defaults.button with
+        Label = TextSource.Literal label
+        Disabled = (if enabled then None else Some(Binding.Static(Some true)))
+        OnClick = Action.dispatch (Msg.Stage index) }
 
-[<ReactComponent>]
-let private ShowYourWorkingView () : ReactElement =
-  let selected, setSelected = React.useState (None: string option)
-  let stage, setStage = React.useState 0
+let private group (id: string) (orientation: Orientation) (gap: int) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(orientation, (orientation = Orientation.Horizontal), Some gap)
+        Role = BoxRole.Group
+        Children = children }
 
-  let choose (id: string) =
-    setSelected (Some id)
-    setStage 0
-
+let private pageView (model: Model) : Node<Msg> =
+  let selected = model.Selected
   let chosen = selected |> Option.bind figureById
 
-  let chooser (figure: Figure) (content: ReactElement list) (className: string) =
-    let on = selected = Some figure.Id
-
-    Html.button
-      [ prop.className (if on then className + " syw-chosen" else className)
-        prop.ariaPressed on
-        prop.ariaLabel ("Show the working for " + figure.Label + ": " + screenText figure)
-        prop.onClick (fun _ -> choose figure.Id)
-        prop.children content ]
-
   let headlinePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "syw-headline-panel"
       "The dashboard"
       "Four figures over the same twelve orders. Each is a Metric whose value is a pipeline in the tree. Under each, the renderer's own disclosure lists the steps; the button above it opens the stepped view below."
-      [ Html.div
-          [ prop.className "syw-headlines"
-            prop.children
-              [ for f in figures |> List.filter (fun f -> f.Group = "headline") ->
-                  Html.div
-                    [ prop.className "syw-headline"
-                      prop.children
-                        [ Html.div [ prop.className "syw-stage"; prop.children [ renderHeadline f ] ]
-                          chooser f [ Html.text "Show the working" ] "syw-choose" ] ] ] ] ]
+      [ Fuaran.gridLayoutTemplated
+          "syw-headlines"
+          "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))"
+          { Defaults.gridLayout with
+              Children =
+                [ for f in figures |> List.filter (fun f -> f.Group = "headline") ->
+                    group
+                      ("syw-headline-" + f.Id)
+                      Orientation.Vertical
+                      8
+                      [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) (node f)
+                        chooser selected ("syw-choose-" + f.Id) f "Show the working" ]
+                    |> Node.withExtraAttribute "data-syw-headline" f.Id ] } ]
 
   let breakdownPanel =
     let cellFor region measure =
       figures
       |> List.tryFind (fun f -> f.Id = (region: string).ToLowerInvariant() + "-" + measure)
 
-    Exhibit.panel
+    let header (id: string) (text: string) : Node<Msg> =
+      Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+    Exhibit.panelTree
+      "syw-breakdown-panel"
       "By region"
       "Every cell is its own figure: the same orders, filtered to one region and totalled. Click a cell to see its working."
-      [ Html.table
-          [ prop.className "syw-breakdown"
-            prop.children
-              [ Html.thead
-                  [ Html.tr
-                      [ Html.th [ prop.scope "col"; prop.text "Region" ]
-                        Html.th [ prop.scope "col"; prop.text "Units" ]
-                        Html.th [ prop.scope "col"; prop.text "Revenue" ] ] ]
-                Html.tbody
-                  [ for region in regions ->
-                      Html.tr
-                        [ yield Html.th [ prop.scope "row"; prop.text region ]
-                          for measure in [ "units"; "revenue" ] do
-                            yield
-                              Html.td
-                                [ match cellFor region measure with
-                                  | Some f -> chooser f [ Html.text (screenText f) ] "syw-cell"
-                                  | None -> Html.none ] ] ] ] ] ]
+      [ Fuaran.gridLayoutTemplated
+          "syw-breakdown"
+          "minmax(5rem, auto) minmax(0, 1fr) minmax(0, 1fr)"
+          { Defaults.gridLayout with
+              Children =
+                [ header "syw-breakdown-region" "Region"
+                  header "syw-breakdown-units" "Units"
+                  header "syw-breakdown-revenue" "Revenue"
+                  for region in regions do
+                    Fuaran.text ("syw-row-" + region.ToLowerInvariant()) region
+
+                    for measure in [ "units"; "revenue" ] do
+                      match cellFor region measure with
+                      | Some f -> chooser selected ("syw-cell-" + f.Id) f (screenText f)
+                      | None -> () ] } ]
 
   let derivationPanel =
     match chosen with
     | None ->
-      Exhibit.panel
+      Exhibit.panelTree
+        "syw-derivation-panel"
         "How it was computed"
         ""
-        [ Html.div
-            [ prop.className "syw-empty"
-              prop.children
-                [ Html.p [ prop.className "syw-empty-heading"; prop.text emptyStateHeading ]
-                  Html.p [ prop.text emptyStateBody ] ] ] ]
+        [ Fuaran.callout
+            "syw-empty"
+            { Defaults.callout with
+                Heading = Some(TextSource.Literal emptyStateHeading)
+                Body = TextSource.Literal emptyStateBody }
+          |> Node.withTone ToneVariant.Info ]
     | Some figure ->
       match trace figure with
       | Error refusal ->
-        Exhibit.panel
+        Exhibit.panelTree
+          "syw-derivation-panel"
           ("How " + figure.Label + " was computed")
           ""
-          [ Html.p
-              [ prop.className "syw-refusal"
-                prop.text (Derivation.DerivationRefusal.describe refusal) ] ]
+          [ Fuaran.text "syw-refusal" (Derivation.DerivationRefusal.describe refusal)
+            |> Node.withTone ToneVariant.Critical ]
       | Ok t ->
         let last = List.length t.Steps
-        let at = min stage last
-
+        let at = min model.Stage last
         let current = if at = 0 then t.Input else t.Steps[at - 1].Output
 
         let stageTitle =
-          Html.h4
-            [ prop.className "syw-stage-title"
-              prop.text (
-                if at = 0 then
-                  "The input: the orders as embedded"
-                else
-                  sprintf "Step %d of %d: %s" at last (stageName t at)
-              ) ]
-
-        let stepWire =
-          if at = 0 then
-            Html.none
-          else
-            Html.pre
-              [ prop.className "syw-step-wire"
-                prop.children [ Html.code [ prop.text (Canonical.write Rendering.CrossHost t.Steps[at - 1].Wire) ] ] ]
-
-        let resultLine =
-          if at = last then
-            Html.p
-              [ prop.className "syw-result"
-                prop.text ("The one cell left is the number on the page: " + screenText figure) ]
-          else
-            Html.none
-
-        let atStart = at = 0
-        let atEnd = at = last
-
-        let nav =
-          Html.div
-            [ prop.className "syw-nav"
-              prop.children
-                [ Html.button
-                    [ prop.className "syw-nav-button"
-                      prop.disabled atStart
-                      prop.text "Previous step"
-                      prop.onClick (fun _ -> setStage (at - 1)) ]
-                  Html.button
-                    [ prop.className "syw-nav-button"
-                      prop.disabled atEnd
-                      prop.text "Next step"
-                      prop.onClick (fun _ -> setStage (at + 1)) ] ] ]
+          Fuaran.heading
+            "syw-stage-title"
+            { Defaults.heading with
+                Level = 4
+                Text =
+                  TextSource.Literal(
+                    if at = 0 then
+                      "The input: the orders as embedded"
+                    else
+                      sprintf "Step %d of %d: %s" at last (stageName t at)
+                  ) }
 
         let stepList =
-          Html.ol
-            [ prop.className "syw-steps"
-              prop.children
-                [ for i in 0..last ->
-                    Html.li
-                      [ Html.button
-                          [ prop.className (if i = at then "syw-step syw-step-on" else "syw-step")
-                            prop.custom ("aria-current", (if i = at then "step" else "false"))
-                            prop.onClick (fun _ -> setStage i)
-                            prop.text (stageName t i) ] ] ] ]
+          group
+            "syw-steps"
+            Orientation.Vertical
+            4
+            [ for i in 0..last ->
+                let spec =
+                  { Defaults.button with
+                      Label = TextSource.Literal(sprintf "%d. %s" i (stageName t i))
+                      OnClick = Action.dispatch (Msg.Stage i) }
 
-        Exhibit.panel
+                if i = at then
+                  Fuaran.primaryButton (sprintf "syw-step-%d" i) spec
+                else
+                  Fuaran.tertiaryButton (sprintf "syw-step-%d" i) spec ]
+
+        let stageView =
+          group
+            "syw-stage-view"
+            Orientation.Vertical
+            10
+            [ stageTitle
+              if at > 0 then
+                Fuaran.codeBlock "syw-step-wire" "json" (Canonical.write Rendering.CrossHost t.Steps[at - 1].Wire)
+              yield! stageBody current
+              if at = last then
+                Fuaran.text "syw-result" ("The one cell left is the number on the page: " + screenText figure)
+                |> Node.withTone ToneVariant.Success
+              group
+                "syw-nav"
+                Orientation.Horizontal
+                8
+                [ navButton "syw-prev" "Previous step" (at > 0) (at - 1)
+                  navButton "syw-next" "Next step" (at < last) (at + 1) ] ]
+
+        Exhibit.panelTree
+          "syw-derivation-panel"
           ("How " + figure.Label + " was computed")
           (sprintf
             "%d steps over the %d orders. Step through them, or pick one from the list."
             last
             (List.length orderRows))
-          [ Html.div
-              [ prop.className "syw-derivation"
-                prop.children
-                  [ stepList
-                    Html.div
-                      [ prop.className "syw-stage-view"
-                        prop.children ([ stageTitle; stepWire ] @ stageBody current @ [ resultLine; nav ]) ] ] ] ]
+          [ Fuaran.gridLayoutTemplated
+              "syw-derivation"
+              "minmax(0, 12rem) minmax(0, 1fr)"
+              { Defaults.gridLayout with
+                  Children = [ stepList; stageView ] } ]
 
   let wirePanel =
     match chosen with
     | None ->
-      Exhibit.panel
+      Exhibit.panelTree
+        "syw-wire-panel"
         "The wire it was built from"
         emptyWireNote
-        [ Html.pre
-            [ prop.className "syw-wire"
-              prop.children [ Html.code [ prop.text ordersWire ] ] ] ]
+        [ Fuaran.codeBlock "syw-wire" "json" ordersWire ]
     | Some figure ->
-      Exhibit.panel
+      Exhibit.panelTree
+        "syw-wire-panel"
         "The wire it was built from"
         (figure.Label
          + " is this node: the orders and the pipeline, in canonical bytes. There is no query anywhere else on the page.")
-        [ Html.pre
-            [ prop.className "syw-wire"
-              prop.children [ Html.code [ prop.text (CJson.encodeNode (node figure)) ] ] ]
-          Exhibit.wireDrawer "The derivation itself, as canonical bytes" (traceWire figure) ]
+        [ Fuaran.codeBlock "syw-wire" "json" (CJson.encodeNode (node figure))
+          Exhibit.wireDrawerTree "syw-trace-wire" "The derivation itself, as canonical bytes" (traceWire figure) ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "show-your-working"
     "Show Your Working"
     "Click any number on this dashboard and step through how it was computed: each step by name, the columns it leaves and the table after it. The computation travelled with the view, so the page can answer without asking anything."
     [ headlinePanel
       breakdownPanel
-      Html.div [ prop.className "syw-split"; prop.children [ derivationPanel; wirePanel ] ] ]
+      Fuaran.gridLayoutTemplated
+        "syw-split"
+        "repeat(auto-fit, minmax(min(100%, 24rem), 1fr))"
+        { Defaults.gridLayout with
+            Children = [ derivationPanel; wirePanel ] } ]
     [ Exhibit.Claim.Verified
         "Every number is a Metric whose value is a pipeline over the twelve orders in its own node. The wire panel shows that node's bytes; nothing is fetched and no model is called."
       Exhibit.Claim.Verified
@@ -500,4 +512,9 @@ let private ShowYourWorkingView () : ReactElement =
       Exhibit.Claim.Limit
         "The table is twelve rows on purpose, so every step's table fits on screen. A trace over a large table shows the first rows of each step and says how many it left out." ]
 
-let page: ReactElement = ShowYourWorkingView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun model -> TreeView.ofTree (pageView model))
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

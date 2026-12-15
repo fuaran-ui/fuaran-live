@@ -212,6 +212,11 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
   |> Node.withSurface SurfaceRole.Region
   |> Node.withAppearance Appearance.Outline
 
+/// How many rows of each table a derivation disclosure shows: Show Your
+/// Working's stepped view, and the renderer's own disclosure the shell switches
+/// on over that page (`Registry.pageDerivationTrace`).
+let derivationRowLimit: int = 12
+
 /// A self-contained HTML document a page projects (an email digest), shown as
 /// the bytes its recipient receives. The renderer's inline-document `Embed`
 /// would isolate and draw it, but under this site's Trusted Types policy the

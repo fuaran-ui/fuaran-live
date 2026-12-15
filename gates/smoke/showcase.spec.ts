@@ -205,3 +205,60 @@ test('the top bar: the current item is readable in both themes and the page keep
   }
   expect(await worstContrast(current), 'light').toBeGreaterThanOrEqual(4.5);
 });
+
+// The site's own look, where the renderer's defaults are a different design: a
+// "chrome" surface paints a band behind the title, a caption is italic, a link
+// is underlined, a section draws a frame. None of those is a crash, so nothing
+// above sees one arrive.
+test('the page frame keeps the site’s own type and ground', async ({ page }) => {
+  const look = (id: string, inner = '') =>
+    page
+      .locator(`[data-fuaran-node-id='${id}']${inner}`)
+      .first()
+      .evaluate((e) => {
+        const c = getComputedStyle(e);
+        return {
+          background: c.backgroundColor,
+          border: c.borderTopWidth,
+          style: c.fontStyle,
+          line: c.textDecorationLine,
+          size: c.fontSize,
+        };
+      });
+  const clear = 'rgba(0, 0, 0, 0)';
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/index.html#/');
+    for (const id of ['ds-topbar', 'ds-nav', 'ds-header', 'ds-footer'])
+      expect((await look(id)).background, `${id} has no band behind it`).toBe(clear);
+    const header = await look('ds-header', ' > *');
+    expect([header.background, header.border], 'the title is not boxed').toEqual([clear, '0px']);
+    expect((await look('ds-brand-tagline', ' p')).style).toBe('normal');
+    expect((await look('ds-footer-credit', ' p')).style).toBe('normal');
+    expect((await look('ds-brand-word', ' a')).line).toBe('none');
+    expect((await look('ds-nav-value', ' a')).line).toBe('none');
+    // The wordmark, the badge and the theme toggle share one line at any width.
+    const middle = async (id: string) => {
+      const box = (await page.locator(`[data-fuaran-node-id='${id}']`).boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    expect(Math.abs((await middle('ds-brand')) - (await middle('ds-theme-toggle')))).toBeLessThan(
+      12,
+    );
+    // A card is one target: a click anywhere on it follows its link.
+    // Pressed with the pointer already over it, because the hover style is what
+    // could shrink the link that covers the card.
+    const text = page.locator("[data-fuaran-node-id='ds-pcb-wire']");
+    await text.scrollIntoViewIfNeeded();
+    const at = (await text.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.waitForTimeout(300);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page).toHaveURL(/#\/pillar\/wire$/);
+  }
+  await page.goto('/index.html#/demo/embedded');
+  const honesty = await look('px-honesty-embedded');
+  expect(honesty.background, 'the honesty section is not a box').toBe(clear);
+  expect((await look('eb-frames-panel-note', ' p')).style).toBe('normal');
+});

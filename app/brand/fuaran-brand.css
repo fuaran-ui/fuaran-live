@@ -424,6 +424,14 @@
   --fuaran-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
 }
 
+/* A browser gives form controls their own typeface; the site has one. */
+.fuaran-button,
+.fuaran-input,
+.fuaran-textarea,
+.fuaran-select select {
+  font-family: inherit;
+}
+
 /* ─── 5. Brand components ──────────────────────────────────────────────────
    The lockup + theme toggle, defined once. Class names continue the .ds-*
    vocabulary the live surfaces already use; fuaran-ui.io's masthead adopts

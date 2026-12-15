@@ -35,6 +35,7 @@ body {
 
 /* A box's node id is on its wrapper; the flex row is the element inside it. */
 [data-fuaran-node-id='ds-topbar'] > .fuaran-layout-stack {
+  flex-direction: row;
   align-items: center;
   gap: 0.55rem 0.75rem;
 }
@@ -46,12 +47,30 @@ body {
 }
 
 [data-fuaran-node-id='ds-brand'] > .fuaran-layout-stack {
+  flex-direction: row;
   align-items: center;
   gap: 0.8rem;
 }
 
+/* The standing zero-egress promise: an outlined mono pill. */
 [data-fuaran-node-id='ds-egress-badge'] {
-  padding: 0.15rem 0.5rem;
+  flex: none;
+}
+
+[data-fuaran-node-id='ds-egress-badge'] > .fuaran-badge {
+  display: inline-block;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--fuaran-color-success, #2e7d5b);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fuaran-color-success, #2e7d5b) 10%, transparent);
+  color: var(--fuaran-color-success, #2e7d5b);
+  font-family: var(--ds-font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: help;
 }
 
 /* These two stand at the row's end, so their tooltips open towards its start:
@@ -81,6 +100,11 @@ img[data-fuaran-node-id='ds-brand-mark'],
   letter-spacing: -0.02em;
   line-height: 1;
   color: var(--fuaran-color-brand);
+}
+
+/* The wordmark is the site's name, not a link in running text. */
+[data-fuaran-node-id='ds-brand-word'] .fuaran-link {
+  color: inherit;
   text-decoration: none;
 }
 
@@ -92,12 +116,24 @@ img[data-fuaran-node-id='ds-brand-mark'],
   font-weight: 500;
   letter-spacing: 0.28em;
   text-transform: uppercase;
+  font-style: normal;
   color: var(--fuaran-color-text-muted);
+}
+
+[data-fuaran-node-id='ds-brand-tagline'] .fuaran-markdown p {
+  margin: 0;
 }
 
 @media (max-width: 560px) {
   [data-fuaran-node-id='ds-brand-tagline'] {
     display: none;
+  }
+
+  /* On a phone the badge is its lock: the words stay for a screen reader. */
+  [data-fuaran-node-id='ds-egress-badge'] > .fuaran-badge {
+    width: 2.6rem;
+    overflow: hidden;
+    text-overflow: clip;
   }
 }
 
@@ -110,6 +146,13 @@ img[data-fuaran-node-id='ds-brand-mark'],
 [data-fuaran-node-id='ds-theme-toggle'] > .fuaran-button {
   width: 2.75rem;
   height: 2.75rem;
+  border: var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  background: var(--fuaran-color-elevated, #fff);
+  color: var(--ds-accent);
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 400;
 }
 
 /* An outlined section is bordered on its wrapper and again on the section inside
@@ -126,19 +169,43 @@ img[data-fuaran-node-id='ds-brand-mark'],
 
 /* ─── pillar navigation ─── */
 
-/* The current item is a solid pill, and a link keeps its own colour inside one. */
-[data-fuaran-node-id='ds-nav'] .fuaran-link[aria-current='page'] {
-  padding-inline: 0.4rem;
-  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+[data-fuaran-node-id='ds-nav'] {
+  padding-bottom: 1rem;
+  border-bottom: var(--ds-border);
+}
+
+/* Each item is a pill with a hover outline; the current one is solid. The
+   colours and the pill sit on the link, so its whole area is the target. */
+[data-fuaran-node-id^='ds-nav-'] {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+[data-fuaran-node-id^='ds-nav-'] > .fuaran-link {
+  display: block;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-size: 0.92rem;
+  color: var(--fuaran-color-text);
   text-decoration: none;
 }
 
-[data-fuaran-node-id='ds-nav'] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding-bottom: 1rem;
-  border-bottom: var(--ds-border);
+[data-fuaran-node-id^='ds-nav-'] > .fuaran-link:hover {
+  border-color: var(--fuaran-color-border, #e2e2e8);
+}
+
+[data-fuaran-node-id^='ds-nav-'] > .fuaran-link[aria-current='page'],
+[data-fuaran-node-id^='ds-nav-'][aria-current='page'] > .fuaran-link {
+  background: var(--ds-accent);
+  color: var(--fuaran-color-accent-ink, #ffffff);
+}
+
+/* Eight short words stay a row that wraps on a phone, not a column. */
+[data-fuaran-node-id='ds-nav'] > .fuaran-layout-stack,
+[data-fuaran-node-id='ds-footer-links'] > .fuaran-layout-stack {
+  flex-direction: row;
 }
 
 [data-fuaran-node-id='ds-main'] {
@@ -153,6 +220,188 @@ img[data-fuaran-node-id='ds-brand-mark'],
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+}
+
+/* These sections group content for assistive technology. They are not cards, so
+   they draw nothing: the renderer's section frame would box the page's title. */
+[data-fuaran-node-id='ds-header'],
+[data-fuaran-node-id='ds-featured-section'],
+[data-fuaran-node-id='ds-status-strip'],
+[data-fuaran-node-id^='ds-pillar-group-'],
+[data-fuaran-node-id='ds-notfound'] {
+  border: 0;
+  background: none;
+}
+
+[data-fuaran-node-id='ds-header'] > .fuaran-box-section,
+[data-fuaran-node-id='ds-featured-section'] > .fuaran-box-section,
+[data-fuaran-node-id='ds-status-strip'] > .fuaran-box-section,
+[data-fuaran-node-id^='ds-pillar-group-'] > .fuaran-box-section,
+[data-fuaran-node-id='ds-notfound'] > .fuaran-box-section {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+[data-fuaran-node-id='ds-header-title'] > .fuaran-heading,
+[data-fuaran-node-id='ds-pp-title'] > .fuaran-heading {
+  letter-spacing: normal;
+}
+
+[data-fuaran-node-id='ds-header-intro'] p {
+  margin: 0.2rem 0 0;
+  font-size: 1.02rem;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+/* A raised pane: every outlined region on the site sits a step above the page. */
+.fuaran-surface-region.fuaran-appearance-outline {
+  border-radius: var(--ds-radius-lg, 0.75rem);
+  background: var(--fuaran-color-elevated, #fff);
+}
+
+[data-fuaran-node-id='ds-header'].fuaran-surface-region {
+  background: none;
+}
+
+/* A caption is small and quiet here, never italic. Markdown sets its own ink, so
+   each quiet text names the element that carries it. */
+.fuaran-role-caption {
+  font-size: 0.8rem;
+  font-style: normal;
+}
+
+:is(
+    .fuaran-role-caption,
+    [data-px='lede'],
+    [data-px='note'],
+    [data-px='claim'],
+    [data-px='honesty'],
+    [data-fuaran-node-id='ds-brand-tagline'],
+    [data-fuaran-node-id='ds-footer-credit']
+  )
+  .fuaran-markdown {
+  font-size: inherit;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+/* A card that leads somewhere is one target: its link covers it, and keeps its
+   words for a screen reader and its focus ring for the keyboard. */
+:is(
+  [data-fuaran-node-id^='ds-pc-'],
+  [data-fuaran-node-id^='ds-fc-'],
+  [data-fuaran-node-id^='ds-dt-'],
+  [data-fuaran-node-id='ds-eval-tile'],
+  [data-fuaran-node-id='ds-door-card'],
+  [data-fuaran-node-id='ds-docs-door-card']
+).fuaran-appearance-outline {
+  position: relative;
+}
+
+:is(
+  [data-fuaran-node-id^='ds-pc-link-'],
+  [data-fuaran-node-id^='ds-fc-link-'],
+  [data-fuaran-node-id^='ds-dt-link-'],
+  [data-fuaran-node-id='ds-eval-link'],
+  [data-fuaran-node-id='ds-door-link'],
+  [data-fuaran-node-id='ds-docs-link']
+) {
+  position: static;
+  height: 0;
+}
+
+:is(
+    [data-fuaran-node-id^='ds-pc-link-'],
+    [data-fuaran-node-id^='ds-fc-link-'],
+    [data-fuaran-node-id^='ds-dt-link-'],
+    [data-fuaran-node-id='ds-eval-link'],
+    [data-fuaran-node-id='ds-door-link'],
+    [data-fuaran-node-id='ds-docs-link']
+  )
+  > .fuaran-link {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  font-size: 0;
+}
+
+/* What a card belongs to, in its top corner: small capitals, not a pill. */
+:is(
+    [data-fuaran-node-id^='ds-pc-count-'],
+    [data-fuaran-node-id^='ds-fc-pillar-'],
+    [data-fuaran-node-id='ds-eval-badge'],
+    [data-fuaran-node-id='ds-door-kicker'],
+    [data-fuaran-node-id='ds-docs-kicker']
+  )
+  > .fuaran-badge,
+[data-fuaran-node-id='ds-pillar-page-count'] > .fuaran-badge {
+  padding: 0;
+  background: none;
+  font-size: 0.72rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+[data-fuaran-node-id='ds-pillar-page-count'] > .fuaran-badge {
+  font-size: 0.8rem;
+}
+
+:is([data-fuaran-node-id='ds-door-kicker'], [data-fuaran-node-id='ds-docs-kicker'])
+  > .fuaran-badge {
+  font-family: var(--ds-font-mono);
+  letter-spacing: 0.1em;
+}
+
+:is(
+  [data-fuaran-node-id^='ds-pc-count-'],
+  [data-fuaran-node-id^='ds-fc-pillar-'],
+  [data-fuaran-node-id='ds-eval-badge'],
+  [data-fuaran-node-id='ds-door-kicker'],
+  [data-fuaran-node-id='ds-docs-kicker']
+) {
+  position: absolute;
+  top: 1.05rem;
+  right: 1rem;
+}
+
+[data-fuaran-node-id='ds-pillar-page-count'].fuaran-appearance-subtle {
+  background: none;
+}
+
+/* The two doors' longer labels would run into their titles on a phone. */
+@media (max-width: 560px) {
+  :is([data-fuaran-node-id='ds-door-kicker'], [data-fuaran-node-id='ds-docs-kicker']) {
+    position: static;
+  }
+}
+
+[data-fuaran-node-id='ds-eval-badge'] > .fuaran-badge::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.4rem;
+  border-radius: 999px;
+  background: var(--fuaran-color-success, #2e9d75);
+}
+
+:is([data-fuaran-node-id^='ds-pc-'], [data-fuaran-node-id^='ds-fc-'])
+  > .fuaran-box-section
+  > .fuaran-card-heading {
+  padding-inline-end: 6.5rem;
+}
+
+[data-fuaran-node-id^='ds-pillar-group-'] > .fuaran-box-section > .fuaran-card-heading {
+  padding-bottom: 0.35rem;
+  border-bottom: var(--ds-border);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--fuaran-color-text-muted, #55606b);
 }
 
 /* Six pillars sit in a balanced 3×2 grid on desktop (2×3 tablet, 1×6 mobile);
@@ -179,14 +428,17 @@ img[data-fuaran-node-id='ds-brand-mark'],
     transform 0.12s ease;
 }
 
-[data-fuaran-node-id^='ds-pc-']:hover,
-[data-fuaran-node-id^='ds-fc-']:hover,
-[data-fuaran-node-id^='ds-dt-']:hover {
+/* The cards only: a card's link shares its id prefix, and a transform there would
+   shrink the link that covers the card. */
+[data-fuaran-node-id^='ds-pc-'].fuaran-appearance-outline:hover,
+[data-fuaran-node-id^='ds-fc-'].fuaran-appearance-outline:hover,
+[data-fuaran-node-id^='ds-dt-'].fuaran-appearance-outline:hover {
   border-color: var(--ds-accent);
   transform: translateY(-2px);
 }
 
-[data-fuaran-node-id='ds-pillar-header'] {
+[data-fuaran-node-id='ds-pillar-header'] > .fuaran-layout-stack {
+  flex-direction: row;
   align-items: baseline;
   justify-content: space-between;
 }
@@ -198,6 +450,134 @@ img[data-fuaran-node-id='ds-brand-mark'],
 [data-fuaran-node-id='ds-door-card'],
 [data-fuaran-node-id='ds-docs-door-card'] {
   border-left: 3px solid var(--fuaran-color-accent, #1e4754);
+}
+
+/* ─── the exhibit page frame (`Exhibit.fs`, named by `data-px`) ─── */
+
+[data-px='page'] > .fuaran-box-section {
+  gap: 1.6rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+[data-px='title'] > .fuaran-heading {
+  margin: 0;
+  font-family: var(--ds-font-serif);
+  font-size: clamp(1.7rem, 3.4vw, 2.4rem);
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.15;
+  color: var(--fuaran-color-text, #1a2026);
+}
+
+[data-px='lede'] {
+  margin: -0.7rem 0 0;
+  max-width: 62ch;
+  font-size: 1.02rem;
+  line-height: 1.6;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+[data-px='lede'] p,
+[data-px='note'] p,
+[data-px='claim'] p {
+  margin: 0;
+}
+
+[data-px='body'] > .fuaran-layout-stack {
+  gap: 1.5rem;
+}
+
+[data-px='panel'] > .fuaran-box-section {
+  padding: 1.1rem 1.2rem 1.25rem;
+}
+
+[data-px='panel'] > .fuaran-box-section > .fuaran-card-heading {
+  margin-bottom: 0.6rem;
+  font-size: 1.02rem;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  color: var(--fuaran-color-text, #1a2026);
+}
+
+[data-px='note'] {
+  max-width: 74ch;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+[data-px='points'] {
+  max-width: 78ch;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+/* The honesty section: a rule above it and quiet type, no box. A claim and a
+   limit must not look alike, so the tags keep their two colours. */
+[data-px='honesty'] {
+  border-top: var(--ds-border);
+  font-size: 0.86rem;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+
+[data-px='honesty'] > .fuaran-box-section {
+  padding: 0.4rem 0 0;
+  border: 0;
+  background: none;
+}
+
+[data-px='honesty'] > .fuaran-box-section > .fuaran-card-heading {
+  margin-bottom: 0.6rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--fuaran-color-text, #1a2026);
+}
+
+[data-px='honesty'] ul {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+}
+
+[data-px='honesty'] li {
+  max-width: 82ch;
+  margin-bottom: 0.45rem;
+  line-height: 1.55;
+}
+
+[data-px='claim'] {
+  max-width: 82ch;
+  line-height: 1.55;
+}
+
+[data-px='claim'] > .fuaran-layout-stack {
+  display: grid;
+  grid-template-columns: 5.6rem 1fr;
+  gap: 0.7rem;
+}
+
+[data-px='claim-tag'] > .fuaran-badge {
+  padding: 0.15rem 0 0;
+  background: none;
+  font-family: var(--ds-font-mono);
+  font-size: 0.68rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+[data-px='wire'] summary,
+[data-px='wire'] .fuaran-disclosure-summary {
+  font-size: 0.82rem;
+  font-weight: 560;
+  color: var(--fuaran-color-accent, #1e4754);
+}
+
+[data-px='wire'] .fuaran-codeblock pre {
+  max-height: var(--ds-code-max-height, 30rem);
+  overflow: auto;
 }
 
 [data-fuaran-node-id^='ds-loading-'] {
@@ -1323,8 +1703,25 @@ body.rcv {
   margin: 0.2rem 0 0;
 }
 
+[data-fuaran-node-id^='ds-footer-'] > .fuaran-link {
+  font-size: 0.92rem;
+  text-decoration: none;
+}
+[data-fuaran-node-id^='ds-footer-'] > .fuaran-link:hover {
+  text-decoration: underline;
+}
+[data-fuaran-node-id='ds-footer-playground'] > .fuaran-link {
+  font-weight: 600;
+}
+[data-fuaran-node-id='ds-footer-credit'] .fuaran-markdown p {
+  margin: 0;
+}
 [data-fuaran-node-id='ds-footer-credit'] {
   margin: 0.85rem 0 0;
+  font-size: 0.76rem;
+  font-style: normal;
+  line-height: 1.5;
+  color: var(--fuaran-color-text-muted, #55606b);
   padding-top: 0.75rem;
   border-top: var(--ds-border);
   font-family: var(--ds-font-mono);

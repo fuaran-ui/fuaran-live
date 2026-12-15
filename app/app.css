@@ -461,24 +461,17 @@ body {
   gap: 0.5rem;
 }
 
-/* ── client-only voice input (Phase 401) ── */
-.fl-mic {
-  padding: 0.5rem 0.85rem;
-  cursor: pointer;
-  border: 1px solid var(--fuaran-border, #d0d0d0);
-  border-radius: 6px;
-  background: transparent;
-  font-size: 0.85rem;
-}
-.fl-mic:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.fl-mic-live {
-  border-color: var(--fuaran-tone-critical-fg, #c0392b);
-  color: var(--fuaran-tone-critical-fg, #c0392b);
-  font-weight: 600;
+/* ── client-only voice input (Phase 401) ──
+   The mic is the voice child's own button (Phase 2078); while it listens it
+   carries the critical tone and pulses, unless the reader asked for less
+   motion. */
+[data-fuaran-node-id='fl-mic'].fuaran-tone-critical > .fuaran-button {
   animation: fl-mic-pulse 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-fuaran-node-id='fl-mic'].fuaran-tone-critical > .fuaran-button {
+    animation: none;
+  }
 }
 @keyframes fl-mic-pulse {
   0%,
@@ -488,14 +481,6 @@ body {
   50% {
     opacity: 0.55;
   }
-}
-.fl-voice-note {
-  margin: 0.35rem 0 0;
-  font-size: 0.76rem;
-  color: #666;
-}
-.fl-dark .fl-voice-note {
-  color: #aaa;
 }
 
 /* ── serverless live-drive (Phase 295) ── */

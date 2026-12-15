@@ -146,13 +146,8 @@ type Model =
   {
     Session: Session.SessionState
     Prompt: string
-    /// Client-only voice input (Phase 401). `VoiceSupported` gates the mic (the
-    /// Web Speech API is absent in some browsers); `Listening` is dictation in
-    /// flight; `VoiceBase` is the prompt text captured when dictation began, so
-    /// recognised speech is appended to what the visitor already typed.
-    VoiceSupported: bool
-    Listening: bool
-    VoiceBase: string
+    /// Client-only voice input (Phase 401): the `Voice` child component.
+    Voice: Voice.Model
     /// Serverless live-drive (Phase 295). `IsAudience` – this window booted as a
     /// live-drive audience (`?live=audience`): it renders received updates and
     /// hides the authoring chrome. `Presenting` – this (authoring) window is
@@ -311,11 +306,10 @@ type Msg =
   | Nav of Navigator.Msg
   // The left column's Conversation | Editor tab (2026-07-30 recomposition).
   | SelectWorkspaceTab of WorkspaceTab
-  // Client-only voice input (Phase 401).
-  | ToggleMic
-  | VoiceUpdate of finalText: string * interimText: string
-  | VoiceError of string
-  | VoiceEnded
+  // Client-only voice input (Phase 401): the voice child's own messages.
+  | VoicePane of Voice.Msg
+  // The page's error line set, or cleared, on a child's behalf.
+  | ReportError of ChatError option
   // Serverless live-drive (Phase 295).
   | TogglePresent
   | LiveReceive of LiveDriveMessage
@@ -572,6 +566,54 @@ let private lift
 /// A child that binds no up-call.
 let private noUp (_: 'ceffect) : Msg option = None
 
+/// One child's resources in the page's terms, each keyed under the child's own
+/// key and started on demand.
+let private childResources
+  (key: string)
+  (wrap: 'cmsg -> Msg)
+  (start: 'resource -> Started<'cmsg>)
+  (resources: Map<ResourceKey, 'resource>)
+  : (ResourceKey * (unit -> Started<Msg>)) list =
+  resources
+  |> Map.toList
+  |> List.map (fun (k, r) -> ResourceKey.prefix key k, (fun () -> Started.mapMsg wrap (start r)))
+
+/// Every resource the children list now.
+let private resourcesOf (model: Model) : Map<ResourceKey, unit -> Started<Msg>> =
+  [ yield! childResources "voice" VoicePane Voice.startResource (Voice.resources model.Voice) ]
+  |> Map.ofList
+
+/// The resources running now, and what stops each: effect state, held here
+/// because a running subscription is something the page must be able to stop.
+let private runningResources: Map<ResourceKey, System.IDisposable> ref =
+  ref Map.empty
+
+/// Bring the running resources in line with what the children list: stop each
+/// one no longer listed, start each one newly listed.
+let private reconcileCmd (wanted: Map<ResourceKey, unit -> Started<Msg>>) : Cmd<Msg> =
+  Cmd.ofEffect (fun dispatch ->
+    let running = runningResources.Value
+
+    for KeyValue(key, stop) in running do
+      if not (wanted.ContainsKey key) then
+        stop.Dispose()
+
+    let kept = running |> Map.filter (fun key _ -> wanted.ContainsKey key)
+
+    runningResources.Value <-
+      wanted
+      |> Map.fold
+        (fun acc key start ->
+          if Map.containsKey key acc then
+            acc
+          else
+            Map.add key ((start ()).Start(fun _ msg -> dispatch msg)) acc)
+        kept)
+
+/// The keys of the resources a model lists.
+let private resourceKeys (model: Model) : Set<ResourceKey> =
+  resourcesOf model |> Map.keys |> Set.ofSeq
+
 /// The listeners on each held ask's scoped store, by elicitation id: effect
 /// state, held here rather than in the model because a listener is a function
 /// the page must call to stop listening.
@@ -625,35 +667,6 @@ let private askEffectsCmd (effects: Ask.Effect list) : Cmd<Msg> =
 /// after a tree change.
 let private mathEnhanceCmd: Cmd<Msg> =
   Cmd.ofEffect (fun _ -> window.setTimeout ((fun () -> MathEnhance.enhanceDocument ()), 0) |> ignore)
-
-// ─── client-only voice input (Phase 401) ─────────────────────────────────────
-//
-// The live recognition handle lives in a module-level ref (like `agentAbort`),
-// so it never enters the model. Dictation streams transcripts back through
-// `dispatch`; a committed transcript then runs the shipped Send loop unchanged.
-
-let private voiceHandle: obj option ref = ref None
-
-/// Start dictation, wiring the Web Speech callbacks to `dispatch`. The demo sends
-/// audio nowhere itself; recognition is the browser's own.
-let private startVoiceCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let handle =
-      Voice.start
-        (System.Action<string, string>(fun final interim -> dispatch (VoiceUpdate(final, interim))))
-        (System.Action<string>(fun err -> dispatch (VoiceError err)))
-        (System.Action(fun () -> dispatch VoiceEnded))
-
-    voiceHandle.Value <- Some handle)
-
-/// Stop the live recognition (if any).
-let private stopVoiceCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    match voiceHandle.Value with
-    | Some h ->
-      Voice.stop h
-      voiceHandle.Value <- None
-    | None -> ())
 
 // ─── serverless live-drive (Phase 295) ───────────────────────────────────────
 //
@@ -860,7 +873,7 @@ let private withSession (broadcast: bool) (nextSession: Session.SessionState) (m
       Run = None },
   Cmd.batch [ mathEnhanceCmd; presentDeltaCmd delta ]
 
-let private init () : Model * Cmd<Msg> =
+let private initial () : Model * Cmd<Msg> =
   // Restore a shared creation from the URL fragment on load (client-only – the
   // link IS the data). A fresh session otherwise, surfacing any permalink
   // decode/validator refusal in `Error`.
@@ -887,9 +900,7 @@ let private init () : Model * Cmd<Msg> =
 
   { Session = session
     Prompt = ""
-    VoiceSupported = Voice.isSupported ()
-    Listening = false
-    VoiceBase = ""
+    Voice = Voice.init (Voice.isSupported ())
     IsAudience = isAudience
     Presenting = false
     ProviderId = Byok.defaultProviderId
@@ -957,6 +968,12 @@ let private init () : Model * Cmd<Msg> =
        else
          Cmd.none) ]
 
+/// The first model, with the resources it already lists running (an audience
+/// window's subscription, a join link's answerer).
+let private init () : Model * Cmd<Msg> =
+  let model, cmd = initial ()
+  model, Cmd.batch [ reconcileCmd (resourcesOf model); cmd ]
+
 // ─── update – the unified loop ───────────────────────────────────────────────
 
 let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
@@ -993,38 +1010,20 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     Cmd.ofEffect (fun _ ->
       Brand.persistDark dark
       Interop.applyDarkClass dark)
-  | ToggleMic ->
-    if not model.VoiceSupported then
-      model, Cmd.none
-    elif model.Listening then
-      { model with Listening = false }, stopVoiceCmd
-    else
-      // Capture what the visitor already typed so speech is appended to it.
-      { model with
-          Listening = true
-          VoiceBase = model.Prompt
-          Error = None },
-      startVoiceCmd
-  | VoiceUpdate(final, interim) ->
-    { model with
-        Prompt = Voice.composePrompt model.VoiceBase final interim },
-    Cmd.none
-  | VoiceError code ->
-    // "aborted" (user stop) / "no-speech" are benign – end quietly; surface only
-    // genuine failures (permission denied, no mic, service unreachable).
-    let benign = code = "aborted" || code = "no-speech"
+  | VoicePane msg ->
+    let voice, steps = Voice.update msg model.Voice
 
-    { model with
-        Listening = false
-        Error =
-          if benign then
-            model.Error
-          else
-            Some
-              { Source = "voice"
-                Message = Voice.friendlyError code } },
-    stopVoiceCmd
-  | VoiceEnded -> { model with Listening = false }, Cmd.none
+    follow
+      { model with Voice = voice }
+      (lift
+        VoicePane
+        Voice.handle
+        (function
+        | Voice.Effect.Prompt prompt -> Some(SetPrompt prompt)
+        | Voice.Effect.Error error ->
+          Some(ReportError(error |> Option.map (fun message -> { Source = "voice"; Message = message }))))
+        steps)
+  | ReportError error -> { model with Error = error }, Cmd.none
   | TogglePresent ->
     if model.IsAudience then
       model, Cmd.none
@@ -1979,22 +1978,10 @@ let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactEleme
                       prop.text (if model.AgentRunning then "Running…" else "Send")
                       prop.onClick (fun _ -> dispatch Send) ]
                   // Client-only voice input (Phase 401) – shown only where the
-                  // browser supports it; a graceful no-op otherwise.
-                  (if model.VoiceSupported then
-                     Html.button
-                       [ prop.className (if model.Listening then "fl-mic fl-mic-live" else "fl-mic")
-                         prop.disabled model.AgentRunning
-                         prop.title
-                           "Dictate your prompt – the demo sends audio nowhere; your browser does the speech recognition"
-                         prop.text (
-                           if model.Listening then
-                             "● Listening… tap to stop"
-                           else
-                             "🎤 Speak"
-                         )
-                         prop.onClick (fun _ -> dispatch ToggleMic) ]
-                   else
-                     Html.none)
+                  // browser supports it.
+                  match Voice.micButton model.Prompt model.AgentRunning model.Voice with
+                  | Some mic -> drawNode (VoicePane >> dispatch) mic
+                  | None -> Html.none
                   Html.button
                     [ prop.className "fl-btn ghost"
                       prop.disabled (model.AgentRunning || conversationEmpty)
@@ -2009,17 +1996,9 @@ let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactEleme
                          prop.onClick (fun _ -> dispatch StopAgent) ]
                    else
                      Html.none) ] ]
-          (if model.VoiceSupported then
-             Html.p
-               [ prop.className "fl-voice-note"
-                 prop.text (
-                   if model.Listening then
-                     "Listening… speak your prompt, then tap Send. Your audio never reaches our servers – there are none."
-                   else
-                     "Or tap Speak and say it – e.g. \"build me a dashboard with a revenue chart and a filter\". Audio stays in your browser."
-                 ) ]
-           else
-             Html.none)
+          (match Voice.note model.Voice with
+           | Some note -> drawNode (VoicePane >> dispatch) note
+           | None -> Html.none)
           // The keyless panel-turns demo (Phase 466): a scripted agent drives
           // the real loop, streaming live panels into this transcript.
           Html.div
@@ -2888,9 +2867,7 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
 let probeEmptyModel () : Model =
   { Session = Session.empty
     Prompt = ""
-    VoiceSupported = false
-    Listening = false
-    VoiceBase = ""
+    Voice = Voice.init false
     IsAudience = false
     Presenting = false
     ProviderId = Byok.defaultProviderId
@@ -3110,9 +3087,17 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       []
 
-  match reveal @ outline with
-  | [] -> next, cmd
-  | effects -> next, Cmd.batch (cmd :: effects)
+  // A child's resources start before its effects run, and stop as soon as its
+  // model stops listing them.
+  let resources =
+    if resourceKeys next <> resourceKeys model then
+      [ reconcileCmd (resourcesOf next) ]
+    else
+      []
+
+  match resources, reveal @ outline with
+  | [], [] -> next, cmd
+  | resources, effects -> next, Cmd.batch (resources @ cmd :: effects)
 
 if hasMountRoot "fuaran-live-fs-root" then
   Program.mkProgram init updateRevealing view

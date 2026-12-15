@@ -194,15 +194,24 @@ type private RwEffect =
         }
       }
     }
-    cb([el?el.innerHTML:'', css, rules]);
+    var root='';
+    ['data-theme','class'].forEach(function(n){
+      var v=document.documentElement.getAttribute(n);
+      if(v && /^[\w -]+$/.test(v)) root+=' '+n+'="'+v+'"';
+    });
+    cb([el?el.innerHTML:'', css, rules, root]);
   };
   var tick=function(left){ var el=find(); if(el||left<=0){ requestAnimationFrame(function(){ read(el); }); } else { requestAnimationFrame(function(){ tick(left-1); }); } };
   requestAnimationFrame(function(){ tick(120); });
 })($0)""")>]
 let private readShipped (onRead: obj -> unit) : unit = jsNative
 
-let private documentOf (css: string) (html: string) : string =
-  "<!doctype html><html><head><style>"
+/// The sealed document. `root` is the page's own theme marker: the stylesheets
+/// choose the light or the dark values by it, and the document has its own root.
+let private documentOf (root: string) (css: string) (html: string) : string =
+  "<!doctype html><html"
+  + root
+  + "><head><style>"
   + css
   + " html,body{margin:0} body{padding:14px;background:var(--fuaran-color-surface,#fbfbfd)}</style></head><body>"
   + html
@@ -222,6 +231,7 @@ let private handle (eff: RwEffect) : Handled<Msg> =
               let parts: obj[] = unbox r
               let html: string = unbox parts[0]
               let css: string = unbox parts[1]
+              let root: string = unbox parts[3]
 
               let rules =
                 (unbox<obj[][]> parts[2])
@@ -232,7 +242,7 @@ let private handle (eff: RwEffect) : Handled<Msg> =
                     CssText = unbox x[3] })
                 |> List.ofArray
 
-              deliver "read" (Msg.Read((if html = "" then "" else documentOf css html), rules)))) }
+              deliver "read" (Msg.Read((if html = "" then "" else documentOf root css html), rules)))) }
 
 let private init (_flags: string) : Model * Step<Msg, RwEffect> list =
   { Document = None; Rules = None }, [ Do RwEffect.ReadShipped ]

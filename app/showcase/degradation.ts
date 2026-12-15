@@ -130,6 +130,17 @@ export function applyRichLayer(onDone: (enhanced: number) => void): void {
   });
 }
 
+// The page's theme marker. The stylesheets choose the light or the dark values by
+// it, and a sealed document has its own root element, so it has to carry a copy.
+function rootTheme(): string {
+  const root = document.documentElement;
+  const attr = (name: string) => {
+    const value = root.getAttribute(name);
+    return value && /^[\w -]+$/.test(value) ? ` ${name}="${value}"` : '';
+  };
+  return attr('data-theme') + attr('class');
+}
+
 // Concatenate every readable stylesheet's rules – the real CSS, so the sealed
 // frame styles the fallback markup exactly as the parent does. Cross-origin
 // sheets that throw on `cssRules` are skipped (there are none same-origin here),
@@ -179,9 +190,9 @@ export function readSourceDocument(onRead: (read: SourceRead) => void): void {
     const mos = el ? Array.from(el.querySelectorAll('mo'), (m) => m.textContent ?? '') : null;
     const formal = mos ? ['∀', '⇒', '≤'].filter((op) => mos.includes(op)).length : -1;
     const doc = el
-      ? '<!doctype html><html><head><style>' +
+      ? `<!doctype html><html${rootTheme()}><head><style>` +
         collectCss() +
-        '\nbody{margin:0;padding:12px;background:#fff}</style></head><body>' +
+        '\nbody{margin:0;padding:12px;background:var(--fuaran-color-surface,#fff)}</style></head><body>' +
         el.innerHTML +
         '</body></html>'
       : '';

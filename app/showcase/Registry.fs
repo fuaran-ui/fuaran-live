@@ -211,6 +211,12 @@ let private scenarioDeskManifest: ChildManifest =
 let private pandasManifest: ChildManifest =
   pageManifest "pandas" [ pageKind "pandas/run-cell" Shape.Stream false [ "progress"; "ok"; "err" ] ]
 
+let private dragTheCurveManifest: ChildManifest =
+  pageManifest
+    "drag-the-curve"
+    [ pageKind "drag-the-curve/write-knots" Shape.Signal false []
+      pageKind "drag-the-curve/knots" Shape.Stream false [ "read" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -492,7 +498,7 @@ let pages: Page list =
       None
       false
       "Run a closure-free reactive program decoded straight from canonical wire JSON: step forward across Janus reversible branches, spend a finite 3-effect budget until Action.Require halts cleanly, hit InteractionBudget.MaxActions before a runaway cascade runs, and undo via Bennett traces."
-      (legacy (fun () -> importValueDynamic BoundedPrograms.page))
+      (child (ChildManifest.usingHost "bounded-programs" []) (fun () -> importValueDynamic BoundedPrograms.childBody))
     page
       "repair-bench"
       "The Repair Bench"
@@ -704,7 +710,7 @@ let pages: Page list =
       None
       false
       "Lift a dataframe pipeline into an id-addressed PipelineTree: edit steps by structural ops, watch the static schema walk refuse a broken reorder as UnknownColumn before evaluation, diff branches with PipelineTree.derive, and replay the SHA-256 OpStream from empty."
-      (legacy (fun () -> importValueDynamic GitForPipelines.page))
+      (child (ChildManifest.usingHost "git-for-pipelines" []) (fun () -> importValueDynamic GitForPipelines.childBody))
 
     // ── 6. Visualisation, geometry & 3D (6) ──────────────────────────────────
     page
@@ -714,7 +720,7 @@ let pages: Page list =
       gCharts
       false
       "A chart is usually an opaque PNG. Here it is data – rendered as inline SVG with no charting library, and so notarisable, diffable, portable, and interactive."
-      (legacy (fun () -> importValueDynamic Charts.page))
+      (child (ChildManifest.usingHost "chart-as-data" []) (fun () -> importValueDynamic Charts.childBody))
     page
       "drag-the-curve"
       "The Curve You Can Drag"
@@ -722,7 +728,7 @@ let pages: Page list =
       gCharts
       false
       "Drag the points of a response curve and watch a table, a chart and a total re-score as they move. The knots are one value the pipeline reads by name, exact at every knot and shown as the bytes the control wrote."
-      (legacy (fun () -> importValueDynamic DragTheCurve.page))
+      (child dragTheCurveManifest (fun () -> importValueDynamic DragTheCurve.childBody))
     page
       "chart-atlas"
       "The Chart Atlas"
@@ -730,7 +736,7 @@ let pages: Page list =
       gCharts
       false
       "All six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — over one clean-grid dataset with zero charting libraries: toggle stacking, sort order, temporal ISO-date scales, legend edges, and binned diverging/sequential heatmap ramps live."
-      (legacy (fun () -> importValueDynamic ChartAtlas.page))
+      (child (ChildManifest.usingHost "chart-atlas" []) (fun () -> importValueDynamic ChartAtlas.childBody))
     page
       "geometry"
       "Drag the Points"

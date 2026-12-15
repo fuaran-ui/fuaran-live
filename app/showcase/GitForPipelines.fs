@@ -12,13 +12,11 @@ module Fuaran.Showcase.GitForPipelines
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -549,9 +547,6 @@ let branchFootprintCheck () : bool * bool * Footprint * Footprint =
 
 // ─── pure Fuaran.UI composition helpers ──────────────────────────────────────
 
-let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
-
 let private uiButton
   (id: string)
   (label: string)
@@ -688,10 +683,39 @@ type private Msg =
   | MoveStepUp of int
   | MoveStepDown of int
   | RemoveStep of string
+  | NoOp
 
-[<ReactComponent>]
-let private GitForPipelinesView () : ReactElement =
-  let session, setSession = React.useState initialSession
+// Opened here, after the pipeline algebra's own names are bound above.
+open Fuaran.MVU
+open Fuaran.UI.MVU
+
+let private init (_flags: string) : PipelineSession * Step<Msg, NoEffect> list = initialSession (), []
+
+/// Every edit and every move of the replay cursor is the same evaluation the
+/// session functions above perform, folded here as a pure update.
+let private update (msg: Msg) (session: PipelineSession) : PipelineSession * Step<Msg, NoEffect> list =
+  let next =
+    match msg with
+    | Msg.JumpToBase -> jumpToBase session
+    | Msg.StepBack -> stepBack session
+    | Msg.StepForward -> stepForward session
+    | Msg.JumpToTip -> jumpToTip session
+    | Msg.Reset -> initialSession ()
+    | Msg.TightenFilter -> adjustFilterThreshold 5 session
+    | Msg.RelaxFilter -> adjustFilterThreshold -5 session
+    | Msg.InsertRevenueFilter -> insertNetRevenueFilter 75.0 session
+    | Msg.InsertLimit2 -> insertLimitTail 2 session
+    | Msg.SwapFilterDerive -> swapFilterAndDerive session
+    | Msg.AtomicTightenAndCap -> applyAtomicTightenAndCap session
+    | Msg.Sabotage -> sabotageDeriveAfterConsumer session
+    | Msg.MoveStepUp idx -> moveStep idx -1 session
+    | Msg.MoveStepDown idx -> moveStep idx 1 session
+    | Msg.RemoveStep stepId -> removeStep stepId session
+    | Msg.NoOp -> session
+
+  next, []
+
+let private pageView (session: PipelineSession) : Node<Msg> =
   let tree = viewedTree session
   let pHash = PipelineTree.pipelineHash tree
   let cAddr = PipelineTree.contentAddress tree
@@ -717,24 +741,6 @@ let private GitForPipelinesView () : ReactElement =
 
   let diffFootprint = PipelineTree.footprint session.BaseTree derivedOps
   let disjointIndep, structuralIndep, _, _ = branchFootprintCheck ()
-
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.JumpToBase -> setSession (jumpToBase session)
-    | Msg.StepBack -> setSession (stepBack session)
-    | Msg.StepForward -> setSession (stepForward session)
-    | Msg.JumpToTip -> setSession (jumpToTip session)
-    | Msg.Reset -> setSession (initialSession ())
-    | Msg.TightenFilter -> setSession (adjustFilterThreshold 5 session)
-    | Msg.RelaxFilter -> setSession (adjustFilterThreshold -5 session)
-    | Msg.InsertRevenueFilter -> setSession (insertNetRevenueFilter 75.0 session)
-    | Msg.InsertLimit2 -> setSession (insertLimitTail 2 session)
-    | Msg.SwapFilterDerive -> setSession (swapFilterAndDerive session)
-    | Msg.AtomicTightenAndCap -> setSession (applyAtomicTightenAndCap session)
-    | Msg.Sabotage -> setSession (sabotageDeriveAfterConsumer session)
-    | Msg.MoveStepUp idx -> setSession (moveStep idx -1 session)
-    | Msg.MoveStepDown idx -> setSession (moveStep idx 1 session)
-    | Msg.RemoveStep stepId -> setSession (removeStep stepId session)
 
   // Compute per-step static output schema so each step card displays the columns live after it.
   let stepSchemas =
@@ -861,18 +867,20 @@ let private GitForPipelinesView () : ReactElement =
        @ stepCards)
 
   let editorPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "gfp-editor-panel"
       "Live pipeline tree & structural TreeOp editor"
       "Every step is a node under root 'pipeline'. Edits run through PipelineTree.apply / applyScript against the closed input schema; moving or removing Derive while a downstream step reads net_revenue triggers PipelineEditRefusal.UnknownColumn."
-      [ renderTree dispatch controlsTree ]
+      [ controlsTree ]
 
   let liveReadout = readoutNode tree
 
   let outputPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "gfp-output-panel"
       "Evaluated output table (DataFrame.evalPipeline)"
       "Lowered from the PipelineNode tree via PipelineTree.lower and evaluated live in your browser over the twelve inline orders."
-      [ renderTree ignore liveReadout ]
+      [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) liveReadout ]
 
   let formatSet (s: Set<string>) : string =
     if Set.isEmpty s then
@@ -906,7 +914,7 @@ let private GitForPipelinesView () : ReactElement =
         sprintf "`%s`" (formatOp r.Op)
         sprintf "`%s`" (shortHex r.Hash) ])
 
-  let diffAndReplayNode: Node<obj> =
+  let diffAndReplayNode: Node<Msg> =
     uiStack
       "gfp-diff-stream-root"
       12
@@ -962,27 +970,31 @@ let private GitForPipelinesView () : ReactElement =
           [ uiTable "gfp-stream-tbl" [ "Seq"; "Cursor"; "PipelineOp"; "SHA-256 Hash" ] streamRows ] ]
 
   let diffAndReplayPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "gfp-diff-panel"
       "Structural diff, footprint & SHA-256 OpStream replay"
       "PipelineTree.derive computes the op script from the base tree to the viewed tree; PipelineTree.footprint reports what the script reads and writes; OpStream.verifyChain and OpStream.replay check the hash chain from PipelineTree.empty."
-      [ renderTree ignore diffAndReplayNode
-        Exhibit.wireDrawer
+      [ diffAndReplayNode
+        Exhibit.wireDrawerTree
+          "gfp-wire-script"
           (sprintf
             "Derived op script, canonical wire JSON (%d ops via PipelineTreeCodec.encodeScript)"
             derivedOps.Length)
           (PipelineTreeCodec.encodeScript derivedOps) ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "git-for-pipelines"
     "Git for Pipelines"
     "A dataframe pipeline is usually a mutable list or a script whose diff is lines of text. Lifted through Fuaran.Compute.PipelineTree, every step becomes an id-addressed tree node edited by structural ops, guarded by a static schema walk that refuses broken column reads before evaluation, diffable by PipelineTree.derive, and replayable from empty on a SHA-256 OpStream."
     [ editorPanel
       outputPanel
       diffAndReplayPanel
-      Exhibit.wireDrawer
+      Exhibit.wireDrawerTree
+        "gfp-wire-tree"
         "The pipeline tree, canonical wire JSON (PipelineTreeWire.encode)"
         (PipelineTreeWire.encode tree)
-      Exhibit.wireDrawer
+      Exhibit.wireDrawerTree
+        "gfp-wire-readout"
         "The evaluated readout, as the canonical Fuaran.UI node the renderer drew"
         (CJson.encodeNode liveReadout) ]
     [ Exhibit.Claim.Verified
@@ -998,4 +1010,9 @@ let private GitForPipelinesView () : ReactElement =
       Exhibit.Claim.Limit
         "Footprint independence (Ops.independent) establishes structural commutativity on the tree; semantic column safety of merged edits is still checked by PipelineTree.apply when the combined script runs." ]
 
-let page: ReactElement = GitForPipelinesView()
+let private componentSpec: Component<string, PipelineSession, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun session -> TreeView.ofTree (pageView session))
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

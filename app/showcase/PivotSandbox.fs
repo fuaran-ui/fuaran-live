@@ -23,13 +23,13 @@ module Fuaran.Showcase.PivotSandbox
 //  something this page cannot honestly promise.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 module Budget = BindingResolver.TransformBudget
@@ -218,9 +218,54 @@ let sandboxGrid (pipeline: Transform list) : Node<obj> =
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private PivotSandboxView () : ReactElement =
-  let chosen, setChosen = React.useState ([]: string list)
+/// The visitor's pipeline, as the palette ids they chose, in order.
+type private Model = { Chosen: string list }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Add of id: string
+  | Remove of index: int
+  | Reset
+  | NoOp
+
+let private init (_flags: string) : Model * Fuaran.MVU.Step<Msg, NoEffect> list = { Chosen = [] }, []
+
+let private update (msg: Msg) (model: Model) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.Add id -> { Chosen = model.Chosen @ [ id ] }, []
+  | Msg.Remove index ->
+    { Chosen =
+        model.Chosen
+        |> List.indexed
+        |> List.filter (fun (i, _) -> i <> index)
+        |> List.map snd },
+    []
+  | Msg.Reset -> { Chosen = [] }, []
+  | Msg.NoOp -> model, []
+
+let private row (id: string) (gap: int) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some gap)
+        Role = BoxRole.Group
+        Children = children }
+
+let private meter (id: string) (label: string) (used: int64) (limit: int64) : Node<Msg> =
+  let fact =
+    Fuaran.factSpec
+      id
+      { Defaults.fact with
+          Label = TextSource.Literal label
+          Value = TextSource.Literal(sprintf "%d of %d" used limit) }
+
+  if used > limit then
+    fact |> Node.withTone ToneVariant.Critical
+  else
+    fact
+
+let private pageView (model: Model) : Node<Msg> =
+  let chosen = model.Chosen
   let pipeline = pipelineOf chosen
   let grid = sandboxGrid pipeline
   let wire = CJson.encodeNode grid
@@ -229,103 +274,107 @@ let private PivotSandboxView () : ReactElement =
   let steps = List.length pipeline
   let verdict = Budget.check Budget.defaults rows steps
 
-  let meter (label: string) (used: int64) (limit: int64) =
-    let over = used > limit
-
-    Html.div
-      [ prop.className (if over then "ps-meter ps-meter-over" else "ps-meter")
-        prop.children
-          [ Html.span [ prop.className "ps-meter-label"; prop.text label ]
-            Html.span [ prop.className "ps-meter-value"; prop.text (sprintf "%d of %d" used limit) ] ] ]
-
-  let removeAt (index: int) =
-    setChosen (chosen |> List.indexed |> List.filter (fun (i, _) -> i <> index) |> List.map snd)
-
   let paletteButtons =
-    Html.div
-      [ prop.className "ps-palette"
-        prop.children
-          [ for s in palette ->
-              Html.button
-                [ prop.className (
-                    if s.Id = "runaway" then
-                      "ps-add ps-add-runaway"
-                    else
-                      "ps-add"
-                  )
-                  prop.text ("+ " + s.Label)
-                  prop.onClick (fun _ -> setChosen (chosen @ [ s.Id ])) ] ] ]
+    row
+      "ps-palette"
+      8
+      [ for s in palette ->
+          let spec =
+            { Defaults.button with
+                Label = TextSource.Literal("+ " + s.Label)
+                OnClick = Action.dispatch (Msg.Add s.Id) }
+
+          if s.Id = "runaway" then
+            Fuaran.destructiveButton ("ps-add-" + s.Id) spec
+          else
+            Fuaran.secondaryButton ("ps-add-" + s.Id) spec ]
 
   let pipelineList =
     if List.isEmpty chosen then
-      Html.p
-        [ prop.className "ps-pipeline-empty"
-          prop.text
-            "No steps yet: the grid shows the sixteen source rows exactly as they sit in the wire. Add a step above." ]
+      Fuaran.markdown
+        "ps-pipeline-empty"
+        "No steps yet: the grid shows the sixteen source rows exactly as they sit in the wire. Add a step above."
+      |> Node.withRole StyleRole.Caption
     else
-      Html.ol
-        [ prop.className "ps-pipeline"
-          prop.children
-            [ for i, id in List.indexed chosen ->
-                let label = stepById id |> Option.map (fun s -> s.Label) |> Option.defaultValue id
+      Fuaran.box
+        "ps-pipeline"
+        { Defaults.box with
+            Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 6)
+            Role = BoxRole.Group
+            Children =
+              [ for i, id in List.indexed chosen ->
+                  let label = stepById id |> Option.map (fun s -> s.Label) |> Option.defaultValue id
 
-                Html.li
-                  [ prop.className "ps-step"
-                    prop.children
-                      [ Html.span [ prop.text label ]
-                        Html.button
-                          [ prop.className "ps-remove"
-                            prop.ariaLabel ("Remove step " + string (i + 1))
-                            prop.text "Remove"
-                            prop.onClick (fun _ -> removeAt i) ] ] ] ] ]
+                  row
+                    (sprintf "ps-step-%d" i)
+                    10
+                    [ Fuaran.text (sprintf "ps-step-%d-label" i) (sprintf "%d. %s" (i + 1) label)
+                      Fuaran.tertiaryButton
+                        (sprintf "ps-step-%d-remove" i)
+                        { Defaults.button with
+                            Label = TextSource.Literal "Remove"
+                            OnClick = Action.dispatch (Msg.Remove i) }
+                      |> Node.withAccessibility (
+                        Some
+                          { Defaults.Accessibility.empty with
+                              Label = Some(Binding.Static(Some("Remove step " + string (i + 1)))) }
+                      ) ] ] }
 
   let builderPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ps-builder-panel"
       "Build a pipeline"
       "Each button appends a step. Order matters, as it does in any pipeline: a price derived after a group-by is computed from totals, and a pivot after a group-by has nothing left to spread."
       [ paletteButtons
         pipelineList
-        Html.div
-          [ prop.className "ps-actions"
-            prop.children
-              [ Html.button
-                  [ prop.className "ps-reset"
-                    prop.disabled (List.isEmpty chosen)
-                    prop.text "Start again"
-                    prop.onClick (fun _ -> setChosen []) ] ] ] ]
+        row
+          "ps-actions"
+          8
+          [ Fuaran.secondaryButton
+              "ps-reset"
+              { Defaults.button with
+                  Label = TextSource.Literal "Start again"
+                  Disabled =
+                    (if List.isEmpty chosen then
+                       Some(Binding.Static(Some true))
+                     else
+                       None)
+                  OnClick = Action.dispatch Msg.Reset } ] ]
 
   let budgetPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ps-budget-panel"
       "What the renderer will spend"
       "Counted in what the tree declares, not in seconds, so a refusal is the same on a phone and on a workstation, and an author can act on it."
-      [ Html.div
-          [ prop.className "ps-meters"
-            prop.children
-              [ meter "Rows in" (int64 rows) (int64 Budget.defaults.MaxRows)
-                meter "Steps" (int64 steps) (int64 Budget.defaults.MaxSteps)
-                meter "Rows × steps" (int64 rows * int64 steps) (int64 Budget.defaults.MaxRowSteps) ] ]
-        Html.p
-          [ prop.className (
-              match verdict with
-              | Ok() -> "ps-verdict"
-              | Error _ -> "ps-verdict ps-verdict-over"
-            )
-            prop.text (
-              match verdict with
-              | Ok() -> "Within budget: the renderer will evaluate this pipeline."
-              | Error why -> why
-            ) ] ]
+      [ row
+          "ps-meters"
+          24
+          [ meter "ps-meter-rows" "Rows in" (int64 rows) (int64 Budget.defaults.MaxRows)
+            meter "ps-meter-steps" "Steps" (int64 steps) (int64 Budget.defaults.MaxSteps)
+            meter "ps-meter-row-steps" "Rows × steps" (int64 rows * int64 steps) (int64 Budget.defaults.MaxRowSteps) ]
+        (match verdict with
+         | Ok() ->
+           Fuaran.text "ps-verdict" "Within budget: the renderer will evaluate this pipeline."
+           |> Node.withTone ToneVariant.Success
+         | Error why -> Fuaran.text "ps-verdict" why |> Node.withTone ToneVariant.Critical) ]
 
   let resultPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ps-result-panel"
       "The result"
       "Rendered by the shipped DataGrid from the Transform binding below. When the renderer refuses the source, the grid's own error slot says why."
-      [ Html.div
-          [ prop.className "ps-stage"
-            prop.children [ Render.renderWithSources BindingResolver.empty ignore grid |> Rendered.toReact ] ]
-        Exhibit.wireDrawer (sprintf "The grid's wire: sixteen rows and a %d-step pipeline, as data" steps) wire ]
+      [ Fuaran.box
+          "ps-stage"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+              Children = [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) grid ] }
+        |> Node.withExtraAttribute "data-ps-stage" "true"
+        Exhibit.wireDrawerTree
+          "ps-wire"
+          (sprintf "The grid's wire: sixteen rows and a %d-step pipeline, as data" steps)
+          wire ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "pivot-sandbox"
     "The Pivot Sandbox"
     "Build a pivot, a derived column or a running total, and watch the renderer compute it. Then add a runaway and watch it refused before it runs. You never write code: every step is data in the tree."
@@ -339,4 +388,9 @@ let private PivotSandboxView () : ReactElement =
       Exhibit.Claim.Limit
         "The table is deliberately tiny. Joins, wide group-bys, pivots and windows over large tables are slow in a browser today, and this page does not show them at scale." ]
 
-let page: ReactElement = PivotSandboxView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun model -> TreeView.ofTree (pageView model))
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

@@ -20,8 +20,9 @@ module Fuaran.Showcase.ScenarioDesk
 //  (`BindingWalk.reactiveRenderFacts`, projected on the filter channel by
 //  `BindingWalk.readerMap`), over the tree the page renders. It says which sites
 //  READ a parameter. It times nothing and counts no re-evaluation. The page
-//  subscribes to the parameters, the table's filter and its sort and page keys,
-//  and redraws the desk against the live stores when any of them moves.
+//  subscribes to the parameters, the table's filter and its sort and page keys
+//  through a declared resource, and reads the live stores when any of them
+//  moves; the renderer draws the desk against the same stores.
 //
 //  The copied view is `Stdlib.refinedPipeline`: the table's fixed pipeline with
 //  the chosen filters written in as literals, then the sort and the page as
@@ -30,14 +31,14 @@ module Fuaran.Showcase.ScenarioDesk
 //  the same rows, and compares the result with what the live table shows.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Fragments
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -180,7 +181,10 @@ let comparison: Result<Node<obj>, string> =
 /// that does not carry function definitions reads it.
 let private totalPipeline: Result<Transform list, string> =
   [ Define model
-    Derive("takings", Call(model.Name, [ Col "units"; Col "price"; ColExpr.Param "growth"; ColExpr.Param "weeks" ]))
+    Derive(
+      "takings",
+      ColExpr.Call(model.Name, [ Col "units"; Col "price"; ColExpr.Param "growth"; ColExpr.Param "weeks" ])
+    )
     GroupBy(
       [],
       [ { Name = "takings"
@@ -438,9 +442,25 @@ let whatIfContrast: string =
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-let private currentSources () : BindingSources =
+/// The keys the page reads back: the three parameters and the table's filter
+/// (the filter channel), and the table's sort and page (the state channel).
+let private watchedFilters: Set<string> =
+  Set.ofList (
+    (parameters |> List.map (fun p -> p.Key))
+    @ [ for c in table.Columns do
+          if Option.isSome c.Filter then
+            Stdlib.refinableFilterKey tableId c.Field ]
+  )
+
+let private watchedState: Set<string> =
+  Set.ofList [ Stdlib.refinableSortKey tableId; Stdlib.refinablePageKey tableId ]
+
+/// The live stores as the desk reads them: the filters (process-wide, where the
+/// parameter panel and the category filter write) and the table's sort and page
+/// (in the page's scope, where a control drawn under that scope writes).
+let private currentSources (scope: string) : BindingSources =
   { BindingResolver.empty with
-      State = StateStore.snapshot ()
+      State = (StateStore.forScope scope).Snapshot()
       Filters = FilterStore.snapshot () }
 
 let private parameterValue (sources: BindingSources) (p: Parameter) : string =
@@ -448,169 +468,256 @@ let private parameterValue (sources: BindingSources) (p: Parameter) : string =
   | Some v -> Canonical.write Rendering.CrossHost v
   | None -> string p.Start
 
-let private readerList (tree: Node<obj>) (key: string) : ReactElement =
-  Html.ul
-    [ prop.className "sd-readers"
-      prop.children
-        [ for id in readersOf tree key -> Html.li [ Html.code [ prop.text id ]; Html.text (" " + siteName id) ] ] ]
+let private valuesOf (sources: BindingSources) : Map<string, string> =
+  parameters |> List.map (fun p -> p.Key, parameterValue sources p) |> Map.ofList
 
-/// The desk drawn against `sources`, under the exhibits' runtime, which
-/// carries the table's sort and page writes to the live store.
-let private renderDesk (sources: BindingSources) (tree: Node<obj>) : ReactElement =
-  Render.render
-    { Render.RenderContext.create sources ignore tree with
-        Runtime = Exhibit.runtime }
-    tree
-  |> Rendered.toReact
+type private Model =
+  {
+    /// The scope the page is drawn under (its flags).
+    Scope: string
+    /// The live stores as last read.
+    Sources: BindingSources
+    /// The parameter last moved.
+    Moved: string option
+    Copied: string option
+    Pasted: string
+    Applied: string option
+  }
 
-[<ReactComponent>]
-let private ScenarioDeskView (tree: Node<obj>) : ReactElement =
-  let watched =
-    Set.ofList (
-      (parameters |> List.map (fun p -> p.Key))
-      @ [ for c in table.Columns do
-            if Option.isSome c.Filter then
-              Stdlib.refinableFilterKey tableId c.Field ]
-    )
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Read of BindingSources
+  | Copy
+  | PasteCopied
+  | SetPasted of string
+  | Apply
+  | NoOp
 
-  FilterStore.useFilterKeys watched |> ignore
+[<RequireQualifiedAccess>]
+type private DeskEffect =
+  /// Put the copied view on the reader's clipboard.
+  | WriteClipboard of text: string
 
-  StateStore.useStateKeys (Set.ofList [ Stdlib.refinableSortKey tableId; Stdlib.refinablePageKey tableId ])
-  |> ignore
+[<RequireQualifiedAccess>]
+type private DeskResource =
+  /// The page's reading of the stores the desk writes, held for the page's life.
+  | Stores of scope: string
 
-  let sources = currentSources ()
+let private handle (eff: DeskEffect) : Handled<Msg> =
+  match eff with
+  | DeskEffect.WriteClipboard text ->
+    { Invocation =
+        { Kind = "scenario-desk/copy"
+          Args = None
+          Destination = Local }
+      Perform = fun _ -> Signal(fun () -> Fuaran.Live.Interop.writeClipboard text |> ignore) }
 
-  let values =
-    parameters |> List.map (fun p -> p.Key, parameterValue sources p) |> Map.ofList
+let private startResource (_key: ResourceKey) (res: DeskResource) : Started<Msg> =
+  match res with
+  | DeskResource.Stores scope ->
+    { Invocation =
+        { Kind = "scenario-desk/stores"
+          Args = Some scope
+          Destination = Local }
+      Start =
+        fun emit ->
+          let read () =
+            emit "read" (Msg.Read(currentSources scope))
 
-  let last = React.useRef values
-  let moved, setMoved = React.useState (None: string option)
+          read ()
+          let offFilters = FilterStore.subscribeKeys watchedFilters read
 
-  React.useEffect (
-    (fun () ->
-      let changed =
-        parameters
-        |> List.tryFind (fun p -> Map.tryFind p.Key last.current <> Map.tryFind p.Key values)
+          let offState = (StateStore.forScope scope).SubscribeKeys(watchedState, read)
 
-      last.current <- values
+          { new System.IDisposable with
+              member _.Dispose() =
+                offFilters ()
+                offState () } }
 
-      match changed with
-      | Some p -> setMoved (Some p.Key)
-      | None -> ()),
-    [| box (String.concat "|" (Map.toList values |> List.map snd)) |]
-  )
+let private init (scope: string) : Model * Fuaran.MVU.Step<Msg, DeskEffect> list =
+  { Scope = scope
+    Sources = BindingResolver.empty
+    Moved = None
+    Copied = None
+    Pasted = ""
+    Applied = None },
+  []
 
-  let copied, setCopied = React.useState (None: string option)
-  let pasted, setPasted = React.useState ""
-  let applied, setApplied = React.useState (None: string option)
+let private update
+  (tree: Node<obj>)
+  (_stamp: Stamp)
+  (msg: Msg)
+  (model: Model)
+  : Model * Fuaran.MVU.Step<Msg, DeskEffect> list =
+  match msg with
+  | Msg.Read sources ->
+    let before = valuesOf model.Sources
+    let after = valuesOf sources
+
+    let changed =
+      parameters
+      |> List.tryFind (fun p -> Map.tryFind p.Key before <> Map.tryFind p.Key after)
+
+    { model with
+        Sources = sources
+        Moved = (changed |> Option.map (fun p -> p.Key) |> Option.orElse model.Moved) },
+    []
+  | Msg.Copy ->
+    match shownAndView tree model.Sources with
+    | Ok(_, view) ->
+      let text = copiedView view
+      { model with Copied = Some text }, [ Do(DeskEffect.WriteClipboard text) ]
+    | Error _ -> model, []
+  | Msg.PasteCopied ->
+    match model.Copied with
+    | Some text -> { model with Pasted = text }, []
+    | None -> model, []
+  | Msg.SetPasted text -> { model with Pasted = text }, []
+  | Msg.Apply when model.Pasted.Trim() = "" -> model, []
+  | Msg.Apply ->
+    { model with
+        Applied = Some model.Pasted },
+    []
+  | Msg.NoOp -> model, []
+
+let private resources (model: Model) : Map<ResourceKey, DeskResource> =
+  Map.ofList [ ResourceKey [ "stores"; model.Scope ], DeskResource.Stores model.Scope ]
+
+let private subhead (id: string) (text: string) : Node<Msg> =
+  Fuaran.heading
+    id
+    { Defaults.heading with
+        Level = 5
+        Text = TextSource.Literal text }
+
+let private siteList (id: string) (ids: string list) : Node<Msg> =
+  Fuaran.markdown
+    id
+    (ids
+     |> List.map (fun site -> sprintf "- `%s` %s" site (siteName site))
+     |> String.concat "\n")
+
+let private button (id: string) (label: string) (enabled: bool) (msg: Msg) : Node<Msg> =
+  Fuaran.secondaryButton
+    id
+    { Defaults.button with
+        Label = TextSource.Literal label
+        Disabled = (if enabled then None else Some(Binding.Static(Some true)))
+        OnClick = Action.dispatch msg }
+
+let private deskView (tree: Node<obj>) (model: Model) : Node<Msg> =
+  let sources = model.Sources
 
   let readout =
-    match moved |> Option.bind parameterByKey with
+    match model.Moved |> Option.bind parameterByKey with
     | None ->
-      Exhibit.panel
+      Exhibit.panelTree
+        "sd-readout"
         "Who reads what"
         ""
-        [ Html.div
-            [ prop.className "sd-empty"
-              prop.children
-                [ Html.p [ prop.className "sd-empty-heading"; prop.text emptyReadoutHeading ]
-                  Html.p [ prop.text emptyReadoutBody ] ] ]
-          for p in parameters do
-            Html.h5 [ prop.className "sd-subhead"; prop.text (p.Label + " is read by") ]
-            readerList tree p.Key ]
+        [ Fuaran.callout
+            "sd-empty"
+            { Defaults.callout with
+                Heading = Some(TextSource.Literal emptyReadoutHeading)
+                Body = TextSource.Literal emptyReadoutBody }
+          |> Node.withTone ToneVariant.Info
+          for k, p in List.indexed parameters do
+            subhead (sprintf "sd-readers-%d-head" k) (p.Label + " is read by")
+            siteList (sprintf "sd-readers-%d" k) (readersOf tree p.Key) ]
     | Some p ->
       let readers = readersOf tree p.Key
 
-      Exhibit.panel
+      Exhibit.panelTree
+        "sd-readout"
         ("You moved " + p.Label)
         (sprintf
           "Now %s. These %d sites read it, from the tree's own read walk; nothing else on the desk reads what it writes."
           (parameterValue sources p)
           (List.length readers))
-        [ readerList tree p.Key
-          Html.h5 [ prop.className "sd-subhead"; prop.text "Read by none of the parameters" ]
-          Html.ul
-            [ prop.className "sd-readers"
-              prop.children
-                [ for id in readersOfNoParameter tree ->
-                    Html.li [ Html.code [ prop.text id ]; Html.text (" " + siteName id) ] ] ] ]
+        [ siteList "sd-readers-moved" readers
+          subhead "sd-readers-none-head" "Read by none of the parameters"
+          siteList "sd-readers-none" (readersOfNoParameter tree) ]
 
   let viewPanel =
-    let current = shownAndView tree sources
-
-    let copy () =
-      match current with
-      | Ok(_, view) ->
-        let text = copiedView view
-        Fuaran.Live.Interop.writeClipboard text |> ignore
-        setCopied (Some text)
-      | Error _ -> ()
-
-    let verdict =
-      match applied with
-      | None -> Html.p [ prop.className "sd-note"; prop.text emptyPasteNote ]
+    let verdict: Node<Msg> list =
+      match model.Applied with
+      | None -> [ Fuaran.markdown "sd-note" emptyPasteNote |> Node.withRole StyleRole.Caption ]
       | Some text ->
         match applyPasted text, shownWire tree sources with
-        | Error e, _ -> Html.p [ prop.className "sd-refusal"; prop.text e ]
+        | Error e, _ -> [ Fuaran.text "sd-refusal" e |> Node.withTone ToneVariant.Critical ]
         | Ok rows, Ok live ->
-          Html.div
-            [ prop.children
-                [ Html.p
-                    [ prop.className (if rowsWire rows = live then "sd-match" else "sd-differs")
-                      prop.text (
-                        if rowsWire rows = live then
-                          sprintf
-                            "The pasted view gives %d rows, byte for byte the rows the table shows now."
-                            (List.length rows)
-                        else
-                          sprintf
-                            "The pasted view gives %d rows, and they differ from what the table shows now: the view has changed since it was copied."
-                            (List.length rows)
-                      ) ]
-                  match pastedGrid tree text with
-                  | Some g -> Exhibit.renderStatic g
-                  | None -> Html.none ] ]
-        | Ok _, Error e -> Html.p [ prop.className "sd-refusal"; prop.text e ]
+          let same = rowsWire rows = live
 
-    Exhibit.panel
+          [ (if same then
+               Fuaran.text
+                 "sd-match"
+                 (sprintf
+                   "The pasted view gives %d rows, byte for byte the rows the table shows now."
+                   (List.length rows))
+               |> Node.withTone ToneVariant.Success
+             else
+               Fuaran.text
+                 "sd-differs"
+                 (sprintf
+                   "The pasted view gives %d rows, and they differ from what the table shows now: the view has changed since it was copied."
+                   (List.length rows))
+               |> Node.withTone ToneVariant.Warning)
+            match pastedGrid tree text with
+            | Some g -> Node.mapMsg (fun (_: obj) -> Msg.NoOp) g
+            | None -> () ]
+        | Ok _, Error e -> [ Fuaran.text "sd-refusal" e |> Node.withTone ToneVariant.Critical ]
+
+    Exhibit.panelTree
+      "sd-view-panel"
       "The view, as data"
       "The table's sort, page and category filter are values the table holds. Copy them as the one pipeline that describes the view."
-      [ Html.div
-          [ prop.className "sd-actions"
-            prop.children
-              [ Html.button
-                  [ prop.className "sd-button"
-                    prop.text "Copy this view"
-                    prop.onClick (fun _ -> copy ()) ]
-                Html.button
-                  [ prop.className "sd-button"
-                    prop.disabled copied.IsNone
-                    prop.text "Paste the copied view below"
-                    prop.onClick (fun _ -> copied |> Option.iter setPasted) ] ] ]
-        match copied with
-        | Some text -> Exhibit.wireDrawer "The copied view" text
-        | None -> Html.none
-        Html.textarea
-          [ prop.className "sd-paste"
-            prop.ariaLabel "A view to apply"
-            prop.placeholder "Paste a copied view here"
-            prop.value pasted
-            prop.onChange (fun (v: string) -> setPasted v) ]
-        Html.button
-          [ prop.className "sd-button"
-            prop.disabled (pasted.Trim() = "")
-            prop.text "Apply the pasted view"
-            prop.onClick (fun _ -> setApplied (Some pasted)) ]
-        verdict ]
+      [ Fuaran.box
+          "sd-actions"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+              Role = BoxRole.Group
+              Children =
+                [ button "sd-copy" "Copy this view" true Msg.Copy
+                  button "sd-paste-copied" "Paste the copied view below" model.Copied.IsSome Msg.PasteCopied ] }
+        match model.Copied with
+        | Some text -> Exhibit.wireDrawerTree "sd-copied" "The copied view" text
+        | None -> ()
+        Fuaran.form
+          "sd-paste-form"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Apply the pasted view"
+              OnSubmit = Action.dispatch Msg.Apply
+              Fields =
+                [ { Id = "sd-paste"
+                    Label = TextSource.Literal "A view to apply"
+                    Kind =
+                      FormFieldKind.textAreaControl (
+                        Binding.Static(Some model.Pasted),
+                        6,
+                        Msg.SetPasted >> Action.dispatch
+                      )
+                    Required = false
+                    Help = Some(TextSource.Literal "Paste a copied view here.")
+                    Rule = None
+                    Affordance = None } ] }
+        yield! verdict ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "scenario-desk"
     "The Scenario Desk"
     ("Move a parameter and watch two scenarios of one plan diverge, line by line, with their difference. Then sort and filter the week's lines and copy the view as the pipeline that describes it. "
      + whatIfContrast)
-    [ Html.div [ prop.className "sd-desk"; prop.children [ renderDesk sources tree ] ]
-      Html.div [ prop.className "sd-split"; prop.children [ readout; viewPanel ] ]
-      Exhibit.wireDrawer "The desk, as canonical bytes" (CJson.encodeNode tree) ]
+    [ Fuaran.box
+        "sd-desk"
+        { Defaults.box with
+            Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+            Children = [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) tree ] }
+      Fuaran.gridLayoutTemplated
+        "sd-split"
+        "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))"
+        { Defaults.gridLayout with
+            Children = [ readout; viewPanel ] }
+      Exhibit.wireDrawerTree "sd-wire" "The desk, as canonical bytes" (CJson.encodeNode tree) ]
     [ Exhibit.Claim.Verified
         "The panel, the comparison and the table are the published fragment library's own, built through its authoring forms. Both scenarios run one model; only their parameters differ."
       Exhibit.Claim.Verified
@@ -622,15 +729,34 @@ let private ScenarioDeskView (tree: Node<obj>) : ReactElement =
       Exhibit.Claim.Limit
         "A pasted view is applied to the rows; it does not move the live table's own sort, page or filter back, because nothing turns a pipeline back into those values." ]
 
-let private refused (reason: string) : ReactElement =
-  Exhibit.shell
+let private refused (reason: string) : Node<Msg> =
+  Exhibit.shellTree
     "scenario-desk"
     "The Scenario Desk"
     "The desk could not be built from the fragment library."
-    [ Html.p [ prop.className "sd-refusal"; prop.text reason ] ]
+    [ Fuaran.text "sd-refusal" reason |> Node.withTone ToneVariant.Critical ]
     []
 
-let page: ReactElement =
+/// The page is drawn as a child, whose readers see its scope's state store and
+/// the sources the page hands them, so the filters the desk reads travel in the
+/// page's own sources.
+let private pageView (model: Model) : TreeView<Msg> =
   match desk with
-  | Ok tree -> ScenarioDeskView tree
+  | Ok tree -> deskView tree model
   | Error reason -> refused reason
+  |> TreeView.create
+    { BindingSources.empty with
+        Filters = model.Sources.Filters }
+
+let private noDesk: Node<obj> = Fuaran.text "sd-no-desk" ""
+
+let private componentSpec: Component<string, Model, Msg, DeskEffect, DeskResource, TreeView<Msg>> =
+  { Init = init
+    Update = update (desk |> Result.defaultValue noDesk)
+    Resources = resources
+    View = pageView }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase handle startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

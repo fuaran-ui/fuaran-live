@@ -14,20 +14,21 @@ module Fuaran.Showcase.LinkedBrushing
 //
 //  The page code builds the tree once and renders it. Its only behaviour of its
 //  own is the two "clear" buttons, which remove a published selection — the one
-//  act the vocabulary leaves to the host.
+//  act the vocabulary leaves to the host — and the chips, which read the same
+//  selection store back through a declared resource (Phase 3186).
 //
 //  Data is deterministic and inline: four regions, three products, four
 //  quarters, forty-eight rows computed from three small factor tables. Nothing
 //  is fetched.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -205,72 +206,140 @@ let private wire: string = CJson.encodeNode dashboard
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
+/// The rows the two charts have published, read off the selection store.
+let private readRows () : Map<string, obj> =
+  [ RegionChartId; ProductChartId ]
+  |> List.choose (fun chartId -> SelectionStore.get chartId |> Option.map (fun row -> chartId, row))
+  |> Map.ofList
+
 /// The field a chart's published row carries, if it has published one.
-let private publishedField (chartId: string) (field: string) : string option =
-  SelectionStore.get chartId
+let private publishedField (rows: Map<string, obj>) (chartId: string) (field: string) : string option =
+  Map.tryFind chartId rows
   |> Option.bind (fun row -> Map.tryFind field (unbox<Row> row))
   |> Option.map string
 
-[<ReactComponent>]
-let private LinkedBrushingView () : ReactElement =
-  // Subscribe the chrome (the "selected" chips) to the same two producers the
-  // tree reads, so the chips and the views move together.
-  SelectionStore.useSelectionKeys (Set.ofList [ RegionChartId; ProductChartId ])
-  |> ignore
+type private Model =
+  {
+    /// Each chart's published row, by chart id. The page is drawn as a child,
+    /// whose views read only the sources the page hands them, so the rows the
+    /// views filter on travel in the page's own sources.
+    Rows: Map<string, obj>
+  }
 
-  let region = publishedField RegionChartId "region"
-  let product = publishedField ProductChartId "product"
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Published of rows: Map<string, obj>
+  | Clear of chartId: string
+  | NoOp
 
-  let chip (label: string) (value: string option) (chartId: string) =
-    Html.div
-      [ prop.className "lb-chip"
-        prop.children
-          [ Html.span [ prop.className "lb-chip-label"; prop.text label ]
-            Html.span
-              [ prop.className (
-                  if value.IsSome then
-                    "lb-chip-value"
-                  else
-                    "lb-chip-value lb-chip-none"
-                )
-                prop.text (defaultArg value "every row") ]
-            Html.button
-              [ prop.className "lb-clear"
-                prop.disabled value.IsNone
-                prop.text "Clear"
-                prop.onClick (fun _ -> SelectionStore.clear chartId) ] ] ]
+[<RequireQualifiedAccess>]
+type private BrushEffect =
+  /// Remove one chart's published selection: the host act the vocabulary has no gesture for.
+  | ClearSelection of chartId: string
 
+[<RequireQualifiedAccess>]
+type private BrushResource =
+  /// The page's reading of the two producers the tree reads, held for the page's life.
+  | Selections
+
+let private readPublished () : Msg = Msg.Published(readRows ())
+
+let private handle (eff: BrushEffect) : Handled<Msg> =
+  match eff with
+  | BrushEffect.ClearSelection chartId ->
+    { Invocation =
+        { Kind = "linked-brushing/clear"
+          Args = Some chartId
+          Destination = Local }
+      Perform = fun _ -> Signal(fun () -> SelectionStore.clear chartId) }
+
+let private startResource (_key: ResourceKey) (res: BrushResource) : Started<Msg> =
+  match res with
+  | BrushResource.Selections ->
+    { Invocation =
+        { Kind = "linked-brushing/selections"
+          Args = None
+          Destination = Local }
+      Start =
+        fun emit ->
+          emit "published" (readPublished ())
+
+          let unsubscribe =
+            SelectionStore.subscribeKeys (Set.ofList [ RegionChartId; ProductChartId ]) (fun () ->
+              emit "published" (readPublished ()))
+
+          { new System.IDisposable with
+              member _.Dispose() = unsubscribe () } }
+
+let private init (_flags: string) : Model * Step<Msg, BrushEffect> list = { Rows = Map.empty }, []
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, BrushEffect> list =
+  match msg with
+  | Msg.Published rows -> { Rows = rows }, []
+  | Msg.Clear chartId -> model, [ Do(BrushEffect.ClearSelection chartId) ]
+  | Msg.NoOp -> model, []
+
+let private resources (_model: Model) : Map<ResourceKey, BrushResource> =
+  Map.ofList [ ResourceKey [ "selections" ], BrushResource.Selections ]
+
+let private chip (id: string) (label: string) (value: string option) (chartId: string) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, false, Some 8)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.factSpec
+              (id + "-fact")
+              { Defaults.fact with
+                  Label = TextSource.Literal label
+                  Value = TextSource.Literal(defaultArg value "every row") }
+            Fuaran.secondaryButton
+              (id + "-clear")
+              { Defaults.button with
+                  Label = TextSource.Literal "Clear"
+                  Disabled =
+                    (if value.IsSome then
+                       None
+                     else
+                       Some(Binding.Static(Some true)))
+                  OnClick = Action.dispatch (Msg.Clear chartId) } ] }
+  |> Node.withExtraAttribute "data-lb-chip" (if value.IsSome then "set" else "none")
+
+let private pageView (model: Model) : TreeView<Msg> =
   let brushPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "lb-brush-panel"
       "Click a bar"
       "Click a region bar or a product bar. Each chart filters the other, and the quarter line and the detail grid follow both. Click another bar to move the selection; clear it to see every row again."
-      [ Html.div
-          [ prop.className "lb-chips"
-            prop.children [ chip "Region" region RegionChartId; chip "Product" product ProductChartId ] ]
-        Html.div
-          [ prop.className "lb-stage"
-            prop.children
-              [ Render.renderStateReactive BindingResolver.empty ignore dashboard
-                |> Rendered.toReact ] ] ]
-
-  let point (text: string) = Html.li [ prop.text text ]
+      [ Fuaran.box
+          "lb-chips"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+              Role = BoxRole.Group
+              Children =
+                [ chip "lb-chip-region" "Region" (publishedField model.Rows RegionChartId "region") RegionChartId
+                  chip "lb-chip-product" "Product" (publishedField model.Rows ProductChartId "product") ProductChartId ] }
+        Fuaran.box
+          "lb-stage"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+              Children = [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) dashboard ] }
+        |> Node.withExtraAttribute "data-lb-stage" "true" ]
 
   let declaredPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "lb-declared-panel"
       "Where the wiring lives"
       "Open the wire. Each view's source is a Transform: the table, a pipeline, and params. A params entry reads a Selection on the other chart's node id, and a filter step compares a column with that param. That is the whole coordination."
-      [ Html.ul
-          [ prop.className "px-points"
-            prop.children
-              [ point
-                  "A chart with no click handler of its own publishes the row you clicked under its own node id. That is the renderer's default, so a decoded chart from any emitter does it too."
-                point
-                  "A param that nothing has published to is unbound, and the renderer drops the filter step that reads it. So 'nothing selected' is not a special case anyone wrote: it is every row."
-                point
-                  "Each chart reads only the OTHER chart's selection, which is why clicking a region narrows the products without collapsing the region chart to one bar." ] ]
-        Exhibit.wireDrawer "The dashboard's wire: four views, one table, two selections" wire ]
+      [ Exhibit.pointsTree
+          "lb-points"
+          [ "A chart with no click handler of its own publishes the row you clicked under its own node id. That is the renderer's default, so a decoded chart from any emitter does it too."
+            "A param that nothing has published to is unbound, and the renderer drops the filter step that reads it. So 'nothing selected' is not a special case anyone wrote: it is every row."
+            "Each chart reads only the OTHER chart's selection, which is why clicking a region narrows the products without collapsing the region chart to one bar." ]
+        Exhibit.wireDrawerTree "lb-wire" "The dashboard's wire: four views, one table, two selections" wire ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "linked-brushing"
     "Linked Brushing"
     "Click a bar and every view filters. No view is told about another: each declares a filter on what the other chart publishes, and the renderer does the rest."
@@ -283,5 +352,21 @@ let private LinkedBrushingView () : ReactElement =
         "Clearing a selection is a host act: the vocabulary publishes a click but has no 'unselect' gesture, so the two Clear buttons are this page's own code."
       Exhibit.Claim.Limit
         "This is point selection, not a dragged range. A brushed range is not in the vocabulary yet, and the page does not imitate one." ]
+  |> TreeView.create
+    { BindingSources.empty with
+        Selections =
+          model.Rows
+          |> Map.toSeq
+          |> Seq.map (fun (chartId, row) -> NodeId chartId, row)
+          |> Map.ofSeq }
 
-let page: ReactElement = LinkedBrushingView()
+let private componentSpec: Component<string, Model, Msg, BrushEffect, BrushResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = resources
+    View = pageView }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase handle startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

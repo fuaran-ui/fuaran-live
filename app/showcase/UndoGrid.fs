@@ -17,19 +17,22 @@ module Fuaran.Showcase.UndoGrid
 //  wire it shows, so it carries no code. The renderer types each edit by the
 //  column it lands in and refuses one the column cannot hold before either
 //  write. The page writes no edit handler: it reads the record, hands the op to
-//  the log, and puts the log's live table back under the grid's key.
+//  the log, and puts the log's live table back under the grid's key. Since
+//  Phase 3186 the page is a pure component: the record is read by a declared
+//  resource and the table is published by a declared command.
 //
 //  Data is deterministic and inline: five rows of a seed stall's stock, in
 //  integer units and integer pence. Nothing is fetched.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 open Fuaran.UI.ServerDriven
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -162,7 +165,7 @@ let cellText (c: Cell) : string =
 
 let private refusalText (r: EditRefusal) : string =
   match r with
-  | Refused rejection -> "Refused: " + ColumnOps.rejectionString rejection + "."
+  | EditRefusal.Refused rejection -> "Refused: " + ColumnOps.rejectionString rejection + "."
   | NothingToUndo -> "Nothing to undo."
   | NothingToRedo -> "Nothing to redo."
 
@@ -210,6 +213,15 @@ let commit (gesture: Gesture) (model: Model) : Model =
   publish next
   next
 
+/// Hand one record the grid wrote to the log: decode it strictly and apply its
+/// op. A record that does not decode leaves the log as it was, with the reason.
+let receiveRecord (raw: obj) (model: Model) : Model =
+  match GridEdit.decodeJson (Runtime.JsonBridge.jsToJVal raw) with
+  | Ok edit -> step (Received edit) model
+  | Error why ->
+    { model with
+        Refusal = Some("Refused: " + why + ".") }
+
 /// Take the record the grid wrote, if there is one: decode it strictly, hand
 /// its op to the log, and publish the result. `None` when there is no record.
 let receive (model: Model) : Model option =
@@ -217,15 +229,9 @@ let receive (model: Model) : Model option =
   | None -> None
   | Some raw ->
     StateStore.remove RecordKey
-
-    match GridEdit.decodeJson (Runtime.JsonBridge.jsToJVal raw) with
-    | Ok edit -> Some(commit (Received edit) model)
-    | Error why ->
-      publish model
-
-      Some
-        { model with
-            Refusal = Some("Refused: " + why + ".") }
+    let next = receiveRecord raw model
+    publish next
+    Some next
 
 /// The record replayed from the log's base through its first `count` ops.
 let replayTo (count: int) (model: Model) : Result<Table, string> =
@@ -268,95 +274,205 @@ let replayGrid (t: Table) : Node<obj> =
 let private shortHash (h: string) : string =
   if h.Length > 10 then h.Substring(0, 10) + "…" else h
 
-[<ReactComponent>]
-let private UndoGridView () : ReactElement =
-  StateStore.useStateKeys (Set.ofList [ StockKey; RecordKey ]) |> ignore
-  let model, setModel = React.useState (fun () -> seed ())
-  let scrub, setScrub = React.useState (None: int option)
-  let record = StateStore.get RecordKey
+type private PageModel =
+  {
+    State: Model
+    /// How many ops the replay shows; `None` follows the live record.
+    Scrub: int option
+    /// The scope the page is drawn under (its flags): the grid reads and writes
+    /// its State keys in that scope's store, not the default one.
+    Scope: string
+  }
 
-  React.useEffect (
-    (fun () ->
-      match receive model with
-      | Some next -> setModel next
-      | None -> ()),
-    [| box record |]
-  )
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Record of raw: obj
+  | Gesture of Gesture
+  | Scrub of float
+  | Latest
+  | NoOp
 
+[<RequireQualifiedAccess>]
+type private GridEffect =
+  /// Put a table under the grid's State key in the page's scope; with `fresh`,
+  /// also drop any record left there, so a fresh page starts from the seed.
+  | Publish of scope: string * table: obj * fresh: bool
+
+[<RequireQualifiedAccess>]
+type private GridResource =
+  /// The page's reading of the record key the grid writes each committed edit
+  /// to, in the page's scope.
+  | Records of scope: string
+
+let private handle (eff: GridEffect) : Handled<Msg> =
+  match eff with
+  | GridEffect.Publish(scope, table, fresh) ->
+    { Invocation =
+        { Kind = "undo-grid/publish"
+          Args = Some scope
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Signal(fun () ->
+            let store = StateStore.forScope scope
+            store.Set(StockKey, table)
+
+            if fresh then
+              store.Remove RecordKey) }
+
+let private startResource (_key: ResourceKey) (res: GridResource) : Started<Msg> =
+  match res with
+  | GridResource.Records scope ->
+    { Invocation =
+        { Kind = "undo-grid/records"
+          Args = Some scope
+          Destination = Local }
+      Start =
+        fun emit ->
+          let store = StateStore.forScope scope
+
+          // Every record is taken as it arrives, so none is left pending.
+          let take () =
+            match store.Get RecordKey with
+            | Some raw ->
+              store.Remove RecordKey
+              emit "record" (Msg.Record raw)
+            | None -> ()
+
+          let unsubscribe = store.SubscribeKeys(Set.singleton RecordKey, take)
+
+          { new System.IDisposable with
+              member _.Dispose() = unsubscribe () } }
+
+let private publishOf (scope: string) (state: Model) : Fuaran.MVU.Step<Msg, GridEffect> =
+  Do(GridEffect.Publish(scope, box (GridEditLog.current state.Log), false))
+
+let private init (scope: string) : PageModel * Fuaran.MVU.Step<Msg, GridEffect> list =
+  { State = initial
+    Scrub = None
+    Scope = scope },
+  [ Do(GridEffect.Publish(scope, box (GridEditLog.current initial.Log), true)) ]
+
+let private update (_stamp: Stamp) (msg: Msg) (model: PageModel) : PageModel * Fuaran.MVU.Step<Msg, GridEffect> list =
+  match msg with
+  | Msg.Record raw ->
+    let next = receiveRecord raw model.State
+    { model with State = next }, [ publishOf model.Scope next ]
+  | Msg.Gesture gesture ->
+    let next = step gesture model.State
+    { model with State = next }, [ publishOf model.Scope next ]
+  | Msg.Scrub v ->
+    let count = List.length (GridEditLog.records model.State.Log)
+    let k = int (round v)
+
+    { model with
+        Scrub = (if k >= count then None else Some(max 0 k)) },
+    []
+  | Msg.Latest -> { model with Scrub = None }, []
+  | Msg.NoOp -> model, []
+
+let private resources (model: PageModel) : Map<ResourceKey, GridResource> =
+  Map.ofList [ ResourceKey [ "records"; model.Scope ], GridResource.Records model.Scope ]
+
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+let private stage (id: string) (child: Node<obj>) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Children = [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) child ] }
+  |> Node.withExtraAttribute "data-ug-stage" "true"
+
+let private gestureButton (id: string) (label: string) (enabled: bool) (gesture: Gesture) : Node<Msg> =
+  Fuaran.secondaryButton
+    id
+    { Defaults.button with
+        Label = TextSource.Literal label
+        Disabled = (if enabled then None else Some(Binding.Static(Some true)))
+        OnClick = Action.dispatch (Msg.Gesture gesture) }
+
+let private pageView (page: PageModel) : TreeView<Msg> =
+  let model = page.State
   let records = GridEditLog.records model.Log
   let count = List.length records
-  let at = scrub |> Option.map (fun k -> min k count) |> Option.defaultValue count
+
+  let at =
+    page.Scrub |> Option.map (fun k -> min k count) |> Option.defaultValue count
+
   let live = GridEditLog.table model.Log
 
-  let button (label: string) (enabled: bool) (gesture: Gesture) =
-    Html.button
-      [ prop.className "ug-action"
-        prop.disabled (not enabled)
-        prop.text label
-        prop.onClick (fun _ -> setModel (commit gesture model)) ]
-
   let editPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ug-edit-panel"
       "Edit, then undo"
       "Change a quantity or a price. Each change is recorded as one op that names the cell. Undo applies that op's inverse; redo applies the op again. A fractional quantity never reaches the record: the renderer types each edit by its column and refuses one the column cannot hold."
-      [ Html.div
-          [ prop.className "ug-actions"
-            prop.children
-              [ button "Undo" (GridEditLog.canUndo model.Log) Undo
-                button "Redo" (GridEditLog.canRedo model.Log) Redo ] ]
+      [ Fuaran.box
+          "ug-actions"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+              Role = BoxRole.Group
+              Children =
+                [ gestureButton "ug-undo" "Undo" (GridEditLog.canUndo model.Log) Undo
+                  gestureButton "ug-redo" "Redo" (GridEditLog.canRedo model.Log) Redo ] }
         match model.Refusal with
-        | Some why -> Html.p [ prop.className "ug-refusal"; prop.role "status"; prop.text why ]
-        | None -> Html.none
-        Html.div
-          [ prop.className "ug-stage"
-            prop.children
-              [ match decodedGrid with
-                | Ok grid -> Exhibit.renderLive grid
-                | Error why ->
-                  Html.p
-                    [ prop.className "ug-refusal"
-                      prop.text ("The declaration did not decode: " + why) ] ] ]
+        | Some why -> Fuaran.text "ug-refusal" why |> Node.withTone ToneVariant.Critical
+        | None -> ()
+        match decodedGrid with
+        | Ok grid -> stage "ug-live-stage" grid
+        | Error why ->
+          Fuaran.text "ug-decode-refusal" ("The declaration did not decode: " + why)
+          |> Node.withTone ToneVariant.Critical
         match model.Last with
-        | Some edit -> Exhibit.wireDrawer "The last gesture, as the payload a host would send" (GridEdit.encode edit)
-        | None -> Html.none ]
+        | Some edit ->
+          Exhibit.wireDrawerTree
+            "ug-last-wire"
+            "The last gesture, as the payload a host would send"
+            (GridEdit.encode edit)
+        | None -> () ]
 
   let declarationPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ug-declaration-panel"
       "The grid, as data"
       "The grid above is this declaration, decoded from these bytes. Its columns are named by field, its rows are read from a State key, and editOpKey names the key each committed edit is recorded under. The page supplies no edit handler: the renderer writes the record, and the page hands the record's op to the edit log."
-      [ Exhibit.wireDrawer "The grid's declaration, as wire" declaredWire ]
+      [ Exhibit.wireDrawerTree "ug-declaration-wire" "The grid's declaration, as wire" declaredWire ]
 
   let historyPanel =
-    let line (r: OpRecord<ColumnOp>) =
-      Html.li
-        [ prop.className (
-            if r.Seq < at then
-              "ug-record"
-            else
-              "ug-record ug-record-after"
-          )
-          prop.children
-            [ Html.span [ prop.className "ug-seq"; prop.text ("#" + string r.Seq) ]
-              Html.span [ prop.className "ug-op"; prop.text (describe r.Op) ]
-              Html.code [ prop.className "ug-hash"; prop.text (shortHash r.Hash) ] ] ]
+    let line (r: OpRecord<ColumnOp>) : Node<Msg> =
+      Fuaran.gridLayoutTemplated
+        ("ug-record-" + string r.Seq)
+        "3rem minmax(0, 1fr) auto"
+        { Defaults.gridLayout with
+            Children =
+              [ caption ("ug-record-" + string r.Seq + "-seq") ("#" + string r.Seq)
+                Fuaran.text ("ug-record-" + string r.Seq + "-op") (describe r.Op)
+                caption ("ug-record-" + string r.Seq + "-hash") (shortHash r.Hash) ] }
+      |> Node.withExtraAttribute "data-ug-record" (if r.Seq < at then "replayed" else "after")
 
     let integrity =
       match GridEditLog.verify model.Log with
       | None -> "Chain intact: every record's hash recomputes and links to the one before it."
       | Some broken -> "Chain broken at record " + string broken.Index + "."
 
-    Exhibit.panel
+    Exhibit.panelTree
+      "ug-history-panel"
       "The record"
       "Every op is appended, undos included: an undo does not delete a line, it adds the inverse. Each line carries a hash over the op and the line before it."
       [ if count = 0 then
-          Html.p [ prop.className "ug-empty"; prop.text "No edits yet. Change a cell above." ]
+          caption "ug-empty" "No edits yet. Change a cell above."
         else
-          Html.ol [ prop.className "ug-records"; prop.children (records |> List.map line) ]
-        Html.p [ prop.className "ug-integrity"; prop.text integrity ] ]
+          Fuaran.box
+            "ug-records"
+            { Defaults.box with
+                Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 4)
+                Role = BoxRole.Group
+                Children = records |> List.map line }
+        caption "ug-integrity" integrity ]
 
   let replayPanel =
     let replayed = replayTo at model
-    let noRecords = List.isEmpty records
 
     let verdict =
       match replayed with
@@ -366,32 +482,43 @@ let private UndoGridView () : ReactElement =
       | Ok _ when at = count -> "Replaying every op did NOT reproduce the live table."
       | Ok _ -> "The table as it stood after op " + string at + " of " + string count + "."
 
-    Exhibit.panel
+    // A slider needs a range: with no record yet there is nothing to scrub.
+    let scrubber =
+      if count = 0 then
+        caption "ug-scrub-empty" "Ops replayed: 0 of 0. Edit a cell to start the record."
+      else
+        Fuaran.form
+          "ug-scrub-form"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Show the live table"
+              OnSubmit = Action.dispatch Msg.Latest
+              Fields =
+                [ { Id = "ug-scrub"
+                    Label = TextSource.Literal("Ops replayed: " + string at + " of " + string count)
+                    Kind =
+                      FormFieldKind.slider
+                        (Binding.Static(Some(float at)))
+                        (Msg.Scrub >> Action.dispatch)
+                        0.0
+                        (float count)
+                        (Some 1.0)
+                        None
+                    Required = false
+                    Help = None
+                    Rule = None
+                    Affordance = None } ] }
+
+    Exhibit.panelTree
+      "ug-replay-panel"
       "Replay"
       "Move the slider to replay the record from the starting table. Nothing here was saved along the way: each table is rebuilt from the ops."
-      [ Html.div
-          [ prop.className "ug-scrub"
-            prop.children
-              [ Html.label
-                  [ prop.htmlFor "ug-scrub"
-                    prop.text ("Ops replayed: " + string at + " of " + string count) ]
-                Html.input
-                  [ prop.id "ug-scrub"
-                    prop.type'.range
-                    prop.min 0
-                    prop.max count
-                    prop.value at
-                    prop.disabled noRecords
-                    prop.onChange (fun (v: int) -> setScrub (if v >= count then None else Some v)) ] ] ]
-        Html.p [ prop.className "ug-verdict"; prop.text verdict ]
+      [ scrubber
+        caption "ug-verdict" verdict
         match replayed with
-        | Ok t ->
-          Html.div
-            [ prop.className "ug-stage"
-              prop.children [ Exhibit.renderStatic (replayGrid t) ] ]
-        | Error _ -> Html.none ]
+        | Ok t -> stage "ug-replay-stage" (replayGrid t)
+        | Error _ -> () ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "undo-grid"
     "The Undo Grid"
     "Edit a grid, undo it and replay the history. The grid is a declaration with no code in it, and the page has no undo code: every edit is an op, and undo, redo and the replayable record come from the published edit log."
@@ -408,5 +535,15 @@ let private UndoGridView () : ReactElement =
         "An entry the column cannot hold, such as a fractional quantity, is refused by the renderer before it writes anything, so it never reaches the page or the record, and the page does not say why."
       Exhibit.Claim.Limit
         "The record is bounded at the log's default depth. Past it the oldest op folds into the starting table, which stays replayable from where the fold left it." ]
+  |> TreeView.ofTree
 
-let page: ReactElement = UndoGridView()
+let private componentSpec: Component<string, PageModel, Msg, GridEffect, GridResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = resources
+    View = pageView }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase handle startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

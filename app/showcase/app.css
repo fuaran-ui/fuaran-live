@@ -1451,322 +1451,37 @@ body.rcv {
 }
 
 /* ============================================================================
-   The Pandas Dashboard (pn-) – four lines of Python, a serverless dashboard.
+   The Pandas Dashboard – four lines of Python, a serverless dashboard.
    ========================================================================= */
 
-.pn-split {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-@media (min-width: 860px) {
-  .pn-split {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-.pn-cell-pane,
-.pn-render-pane {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-/* Notebook cell. */
-.pn-cell-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.pn-cell-tag,
-.pn-render-tag {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.pn-run-row {
-  margin-top: 0.6rem;
-  display: flex;
-}
-
-.pn-run-btn {
-  min-height: 2.75rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-accent, #3358d4);
-  color: #fff;
-  border-color: transparent;
-  font-size: 0.88rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0 1rem;
-}
-.pn-run-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.pn-cell {
-  box-sizing: border-box;
-  width: 100%;
-  border: var(--ds-border);
-  border-left: 3px solid var(--fuaran-color-accent, #3358d4);
-  border-radius: 0.5rem;
-  padding: 0.7rem 0.85rem;
-  background: #0f1622;
-  color: #d6e2f0;
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  line-height: 1.55;
-  resize: vertical;
-  tab-size: 4;
-}
-.pn-progress {
-  font-size: 0.82rem;
-  color: var(--fuaran-color-accent, #3358d4);
-  font-family: var(--ds-font-mono);
-}
-.pn-err {
-  font-size: 0.8rem;
-  color: var(--fuaran-color-critical, #c8452f);
-  background: #fbe8e5;
-  border-radius: 0.4rem;
-  padding: 0.5rem 0.7rem;
-  overflow-x: auto;
-}
-
-/* Rendered dashboard. */
-.pn-stage {
+/* The cell's own output sits on the elevated card the other compute pages use. */
+[data-pn-stage] > * {
   box-sizing: border-box;
   min-width: 0;
+  min-height: 8rem;
   border: var(--ds-border);
   border-radius: 0.75rem;
   padding: 1rem;
   background: var(--fuaran-color-elevated, #fff);
-  min-height: 10rem;
+  color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.pn-stage * {
-  box-sizing: border-box;
-}
-.pn-empty {
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  font-size: 0.9rem;
-}
-
-/* Op ticker. */
-.pn-ticker {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.8rem 1rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-}
-.pn-ticker-head {
-  font-weight: 600;
-  font-size: 0.9rem;
-  margin-bottom: 0.4rem;
-}
-.pn-ops {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.pn-op code {
+[data-fuaran-node-id='pn-cell-form'] textarea {
   font-family: var(--ds-font-mono);
   font-size: 0.8rem;
-  color: #226844;
-}
-
-/* Wire drawer. */
-.pn-wire > summary {
-  cursor: pointer;
-  font-size: 0.88rem;
-  color: var(--fuaran-color-accent, #3358d4);
 }
 
 /* ============================================================================
  *  The Living Sheet – a live transform pipeline (Fuaran.Core.DataFrame
  *  evaluator, Fable-compiled) whose formulas serialise as canonical wire.
- *  Mobile-first.
  * ========================================================================== */
 
-.ls-grid {
+/* The source sheet: its eighteen number fields laid out three to a row (units,
+   revenue, cost of one source row), so the form reads as the table it edits. */
+[data-fuaran-node-id='ls-source-form'] fieldset {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.9rem;
-}
-@media (min-width: 780px) {
-  .ls-grid {
-    grid-template-columns: 1.2fr 1fr;
-    align-items: start;
-  }
-}
-
-.ls-panel-h {
-  font-weight: 700;
-  font-size: 0.9rem;
-  margin-bottom: 0.5rem;
-}
-
-.ls-source,
-.ls-pipeline,
-.ls-result {
-  border: var(--ds-border);
-  border-radius: 0.7rem;
-  padding: 0.85rem;
-  background: var(--fuaran-color-elevated, #fff);
-  min-width: 0;
-}
-
-/* Sheet tables (source editor + raw result). */
-.ls-sheet-wrap {
-  overflow-x: auto;
-}
-.ls-sheet {
-  border-collapse: collapse;
-  width: 100%;
-  font-size: 0.82rem;
-}
-.ls-sheet th,
-.ls-sheet td {
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-  padding: 0.3rem 0.5rem;
-  text-align: left;
-  white-space: nowrap;
-}
-.ls-sheet th {
-  background: var(--fuaran-color-surface, #f5f5f8);
-  font-weight: 600;
-  font-family: var(--ds-font-mono);
-  font-size: 0.74rem;
-}
-.ls-num {
-  width: 5.5rem;
-  min-height: 2rem;
-  padding: 0.2rem 0.35rem;
-  border: 1px solid var(--fuaran-color-border, #d5d5dd);
-  border-radius: 0.3rem;
-  font: inherit;
-  font-size: 0.82rem;
-}
-
-/* Pipeline panel. */
-.ls-step {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  padding: 0.5rem 0.55rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  margin-bottom: 0.5rem;
-  cursor: pointer;
-  background: var(--fuaran-color-surface, #f5f5f8);
-}
-.ls-step input {
-  margin-top: 0.15rem;
-  width: 1.1rem;
-  height: 1.1rem;
-}
-.ls-step-on {
-  background: rgba(51, 88, 212, 0.06);
-  border-color: rgba(51, 88, 212, 0.4);
-}
-.ls-step-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-.ls-step-name {
-  font-weight: 700;
-  font-size: 0.82rem;
-  font-family: var(--ds-font-mono);
-}
-.ls-step-formula {
-  font-size: 0.8rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ls-threshold {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding-top: 0.4rem;
-}
-.ls-threshold-label {
-  font-size: 0.8rem;
-  font-family: var(--ds-font-mono);
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ls-slider {
-  width: 100%;
-  min-height: 2.75rem;
-}
-.ls-slider:disabled {
-  opacity: 0.4;
-}
-
-/* Result. */
-.ls-dash-render {
-  border-radius: 0.5rem;
-}
-.ls-eval-error {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.6rem 0.7rem;
-  border-radius: 0.5rem;
-  background: rgba(200, 69, 47, 0.08);
-  border-left: 3px solid var(--fuaran-color-critical, #c8452f);
-}
-.ls-eval-mark {
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.ls-eval-error code {
-  font-size: 0.8rem;
-  white-space: pre-wrap;
-}
-
-/* Wire drawer. */
-.ls-wire-toggle {
-  min-height: 2.75rem;
-  padding: 0 1.1rem;
-  border: var(--ds-border);
-  border-radius: 0.6rem;
-  background: var(--fuaran-color-elevated, #fff);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ls-wire-body {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
-}
-@media (min-width: 780px) {
-  .ls-wire-body {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-.ls-wire-block {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  min-width: 0;
-}
-.ls-wire-tag {
-  font-size: 0.74rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem 0.75rem;
 }
 
 /* ============================================================================
@@ -2191,22 +1906,6 @@ body.rcv {
   }
 }
 
-/* ══════════════════════════════════════════════════════════════════════════
-   Shared prose utilities used by unconverted exhibits awaiting migration.
-   ══════════════════════════════════════════════════════════════════════════ */
-
-.px-points {
-  margin: 0;
-  padding-left: 1.15rem;
-  font-size: 0.88rem;
-  line-height: 1.6;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.px-points li {
-  margin-bottom: 0.5rem;
-  max-width: 78ch;
-}
-
 /* ── The Intake Form (1113 / 1121 / 1130) ──
    The accent swatch paints with the submitter's chosen colour, scoped as a
    token on its row; the chip itself has no colour of its own. */
@@ -2281,8 +1980,8 @@ body.rcv {
 /* The two pages share one stage treatment: a card on the elevated surface whose
    text colour is the theme text token, so the lowered SVG charts (which ink with
    currentColor) follow the active theme exactly as Chart-as-data's stage does. */
-.lb-stage,
-.ps-stage {
+[data-lb-stage] > *,
+[data-ps-stage] > * {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2292,132 +1991,20 @@ body.rcv {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.lb-stage svg {
+[data-lb-stage] svg {
   max-width: 100%;
   height: auto;
 }
-.lb-stage [data-fuaran-mark] {
+[data-lb-stage] [data-fuaran-mark] {
   cursor: pointer;
 }
-.lb-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-bottom: 0.9rem;
-}
-.lb-chip {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  border: var(--ds-border);
-  border-radius: 999px;
-  padding: 0.2rem 0.3rem 0.2rem 0.8rem;
-  font-size: 0.85rem;
-}
-.lb-chip-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.lb-chip-value {
-  font-weight: 600;
-}
-.lb-chip-none {
-  font-weight: 400;
-  font-style: italic;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.lb-clear,
-.ps-add,
-.ps-remove,
-.ps-reset {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.lb-clear:disabled,
-.ps-reset:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.ps-palette {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.ps-add-runaway {
-  border-color: var(--fuaran-color-critical, #b42318);
-  color: var(--fuaran-color-critical, #b42318);
-}
-.ps-pipeline {
-  margin: 1rem 0 0;
-  padding-left: 1.4rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.ps-step {
-  font-size: 0.88rem;
-}
-.ps-step > span {
-  margin-right: 0.6rem;
-}
-.ps-remove {
-  min-height: 1.8rem;
-  font-size: 0.78rem;
-  padding: 0 0.6rem;
-}
-.ps-pipeline-empty {
-  margin: 1rem 0 0;
-  font-size: 0.85rem;
-  font-style: italic;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ps-actions {
-  margin-top: 0.9rem;
-}
-.ps-meters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.75rem;
-}
-.ps-meter {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  border: var(--ds-border);
-  border-radius: 0.6rem;
-  padding: 0.6rem 0.8rem;
-}
-.ps-meter-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ps-meter-value {
-  font-family: var(--ds-font-mono);
-  font-size: 0.95rem;
-}
-.ps-meter-over,
-.ps-verdict-over {
-  border-color: var(--fuaran-color-critical, #b42318);
-  color: var(--fuaran-color-critical, #b42318);
-}
-.ps-verdict {
-  margin: 0.8rem 0 0;
-  font-size: 0.85rem;
-  word-break: break-word;
+/* A long refusal message wraps inside the budget panel. */
+[data-fuaran-node-id='ps-verdict'] {
+  overflow-wrap: anywhere;
 }
 
 /* ── The Undo Grid (2395): the fourth "data in the interface" page ── */
-.ug-stage {
+[data-ug-stage] > * {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2427,82 +2014,12 @@ body.rcv {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.ug-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.9rem;
-}
-.ug-action {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.ug-action:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.ug-refusal {
-  margin: 0 0 0.9rem;
-  font-size: 0.85rem;
-  color: var(--fuaran-color-critical, #b42318);
-  word-break: break-word;
-}
-.ug-records {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-.ug-record {
-  display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) auto;
-  gap: 0.6rem;
-  align-items: baseline;
-  font-size: 0.88rem;
-}
-.ug-record-after {
+[data-ug-record='after'] {
   opacity: 0.45;
 }
-.ug-seq,
-.ug-hash {
-  font-family: var(--ds-font-mono);
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ug-op {
-  word-break: break-word;
-}
-.ug-empty,
-.ug-integrity,
-.ug-verdict {
-  margin: 0.8rem 0 0;
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ug-empty {
-  font-style: italic;
-}
-.ug-scrub {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  font-size: 0.85rem;
-}
-.ug-scrub input {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-.ug-verdict {
-  margin-bottom: 0.9rem;
+[data-fuaran-node-id='ug-refusal'],
+[data-fuaran-node-id^='ug-record-'] {
+  overflow-wrap: anywhere;
 }
 
 /* ─── Drag the Points ──────────────────────────────────────────────────── */
@@ -2544,18 +2061,8 @@ body.rcv {
 }
 
 /* ── Show Your Working (2756): the dashboard, the breakdown, the stepped derivation ── */
-.syw-headlines {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 1rem;
-}
-.syw-headline {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
-}
-.syw-stage {
+/* Each headline figure sits on the elevated card its chart-like neighbours use. */
+[data-syw-headline] > * {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2563,141 +2070,17 @@ body.rcv {
   padding: 0.8rem;
   background: var(--fuaran-color-elevated, #fff);
   color: var(--fuaran-color-text, #1a2026);
-  overflow-x: auto;
 }
-.syw-choose,
-.syw-cell,
-.syw-step,
-.syw-nav-button {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.syw-cell {
-  width: 100%;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.syw-chosen,
-.syw-step-on {
-  border-color: var(--fuaran-color-accent, #1f5fa8);
-  box-shadow: 0 0 0 2px var(--fuaran-color-accent, #1f5fa8);
-  font-weight: 600;
-}
-.syw-nav-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.syw-breakdown {
-  border-collapse: collapse;
-  font-size: 0.9rem;
-}
-.syw-breakdown th,
-.syw-breakdown td {
-  padding: 0.3rem 0.6rem;
-  text-align: left;
-}
-.syw-split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-  gap: 1rem;
-  align-items: start;
-}
-.syw-empty {
-  border: 1px dashed var(--fuaran-color-border, #c9ced4);
-  border-radius: 0.75rem;
-  padding: 1rem;
-}
-.syw-empty-heading {
-  margin-top: 0;
-  font-weight: 600;
-}
-.syw-derivation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-.syw-steps {
-  margin: 0;
-  padding-left: 1.4rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.syw-stage-view {
-  flex: 1 1 16rem;
-  min-width: 0;
-}
-.syw-stage-title {
-  margin-top: 0;
-}
-.syw-subhead {
-  margin: 0.8rem 0 0.3rem;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.syw-columns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.9rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.85rem;
-}
-.syw-column-type {
-  margin-left: 0.3rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.syw-table-wrap {
-  overflow-x: auto;
-}
-.syw-rowcount {
-  margin: 0 0 0.3rem;
-  font-size: 0.8rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.syw-table {
-  border-collapse: collapse;
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-}
-.syw-table th,
-.syw-table td {
-  padding: 0.2rem 0.7rem 0.2rem 0;
-  text-align: left;
-  white-space: nowrap;
-}
-.syw-step-wire,
-.syw-wire {
+/* The canonical bytes and the stepped tables scroll inside their panel. */
+[data-fuaran-node-id='syw-wire'],
+[data-fuaran-node-id='syw-step-wire'],
+[data-fuaran-node-id='syw-table'] {
   max-width: 100%;
   overflow-x: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-  font-family: var(--ds-font-mono);
-  font-size: 0.75rem;
-}
-.syw-result {
-  font-weight: 600;
-}
-.syw-refusal {
-  color: var(--fuaran-color-critical, #b42318);
-}
-.syw-nav {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.8rem;
 }
 
 /* ── The Scenario Desk (2759): the desk, who reads what, the view as data ── */
-.sd-desk {
+[data-fuaran-node-id='sd-desk'] {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2707,68 +2090,9 @@ body.rcv {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.sd-split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-  gap: 1rem;
-  align-items: start;
-  margin-top: 1rem;
-}
-.sd-empty {
-  border: 1px dashed var(--fuaran-color-border, #c9ced4);
-  border-radius: 0.75rem;
-  padding: 1rem;
-}
-.sd-empty-heading {
-  margin-top: 0;
-  font-weight: 600;
-}
-.sd-subhead {
-  margin: 0.8rem 0 0.3rem;
-  font-size: 0.85rem;
-}
-.sd-readers {
-  margin: 0;
-  padding-left: 1.2rem;
-  font-size: 0.85rem;
-}
-.sd-readers code {
-  font-family: var(--ds-font-mono);
-}
-.sd-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.8rem;
-}
-.sd-button {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.sd-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.sd-paste {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 6rem;
-  margin: 0.8rem 0 0.5rem;
+[data-fuaran-node-id='sd-paste-form'] textarea {
   font-family: var(--ds-font-mono);
   font-size: 0.75rem;
-}
-.sd-match {
-  font-weight: 600;
-}
-.sd-differs,
-.sd-refusal {
-  color: var(--fuaran-color-critical, #b42318);
 }
 
 /* ── The curve you can drag (2761): the control, the method switch, the knots ──

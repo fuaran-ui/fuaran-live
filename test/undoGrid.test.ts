@@ -299,12 +299,17 @@ describe('Phase 2757 – the grid is a declaration, and the page holds no edit c
     for (const closure of [
       /Column\.editable/,
       /CellKind(Erased)?\.Editable/,
-      /Action\.dispatch/,
       /\bopOf\b/,
       /\bcellOfValue\b/,
     ]) {
       expect(source, String(closure)).not.toMatch(closure);
     }
+    // Since Phase 3186 the page is a pure component whose Undo, Redo and replay
+    // controls dispatch their own messages. The grid's declaration and the log
+    // above the page section still dispatch nothing.
+    const page = source.indexOf('// ─── the page');
+    expect(page).toBeGreaterThan(0);
+    expect(source.slice(0, page)).not.toMatch(/Action\.dispatch/);
   });
 });
 

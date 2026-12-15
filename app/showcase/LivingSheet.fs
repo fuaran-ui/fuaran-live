@@ -25,18 +25,14 @@ module Fuaran.Showcase.LivingSheet
 // ============================================================================
 
 open Fable.Core
-open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module DF = Fuaran.Compute.DataFrame
-
-[<Emit("Number($0)")>]
-let private jsNumber (s: string) : float = jsNative
 
 [<Emit("Number.isFinite($0)")>]
 let private jsFinite (n: float) : bool = jsNative
@@ -205,226 +201,238 @@ let private dashboardNode (out: Table) : Node<unit> =
                     Heading = Some(TextSource.Literal region)
                     Children = cards } ] }
 
-/// A generic HTML sheet of any computed table (used when the pipeline is not
-/// grouped – the raw derived/filtered rows).
-let private sheetTable (t: Table) : ReactElement =
+/// A plain sheet of any computed table (used when the pipeline is not grouped –
+/// the raw derived/filtered rows).
+let private sheetTable (t: Table) : Node<'msg> =
   let names = Table.columnNames t
-  let n = Table.rowCount t
 
-  Html.div
-    [ prop.className "ls-sheet-wrap"
-      prop.children
-        [ Html.table
-            [ prop.className "ls-sheet"
-              prop.children
-                [ Html.thead [ Html.tr [ prop.children [ for nm in names -> Html.th [ prop.text nm ] ] ] ]
-                  Html.tbody
-                    [ prop.children
-                        [ for i in 0 .. n - 1 ->
-                            Html.tr
-                              [ prop.children [ for nm in names -> Html.td [ prop.text (cellText (cellAt t nm i)) ] ] ] ] ] ] ] ] ]
+  Fuaran.table
+    "ls-sheet"
+    { Defaults.table<'msg> with
+        Headers = names |> List.map TextSource.Literal
+        Rows =
+          [ for i in 0 .. Table.rowCount t - 1 -> [ for nm in names -> TextSource.Literal(cellText (cellAt t nm i)) ] ] }
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private LivingSheetView () : ReactElement =
-  let rows, setRows = React.useState initialRows
-  let minUnits, setMinUnits = React.useState 0
-  let derive, setDerive = React.useState true
-  let filter, setFilter = React.useState true
-  let group, setGroup = React.useState true
-  let showWire, setShowWire = React.useState false
+/// Which number of a source row a field edits.
+[<RequireQualifiedAccess>]
+type private Measure =
+  | Units
+  | Revenue
+  | Cost
 
-  let src = sourceTable rows
-  let pipeline = buildPipeline derive filter group
-  let env = Map [ "minUnits", Cell.Int minUnits ]
+type private Model =
+  { Rows: Row list
+    MinUnits: int
+    Derive: bool
+    Filter: bool
+    Group: bool }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetCell of row: int * measure: Measure * value: float
+  | RestoreRows
+  | SetDerive of bool
+  | SetFilter of bool
+  | SetGroup of bool
+  | AllSteps
+  | SetMinUnits of float
+  | ResetMinUnits
+  | NoOp
+
+let private init (_flags: string) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
+  { Rows = initialRows
+    MinUnits = 0
+    Derive = true
+    Filter = true
+    Group = true },
+  []
+
+let private setCell (measure: Measure) (value: float) (r: Row) : Row =
+  match measure with
+  | Measure.Units -> { r with Units = int value }
+  | Measure.Revenue -> { r with Revenue = value }
+  | Measure.Cost -> { r with Cost = value }
+
+let private update (msg: Msg) (model: Model) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.SetCell(i, measure, value) when jsFinite value ->
+    { model with
+        Rows =
+          model.Rows
+          |> List.mapi (fun j r -> if j = i then setCell measure value r else r) },
+    []
+  | Msg.SetCell _ -> model, []
+  | Msg.RestoreRows -> { model with Rows = initialRows }, []
+  | Msg.SetDerive on -> { model with Derive = on }, []
+  | Msg.SetFilter on -> { model with Filter = on }, []
+  | Msg.SetGroup on -> { model with Group = on }, []
+  | Msg.AllSteps ->
+    { model with
+        Derive = true
+        Filter = true
+        Group = true },
+    []
+  | Msg.SetMinUnits v -> { model with MinUnits = int (round v) }, []
+  | Msg.ResetMinUnits -> { model with MinUnits = 0 }, []
+  | Msg.NoOp -> model, []
+
+let private field (id: string) (label: string) (kind: FormFieldKind<Msg>) (help: string option) : FormField<Msg> =
+  { Id = id
+    Label = TextSource.Literal label
+    Kind = kind
+    Required = false
+    Help = help |> Option.map TextSource.Literal
+    Rule = None
+    Affordance = None }
+
+let private panel (id: string) (heading: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 10)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal heading)
+        Children = children }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
+
+let private pageView (model: Model) : Node<Msg> =
+  let src = sourceTable model.Rows
+  let pipeline = buildPipeline model.Derive model.Filter model.Group
+  let env = Map [ "minUnits", Cell.Int model.MinUnits ]
   let result = DF.evalPipelineInEnv env pipeline src
 
   // The wire – the actual canonical JSON the shipped codecs emit.
   let pipelineJson = DataFrameCodec.encodePipeline pipeline
   let sourceJson = ColumnCodec.encode (DataSource.Embedded src)
 
-  // ── the editable source sheet ──────────────────────────────────────────
-  let numCell (value: float) (onSet: float -> unit) : ReactElement =
-    Html.input
-      [ prop.className "ls-num"
-        prop.type' "number"
-        prop.value (sprintf "%g" value)
-        prop.onChange (fun (v: string) ->
-          let n = jsNumber v
-
-          if jsFinite n then
-            onSet n) ]
-
-  let updateRow (i: int) (f: Row -> Row) : unit =
-    setRows (rows |> List.mapi (fun j x -> if j = i then f x else x))
-
-  let editRow (i: int) : ReactElement =
-    let r = List.item i rows
-
-    let cell (el: ReactElement) : ReactElement = Html.td [ prop.children [ el ] ]
-
-    Html.tr
-      [ prop.children
-          [ Html.td [ prop.text r.Region ]
-            Html.td [ prop.text r.Product ]
-            cell (numCell (float r.Units) (fun v -> updateRow i (fun x -> { x with Units = int v })))
-            cell (numCell r.Revenue (fun v -> updateRow i (fun x -> { x with Revenue = v })))
-            cell (numCell r.Cost (fun v -> updateRow i (fun x -> { x with Cost = v }))) ] ]
-
-  let headerRow: ReactElement =
-    Html.thead
-      [ Html.tr
-          [ prop.children [ for h in [ "region"; "product"; "units"; "revenue"; "cost" ] -> Html.th [ prop.text h ] ] ] ]
+  // ── the editable source sheet: one number field per cell ──────────────────
+  let numberField (i: int) (r: Row) (measure: Measure) (name: string) (value: float) =
+    field
+      (sprintf "ls-cell-%d-%s" i name)
+      (sprintf "%s %s · %s" r.Region r.Product name)
+      (FormFieldKind.numberControl (Binding.Static(Some value), (fun v -> Action.dispatch (Msg.SetCell(i, measure, v)))))
+      None
 
   let sourceEditor =
-    Html.div
-      [ prop.className "ls-source"
-        prop.children
-          [ Html.div [ prop.className "ls-panel-h"; prop.text "Source data – edit any number" ]
-            Html.div
-              [ prop.className "ls-sheet-wrap"
-                prop.children
-                  [ Html.table
-                      [ prop.className "ls-sheet ls-sheet-edit"
-                        prop.children
-                          [ headerRow
-                            Html.tbody [ prop.children [ for i in 0 .. List.length rows - 1 -> editRow i ] ] ] ] ] ] ] ]
+    panel
+      "ls-source"
+      "Source data – edit any number"
+      [ Fuaran.form
+          "ls-source-form"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Restore the original numbers"
+              OnSubmit = Action.dispatch Msg.RestoreRows
+              Fields =
+                [ for i, r in List.indexed model.Rows do
+                    numberField i r Measure.Units "units" (float r.Units)
+                    numberField i r Measure.Revenue "revenue" r.Revenue
+                    numberField i r Measure.Cost "cost" r.Cost ] } ]
 
-  // ── the pipeline panel (the formulas + toggles) ────────────────────────
-  let stepRow (on: bool) (setOn: bool -> unit) (name: string) (formula: string) : ReactElement =
-    Html.label
-      [ prop.className (if on then "ls-step ls-step-on" else "ls-step")
-        prop.children
-          [ Html.input
-              [ prop.type' "checkbox"
-                prop.isChecked on
-                prop.onChange (fun (c: bool) -> setOn c) ]
-            Html.div
-              [ prop.className "ls-step-body"
-                prop.children
-                  [ Html.span [ prop.className "ls-step-name"; prop.text name ]
-                    Html.code [ prop.className "ls-step-formula"; prop.text formula ] ] ] ] ]
+  // ── the pipeline panel (the formulas + toggles) ────────────────────────────
+  let step (id: string) (name: string) (formula: string) (on: bool) (set: bool -> Msg) =
+    field id name (FormFieldKind.toggleControl (Binding.Static(Some on), set >> Action.dispatch)) (Some formula)
 
   let pipelinePanel =
-    Html.div
-      [ prop.className "ls-pipeline"
-        prop.children
-          [ Html.div [ prop.className "ls-panel-h"; prop.text "Transform pipeline – toggle a step" ]
-            stepRow derive (fun v -> setDerive v) "derive" "margin = (revenue − cost) / revenue"
-            stepRow filter (fun v -> setFilter v) "filter" "keep rows where units ≥ minUnits"
-            stepRow group (fun v -> setGroup v) "groupBy" "region → Σ revenue, Σ units, mean margin"
-            Html.div
-              [ prop.className "ls-threshold"
-                prop.children
-                  [ Html.span
-                      [ prop.className "ls-threshold-label"
-                        prop.text (sprintf "minUnits param = %d" minUnits) ]
-                    Html.input
-                      [ prop.className "ls-slider"
-                        prop.type' "range"
-                        prop.min 0
-                        prop.max 150
-                        prop.step 5
-                        prop.value minUnits
-                        prop.disabled (not filter)
-                        prop.onChange (fun (v: string) -> setMinUnits (int (jsNumber v))) ] ] ] ] ]
+    panel
+      "ls-pipeline"
+      "Transform pipeline – toggle a step"
+      [ Fuaran.form
+          "ls-steps-form"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Turn every step on"
+              OnSubmit = Action.dispatch Msg.AllSteps
+              Fields =
+                [ step "ls-step-derive" "derive" "margin = (revenue − cost) / revenue" model.Derive Msg.SetDerive
+                  step "ls-step-filter" "filter" "keep rows where units ≥ minUnits" model.Filter Msg.SetFilter
+                  step "ls-step-group" "groupBy" "region → Σ revenue, Σ units, mean margin" model.Group Msg.SetGroup ] }
+        // Its own form: a form's Disabled covers every field in it, and the
+        // threshold is the one control the filter step's toggle switches off.
+        Fuaran.form
+          "ls-threshold-form"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Reset minUnits to 0"
+              OnSubmit = Action.dispatch Msg.ResetMinUnits
+              Disabled =
+                (if model.Filter then
+                   None
+                 else
+                   Some(Binding.Static(Some true)))
+              Fields =
+                [ field
+                    "ls-min-units"
+                    (sprintf "minUnits param = %d" model.MinUnits)
+                    (FormFieldKind.slider
+                      (Binding.Static(Some(float model.MinUnits)))
+                      (Msg.SetMinUnits >> Action.dispatch)
+                      0.0
+                      150.0
+                      (Some 5.0)
+                      None)
+                    None ] } ]
 
-  // ── the result (Fuaran dashboard when grouped, else the raw sheet) ──────
+  // ── the result (Fuaran dashboard when grouped, else the raw sheet) ─────────
   let resultView =
     match result with
     | Error e ->
-      Html.div
-        [ prop.className "ls-eval-error"
-          prop.children
-            [ Html.span [ prop.className "ls-eval-mark"; prop.text "EvalError" ]
-              Html.code [ prop.text (sprintf "%A" e) ] ] ]
-    | Ok out when group && (Table.tryColumn "region" out).IsSome ->
-      Html.div
-        [ prop.className "ls-dash-render"
-          prop.children [ Exhibit.renderStatic (dashboardNode out) ] ]
+      Fuaran.text "ls-eval-error" (sprintf "EvalError %A" e)
+      |> Node.withTone ToneVariant.Critical
+    | Ok out when model.Group && (Table.tryColumn "region" out).IsSome ->
+      Node.mapMsg (fun () -> Msg.NoOp) (dashboardNode out)
     | Ok out -> sheetTable out
 
   let resultPanel =
-    Html.div
-      [ prop.className "ls-result"
-        prop.children
-          [ Html.div
-              [ prop.className "ls-panel-h"
-                prop.text (
-                  if group then
-                    "Result – a Fuaran dashboard, rendered from the computed table"
-                  else
-                    "Result – the raw computed rows"
-                ) ]
-            resultView ] ]
+    panel
+      "ls-result"
+      (if model.Group then
+         "Result – a Fuaran dashboard, rendered from the computed table"
+       else
+         "Result – the raw computed rows")
+      [ resultView ]
 
-  // ── the wire drawer ────────────────────────────────────────────────────
-  let wireDrawer =
-    Html.div
-      [ prop.className "ls-wire"
-        prop.children
-          [ Html.button
-              [ prop.className "ls-wire-toggle"
-                prop.text (
-                  if showWire then
-                    "Hide the wire"
-                  else
-                    "Show the wire – the formulas are data"
-                )
-                prop.onClick (fun _ -> setShowWire (not showWire)) ]
-            (if showWire then
-               Html.div
-                 [ prop.className "ls-wire-body"
-                   prop.children
-                     [ Html.div
-                         [ prop.className "ls-wire-block"
-                           prop.children
-                             [ Html.span
-                                 [ prop.className "ls-wire-tag"
-                                   prop.text "the pipeline (Transform list) – canonical wire" ]
-                               Html.pre
-                                 [ prop.className "wire-json"
-                                   prop.children [ Html.code [ prop.text pipelineJson ] ] ] ] ]
-                       Html.div
-                         [ prop.className "ls-wire-block"
-                           prop.children
-                             [ Html.span
-                                 [ prop.className "ls-wire-tag"
-                                   prop.text "the source (DataSource) – canonical wire" ]
-                               Html.pre
-                                 [ prop.className "wire-json"
-                                   prop.children [ Html.code [ prop.text sourceJson ] ] ] ] ] ] ]
-             else
-               Html.none) ] ]
+  // ── the wire drawers ───────────────────────────────────────────────────────
+  let wirePanel =
+    Fuaran.box
+      "ls-wire"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+          Role = BoxRole.Group
+          Children =
+            [ Exhibit.wireDrawerTree
+                "ls-wire-pipeline"
+                "Show the wire – the pipeline (Transform list), canonical"
+                pipelineJson
+              Exhibit.wireDrawerTree "ls-wire-source" "Show the wire – the source (DataSource), canonical" sourceJson ] }
 
   let honesty =
-    Exhibit.honesty
+    Exhibit.honestyMarkdownTree
+      "px-honesty-living-sheet"
       "How honest is this?"
-      [ Html.li
-          [ prop.text
-              "Every number in the dashboard is computed by the real Fuaran.Compute.DataFrame reference evaluator, compiled to JavaScript via Fable. Editing a source cell or the threshold re-runs the actual pipeline in your browser – there is no server and no separate spreadsheet engine." ]
-        Html.li
-          [ prop.text
-              "The pipeline you toggle is the actual serialisable Transform algebra – derive / filter / groupBy from the shipped v1 verb set. The threshold drives a real pipeline Param, whose reactive edge is derived from the expression, not separately wired." ]
-        Html.li
-          [ prop.text
-              "The JSON in the drawer is the genuine canonical wire the shipped codecs emit for the pipeline and its source – no hand-authored mock. The computation is data: it can be stored, diffed, teleported, and re-run, because it is not code." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "That same evaluator is certified byte-identical across F#, TypeScript, and Python – so the compute travels with the app, the "
-                Html.a [ prop.href "#/pillar/wire"; prop.text "one-wire-many-worlds" ]
-                Html.text " thesis extended from the view to the computation behind it." ] ] ]
+      [ "Every number in the dashboard is computed by the real Fuaran.Compute.DataFrame reference evaluator, compiled to JavaScript via Fable. Editing a source cell or the threshold re-runs the actual pipeline in your browser – there is no server and no separate spreadsheet engine."
+        "The pipeline you toggle is the actual serialisable Transform algebra – derive / filter / groupBy from the shipped v1 verb set. The threshold drives a real pipeline Param, whose reactive edge is derived from the expression, not separately wired."
+        "The JSON in the drawer is the genuine canonical wire the shipped codecs emit for the pipeline and its source – no hand-authored mock. The computation is data: it can be stored, diffed, teleported, and re-run, because it is not code."
+        "That same evaluator is certified byte-identical across F#, TypeScript, and Python – so the compute travels with the app, the [one-wire-many-worlds](#/pillar/wire) thesis extended from the view to the computation behind it." ]
 
-  Exhibit.frame
-    "ls"
+  Exhibit.frameTree
+    "living-sheet"
     "The Living Sheet"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-living-sheet"
       "Every number here is computed live by a pipeline that is itself data on the wire. Edit an input and watch it recompute; open the wire and the formulas are right there in the JSON – the computation is a value, not code.")
-    [ Html.div [ prop.className "ls-grid"; prop.children [ sourceEditor; pipelinePanel ] ]
+    [ Fuaran.gridLayoutTemplated
+        "ls-grid"
+        "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))"
+        { Defaults.gridLayout with
+            Children = [ sourceEditor; pipelinePanel ] }
       resultPanel
-      wireDrawer ]
+      wirePanel ]
     honesty
 
-let page: ReactElement = LivingSheetView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun model -> TreeView.ofTree (pageView model))
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

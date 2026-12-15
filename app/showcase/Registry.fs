@@ -190,6 +190,27 @@ let private colourDesignerManifest: ChildManifest =
 let private byotManifest: ChildManifest =
   pageManifest "bring-your-own-tokens" [ pageKind "byot/audit" Shape.Call false [ "flags" ] ]
 
+let private linkedBrushingManifest: ChildManifest =
+  pageManifest
+    "linked-brushing"
+    [ pageKind "linked-brushing/clear" Shape.Signal false []
+      pageKind "linked-brushing/selections" Shape.Stream false [ "published" ] ]
+
+let private undoGridManifest: ChildManifest =
+  pageManifest
+    "undo-grid"
+    [ pageKind "undo-grid/publish" Shape.Signal false []
+      pageKind "undo-grid/records" Shape.Stream false [ "record" ] ]
+
+let private scenarioDeskManifest: ChildManifest =
+  pageManifest
+    "scenario-desk"
+    [ pageKind "scenario-desk/copy" Shape.Signal false []
+      pageKind "scenario-desk/stores" Shape.Stream false [ "read" ] ]
+
+let private pandasManifest: ChildManifest =
+  pageManifest "pandas" [ pageKind "pandas/run-cell" Shape.Stream false [ "progress"; "ok"; "err" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -603,7 +624,7 @@ let pages: Page list =
       None
       false
       "Every number is computed live by a transform pipeline that is itself data on the wire – edit an input, watch it recompute; open the wire, the formulas are right there."
-      (legacy (fun () -> importValueDynamic LivingSheet.page))
+      (child (ChildManifest.usingHost "living-sheet" []) (fun () -> importValueDynamic LivingSheet.childBody))
     page
       "show-your-working"
       "Show Your Working"
@@ -611,7 +632,7 @@ let pages: Page list =
       None
       true
       "Click any number on a dashboard and step through how it was computed: each step by name, the columns it leaves and the table after it, ending on the number you clicked. The computation travelled with the view."
-      (legacy (fun () -> importValueDynamic ShowYourWorking.page))
+      (child (ChildManifest.usingHost "show-your-working" []) (fun () -> importValueDynamic ShowYourWorking.childBody))
     page
       "scenario-desk"
       "The Scenario Desk"
@@ -619,7 +640,7 @@ let pages: Page list =
       None
       false
       "Move a parameter and watch two scenarios of one plan diverge line by line, with the sites that read it named. Then sort and filter the table and copy the view as one pipeline: pasted back, it gives the same rows, byte for byte."
-      (legacy (fun () -> importValueDynamic ScenarioDesk.page))
+      (child scenarioDeskManifest (fun () -> importValueDynamic ScenarioDesk.childBody))
     page
       "pivot-sandbox"
       "The Pivot Sandbox"
@@ -627,7 +648,7 @@ let pages: Page list =
       None
       false
       "Build a pivot, a derived column or a running total out of steps that are data, watch it compute in your browser, then add a runaway and watch the renderer refuse it before it runs."
-      (legacy (fun () -> importValueDynamic PivotSandbox.page))
+      (child (ChildManifest.usingHost "pivot-sandbox" []) (fun () -> importValueDynamic PivotSandbox.childBody))
     page
       "linked-brushing"
       "Linked Brushing"
@@ -635,7 +656,7 @@ let pages: Page list =
       None
       false
       "Click a bar and every view filters. No view is told about another: each declares a filter on what the other chart publishes, and the renderer does the rest."
-      (legacy (fun () -> importValueDynamic LinkedBrushing.page))
+      (child linkedBrushingManifest (fun () -> importValueDynamic LinkedBrushing.childBody))
     page
       "undo-grid"
       "The Undo Grid"
@@ -643,7 +664,7 @@ let pages: Page list =
       None
       false
       "Edit a grid, undo it and replay the history. The page has no undo code: every edit is an op, and undo, redo and the replayable record come from the published edit log."
-      (legacy (fun () -> importValueDynamic UndoGrid.page))
+      (child undoGridManifest (fun () -> importValueDynamic UndoGrid.childBody))
     page
       "typed-refusal"
       "The Typed Refusal"
@@ -659,7 +680,7 @@ let pages: Page list =
       None
       false
       "Four lines of Python in the browser – real pandas – and a serverless interactive dashboard appears, patched by ops on re-run."
-      (legacy (fun () -> importValueDynamic Pandas.page))
+      (child pandasManifest (fun () -> importValueDynamic Pandas.childBody))
     page
       "seeded-reproducibility"
       "Seeded Reproducibility Lab"
@@ -799,6 +820,14 @@ let pageEgress
         (Fuaran.UI.Renderer.Sanitize.EgressOrigin.ExactHost "buttondown.com")
         [ Fuaran.UI.Renderer.Sanitize.EgressClass.Hyperlink ]
     )
+  | _ -> None
+
+/// A page's own derivation disclosure, laid by the shell over its render policy
+/// only while that page is the route: Show Your Working's headline figures carry
+/// the renderer's "How this was computed" (`RenderPolicy.DerivationTrace`).
+let pageDerivationTrace (id: string) : Fuaran.UI.Renderer.DerivationTracePolicy option =
+  match id with
+  | "show-your-working" -> Some(Fuaran.UI.Renderer.DerivationTracePolicy.Show Exhibit.derivationRowLimit)
   | _ -> None
 
 /// The evaluation destination, a pure-Fuaran MVU child outside the pillar index.

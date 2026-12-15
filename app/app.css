@@ -595,7 +595,20 @@ body {
 /* The status bar (Phase 2078: the run counters' own view). Figures keep their
    width as they count; Stop sits at the row's end. */
 [data-fuaran-node-id='fl-status'] {
+  font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
+}
+/* The children's one-line notes: small print under the control they explain. */
+[data-fuaran-node-id='fl-voice-note'],
+[data-fuaran-node-id='fl-livedrive-note'],
+[data-fuaran-node-id='fl-pair-note'] {
+  font-size: 0.76rem;
+}
+[data-fuaran-node-id='fl-compare-intro'] {
+  font-size: 0.85rem;
+}
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'] {
+  font-size: 0.8rem;
 }
 [data-fuaran-node-id='fl-status'] > * {
   align-items: center;

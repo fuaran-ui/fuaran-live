@@ -435,16 +435,15 @@ let pairPanel (model: Model) : Node<Msg> =
               { Defaults.button<Msg> with
                   Label = TextSource.Literal "🔗 Pair a device"
                   OnClick = Action.dispatch Msg.Start }
-            Fuaran.button
+            Fuaran.secondaryButton
               "fl-pair-join"
               { Defaults.button<Msg> with
                   Label = TextSource.Literal "Join a paired session →"
-                  OnClick = Action.dispatch Msg.Join }
-            |> Node.withAppearance Appearance.Plain ]
+                  OnClick = Action.dispatch Msg.Join } ]
         Fuaran.text
           "fl-pair-note"
           "Drive a second device's UI live over a peer-to-peer WebRTC link – scan a QR to connect, no server, no account. The UI travels as data; a STUN server only helps the two find each other, and your API key never crosses the link."
-        |> Node.withRole StyleRole.Caption ]
+        |> Node.withEmphasis Emphasis.Quiet ]
   | Some Presenter ->
     panel
       "Pair a device – you are presenting"

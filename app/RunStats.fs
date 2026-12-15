@@ -165,7 +165,7 @@ let statusBar (running: bool) (modelId: string) (model: Model) : Node<Msg> =
       ""
 
   let item (id: string) (text: string) =
-    Fuaran.text ("fl-status-" + id) text |> Node.withRole StyleRole.Caption
+    Fuaran.text ("fl-status-" + id) text |> Node.withEmphasis Emphasis.Quiet
 
   Fuaran.box
     "fl-status"
@@ -178,7 +178,6 @@ let statusBar (running: bool) (modelId: string) (model: Model) : Node<Msg> =
             item "elapsed" (sprintf "%ds" model.Elapsed)
             if running then
               Fuaran.text "fl-status-live" "● running"
-              |> Node.withRole StyleRole.Caption
               |> Node.withTone ToneVariant.Brand
               |> Node.withEmphasis Emphasis.Loud
 

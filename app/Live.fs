@@ -283,4 +283,4 @@ let presentPanel (hasTree: bool) (model: Model) : Node<Msg> =
                  "Live – a second window is mirroring this UI. Every prompt/edit streams to it as data; no server, and your key stays here in this tab."
                else
                  "Opens a second window and drives its UI live from here – the UI travels as data over a same-origin channel, not pixels. Your API key never crosses it. To drive another DEVICE, use “Live-drive across devices” near the top.")
-            |> Node.withRole StyleRole.Caption ] }
+            |> Node.withEmphasis Emphasis.Quiet ] }

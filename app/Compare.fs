@@ -185,7 +185,6 @@ let armView (nodeId: string) (label: string) (arm: ArmResult) : Node<Msg> =
               else
                 ToneVariant.Critical
             )
-            |> Node.withRole StyleRole.Caption
             Fuaran.codeBlock (nodeId + "-text") "text" arm.Text ] }
   |> Node.withAppearance Appearance.Outline
 
@@ -223,4 +222,4 @@ let comparePane (keyPresent: bool) (model: Model) : Node<Msg> =
               Fuaran.text
                 "fl-compare-intro"
                 "Runs the current prompt twice – typed Fuaran vs conventional HTML/JS – and checks each emission for validity. The typed arm is verifiably valid or rejected; the freeform arm only plausibly so."
-              |> Node.withRole StyleRole.Caption ] }
+              |> Node.withEmphasis Emphasis.Quiet ] }

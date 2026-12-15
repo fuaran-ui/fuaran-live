@@ -236,5 +236,5 @@ let note (model: Model) : Node<Msg> option =
          "Listening… speak your prompt, then tap Send. Your audio never reaches our servers – there are none."
        else
          "Or tap Speak and say it – e.g. \"build me a dashboard with a revenue chart and a filter\". Audio stays in your browser.")
-    |> Node.withRole StyleRole.Caption
+    |> Node.withEmphasis Emphasis.Quiet
     |> Some

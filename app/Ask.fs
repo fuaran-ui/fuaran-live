@@ -20,32 +20,42 @@ module Fuaran.Live.Ask
 //  should not have to know a host-private commit-key convention; (2) each ask
 //  renders in a per-elicitation scope (`StateStore.forScope`), the same
 //  isolation the transcript's live panels use.
+//
+//  The row is a pure `Node` view over its record (Phase 2078): the countdown
+//  and the refusal verdict live in the record, the clock is a message carrying
+//  the run's epoch, and every act on the scoped store is an effect the page
+//  runs. Only the question tree itself is drawn apart, in its own scope.
 // ============================================================================
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
+open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 
 module Decode = Fuaran.UI.Ops.JsonDecode
 module Elc = Fuaran.UI.OpStream.Abstractions.Elicitation
 
-[<Emit("window.setTimeout($0, $1)")>]
-let private setTimeoutJs (callback: unit -> unit) (ms: int) : int = jsNative
-
-[<Emit("window.clearTimeout($0)")>]
-let private clearTimeoutJs (handle: int) : unit = jsNative
-
-/// One ask's host-side record: the decoded envelope + its canonical wire, and
-/// the resolution once the human (or the clock) provides one – `(kind, wire)`.
+/// One ask's host-side record: the decoded envelope + its canonical wire, the
+/// resolution once the human (or the clock) provides one – `(kind, wire)` –
+/// the seconds left on the envelope's clock (-1 when it declares none), and the
+/// answer gate's refusal of the last attempt, if it refused one.
 type AskRecord =
   { Envelope: ElicitationEnvelope
     Wire: string
-    Outcome: (string * string) option }
+    Outcome: (string * string) option
+    Remaining: int
+    Verdict: Decode.DecodeError option }
+
+/// A fresh, unresolved record for a decoded envelope.
+let opened (env: ElicitationEnvelope) (wire: string) : AskRecord =
+  { Envelope = env
+    Wire = wire
+    Outcome = None
+    Remaining = env.TimeoutMs |> Option.map (fun ms -> ms / 1000) |> Option.defaultValue -1
+    Verdict = None }
 
 /// The renderer state scope an ask's tree lives in – per-elicitation, so its
 /// `Binding.State` keys are isolated from the default store, every panel, and
@@ -132,162 +142,206 @@ let outcomeKindName (o: ElicitationOutcome) : string =
 /// whole product.) A refusal surfaces on the Warn channel as
 /// `dispatch denied by policy gate: SetState(<key>)`; do not "repair" it to
 /// `createPermissive`.
-let private askRuntime = lazy (BrowserRuntime.create (): Runtime.IFuaranRuntime)
+let runtime = lazy (BrowserRuntime.create (): Runtime.IFuaranRuntime)
 
-[<ReactComponent>]
-let AskRow (record: AskRecord) (onResolve: ElicitationOutcome -> unit) : ReactElement =
+
+// ─── the row's messages, update and effects ──────────────────────────────────
+
+[<RequireQualifiedAccess>]
+type Msg =
+  /// One second of an ask's clock, stamped with the epoch it was started in.
+  | Tick of elicitationId: string * epoch: int
+  /// The person pressed "Send typed answer".
+  | Send of elicitationId: string
+  /// The person pressed "Decline".
+  | Decline of elicitationId: string
+  /// The answer gate refused the composed answer.
+  | Refused of elicitationId: string * error: Decode.DecodeError
+  /// Something wrote into the ask's scoped store; the page redraws the row.
+  | Written of elicitationId: string
+
+/// What the page does for the row. `Resolve` settles the elicitation;
+/// `Gate` runs the answer gate over the ask's scoped store; `ScheduleTick`
+/// sends the next `Tick` a second from now.
+[<RequireQualifiedAccess>]
+type Effect =
+  | Resolve of elicitationId: string * outcome: ElicitationOutcome
+  | Gate of record: AskRecord
+  | ScheduleTick of elicitationId: string * epoch: int
+
+/// The effects that start a freshly opened ask: its clock, when it has one.
+let start (epoch: int) (record: AskRecord) : Effect list =
+  if record.Remaining > 0 then
+    [ Effect.ScheduleTick(record.Envelope.ElicitationId, epoch) ]
+  elif record.Remaining = 0 then
+    [ Effect.Resolve(record.Envelope.ElicitationId, ElicitationOutcome.TimedOut) ]
+  else
+    []
+
+/// Fold a row message. `epoch` is the page's current run epoch: a tick from an
+/// earlier one — a cleared conversation — is dropped, and so is a tick for an
+/// ask that is resolved or no longer held, so the clock stops with the ask.
+let update (epoch: int) (msg: Msg) (asks: Map<string, AskRecord>) : Map<string, AskRecord> * Effect list =
+  let unresolved (id: string) =
+    Map.tryFind id asks |> Option.filter (fun r -> r.Outcome.IsNone)
+
+  match msg with
+  | Msg.Tick(id, stamped) ->
+    match unresolved id with
+    | Some record when stamped = epoch && record.Remaining > 0 ->
+      let left = record.Remaining - 1
+
+      Map.add id { record with Remaining = left } asks,
+      (if left = 0 then
+         [ Effect.Resolve(id, ElicitationOutcome.TimedOut) ]
+       else
+         [ Effect.ScheduleTick(id, epoch) ])
+    | _ -> asks, []
+  | Msg.Send id ->
+    match unresolved id with
+    | Some record -> asks, [ Effect.Gate record ]
+    | None -> asks, []
+  | Msg.Decline id ->
+    match unresolved id with
+    | Some record -> Map.add id { record with Verdict = None } asks, [ Effect.Resolve(id, ElicitationOutcome.Declined) ]
+    | None -> asks, []
+  | Msg.Refused(id, error) ->
+    match unresolved id with
+    | Some record -> Map.add id { record with Verdict = Some error } asks, []
+    | None -> asks, []
+  | Msg.Written _ -> asks, []
+
+// ─── the effects' own work: the ask's scoped store ───────────────────────────
+
+/// Seed the ask's scoped store from the envelope's declared default (§18.1), so
+/// what the form SHOWS is what an untouched submit sends.
+let seed (record: AskRecord) : unit =
   let env = record.Envelope
-  let scope = scopeId env.ElicitationId
-  let resolved = record.Outcome.IsSome
 
-  let tick, setTick = React.useState 0
-  let verdict, setVerdict = React.useState (None: Decode.DecodeError option)
+  match env.Default with
+  | Some d ->
+    let scoped = StateStore.forScope (scopeId env.ElicitationId)
 
-  let remaining, setRemaining =
-    React.useState (env.TimeoutMs |> Option.map (fun ms -> ms / 1000) |> Option.defaultValue -1)
+    for f in env.Contract.Fields do
+      match Map.tryFind f.Name d with
+      | Some(AnswerValue.Int i) -> scoped.Set(f.StateKey, box (float i))
+      | Some(AnswerValue.Float value) -> scoped.Set(f.StateKey, box value)
+      | Some(AnswerValue.Str s) -> scoped.Set(f.StateKey, box s)
+      | None -> ()
+  | None -> ()
 
-  // Seed the scoped store once from the envelope's declared default (§18.1),
-  // so what the form SHOWS is what an untouched submit sends.
-  React.useEffectOnce (fun () ->
-    match env.Default with
-    | Some d ->
-      let scoped = StateStore.forScope scope
+/// Listen for writes into the ask's scoped store (the write-back liveness).
+/// Returns the function that stops listening.
+let watch (elicitationId: string) (onWrite: unit -> unit) : unit -> unit =
+  (StateStore.forScope (scopeId elicitationId)).Subscribe onWrite
 
-      for f in env.Contract.Fields do
-        match Map.tryFind f.Name d with
-        | Some(AnswerValue.Int i) -> scoped.Set(f.StateKey, box (float i))
-        | Some(AnswerValue.Float value) -> scoped.Set(f.StateKey, box value)
-        | Some(AnswerValue.Str s) -> scoped.Set(f.StateKey, box s)
-        | None -> ()
-    | None -> ())
+/// The §18.4 answer gate over the ask's committed values: the canonical answer
+/// object, decoded and validated against the declared contract.
+let gate (record: AskRecord) : Result<ElicitationOutcome, Decode.DecodeError> =
+  let scoped = StateStore.forScope (scopeId record.Envelope.ElicitationId)
+  let json = buildAnswerJson scoped.Get record.Envelope.Contract
 
-  // Re-render on any write within this ask's scope (the write-back liveness);
-  // re-subscribing per tick keeps the closure fresh – the PanelRow idiom.
-  React.useEffect (
-    ((fun () -> (StateStore.forScope scope).Subscribe(fun () -> setTick (tick + 1))): unit -> unit -> unit),
-    [| box env.ElicitationId; box tick |]
-  )
+  Elc.decodeAnswerJson json
+  |> Result.bind (fun answer ->
+    Elc.validateAnswer record.Envelope.Contract answer
+    |> Result.map (fun () -> ElicitationOutcome.Answered answer))
 
-  // The envelope's timeoutMs is DATA – this host's clock dispatches TimedOut.
-  React.useEffect (
-    ((fun () ->
-      if resolved || remaining < 0 then
-        fun () -> ()
-      elif remaining = 0 then
-        onResolve ElicitationOutcome.TimedOut
-        fun () -> ()
-      else
-        let handle = setTimeoutJs (fun () -> setRemaining (remaining - 1)) 1000
-        fun () -> clearTimeoutJs handle)
-    : unit -> unit -> unit),
-    [| box remaining; box resolved |]
-  )
+// ─── the row's view ──────────────────────────────────────────────────────────
 
-  let submit () =
-    let scoped = StateStore.forScope scope
-    let json = buildAnswerJson scoped.Get env.Contract
+let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Children = children }
 
-    match Elc.decodeAnswerJson json with
-    | Error e -> setVerdict (Some e)
-    | Ok answer ->
-      match Elc.validateAnswer env.Contract answer with
-      | Error e -> setVerdict (Some e)
-      | Ok() ->
-        setVerdict None
-        onResolve (ElicitationOutcome.Answered answer)
+/// The row's head: what it is, which elicitation, and where it stands.
+let head (record: AskRecord) : Node<Msg> =
+  let id = record.Envelope.ElicitationId
 
-  let statusBadge =
+  let status, tone =
     match record.Outcome with
     | Some(kind, _) ->
-      Html.span
-        [ prop.className (
-            if kind = "Answered" then
-              "fl-ask-badge fl-ask-badge-ok"
-            else
-              "fl-ask-badge"
-          )
-          prop.text ("resolved · " + kind) ]
-    | None ->
-      if remaining >= 0 then
-        Html.span
-          [ prop.className "fl-ask-badge fl-ask-badge-live"
-            prop.text (sprintf "awaiting your answer · times out in %ds" remaining) ]
-      else
-        Html.span
-          [ prop.className "fl-ask-badge fl-ask-badge-live"
-            prop.text "awaiting your answer" ]
+      "resolved · " + kind,
+      (if kind = "Answered" then
+         ToneVariant.Success
+       else
+         ToneVariant.Default)
+    | None when record.Remaining >= 0 ->
+      sprintf "awaiting your answer · times out in %ds" record.Remaining, ToneVariant.Info
+    | None -> "awaiting your answer", ToneVariant.Info
 
-  let refusal =
-    match verdict with
-    | None -> Html.none
-    | Some e ->
-      Html.div
-        [ prop.className "fl-ask-refusal"
-          prop.children
-            [ Html.span [ prop.className "fl-ask-refusal-mark"; prop.text "⛔ refused" ]
-              Html.code [ prop.className "fl-ask-refusal-code"; prop.text e.Code ]
-              Html.code [ prop.className "fl-ask-refusal-path"; prop.text e.Path ]
-              Html.span [ prop.className "fl-ask-refusal-detail"; prop.text e.Message ] ] ]
+  row
+    ("fl-ask-head-" + id)
+    [ Fuaran.text ("fl-ask-title-" + id) "❓ The agent asks – typed answer"
+      Fuaran.text ("fl-ask-id-" + id) ("#" + id) |> Node.withRole StyleRole.Data
+      Fuaran.badge ("fl-ask-status-" + id) { Label = TextSource.Literal status }
+      |> Node.withTone tone ]
 
-  let chrome =
-    if resolved then
-      Html.none
-    else
-      Html.div
-        [ prop.className "fl-ask-chrome"
-          prop.children
-            [ Html.button
-                [ prop.className "fl-btn fl-ask-send"
-                  prop.title
-                    "Runs the answer gate: your committed values become one canonical answer object, validated against the declared contract. Non-conforming answers are refused here and never reach the agent."
-                  prop.text "Send typed answer"
-                  prop.onClick (fun _ -> submit ()) ]
-              Html.button
-                [ prop.className "fl-btn ghost"
-                  prop.title
-                    "Resolve as Declined – a first-class typed outcome; the agent proceeds without your answer."
-                  prop.text "Decline"
-                  prop.onClick (fun _ ->
-                    setVerdict None
-                    onResolve ElicitationOutcome.Declined) ] ] ]
+/// Below the question: the gate's refusal, the answer controls while the ask is
+/// open, and the contract the answer is held to.
+let foot (record: AskRecord) : Node<Msg> =
+  let env = record.Envelope
+  let id = env.ElicitationId
 
-  let contractDrawer =
-    Html.details
-      [ prop.className "fl-ask-drawer"
-        prop.children
-          [ Html.summary [ prop.text "The answer contract – what the agent will hold your answer to" ]
-            Html.table
-              [ prop.className "fl-ask-contract"
-                prop.children
-                  [ Html.thead
-                      [ Html.tr
-                          [ Html.th [ prop.text "field" ]
-                            Html.th [ prop.text "space" ]
-                            Html.th [ prop.text "required" ] ] ]
-                    Html.tbody
-                      [ for f in env.Contract.Fields ->
-                          Html.tr
-                            [ Html.td [ Html.code [ prop.text f.Name ] ]
-                              Html.td [ prop.text (spaceText f.Space) ]
-                              Html.td [ prop.text (if f.Required then "yes" else "no") ] ] ] ] ]
-            (match record.Outcome with
-             | Some(_, wire) -> Html.pre [ prop.className "fl-code fl-ask-wire"; prop.text wire ]
-             | None -> Html.none) ] ]
-
-  Html.div
-    [ prop.className (if resolved then "fl-ask fl-ask-resolved" else "fl-ask")
-      prop.children
-        [ Html.div
-            [ prop.className "fl-ask-head"
-              prop.children
-                [ Html.span [ prop.className "fl-ask-title"; prop.text "❓ The agent asks – typed answer" ]
-                  Html.code [ prop.className "fl-ask-id"; prop.text ("#" + env.ElicitationId) ]
-                  statusBadge ] ]
-          Html.div
-            [ prop.className "fl-ask-body"
-              prop.children
-                [ Render.renderWithSourcesInScope scope BindingResolver.empty askRuntime.Value ignore env.Tree
-                  |> Rendered.toReact ] ]
-          refusal
-          chrome
-          contractDrawer ] ]
+  Fuaran.box
+    ("fl-ask-foot-" + id)
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+        Children =
+          [ match record.Verdict with
+            | Some e when record.Outcome.IsNone ->
+              row
+                ("fl-ask-refusal-" + id)
+                [ Fuaran.text ("fl-ask-refusal-mark-" + id) "⛔ refused"
+                  Fuaran.text ("fl-ask-refusal-code-" + id) e.Code |> Node.withRole StyleRole.Data
+                  Fuaran.text ("fl-ask-refusal-path-" + id) e.Path |> Node.withRole StyleRole.Data
+                  Fuaran.text ("fl-ask-refusal-detail-" + id) e.Message ]
+              |> Node.withTone ToneVariant.Critical
+            | _ -> ()
+            if record.Outcome.IsNone then
+              row
+                ("fl-ask-chrome-" + id)
+                [ Fuaran.primaryButton
+                    ("fl-ask-send-" + id)
+                    { Defaults.button<Msg> with
+                        Label = TextSource.Literal "Send typed answer"
+                        Tooltip =
+                          Some(
+                            TextSource.Literal
+                              "Runs the answer gate: your committed values become one canonical answer object, validated against the declared contract. Non-conforming answers are refused here and never reach the agent."
+                          )
+                        OnClick = Action.dispatch (Msg.Send id) }
+                  Fuaran.secondaryButton
+                    ("fl-ask-decline-" + id)
+                    { Defaults.button<Msg> with
+                        Label = TextSource.Literal "Decline"
+                        Tooltip =
+                          Some(
+                            TextSource.Literal
+                              "Resolve as Declined – a first-class typed outcome; the agent proceeds without your answer."
+                          )
+                        OnClick = Action.dispatch (Msg.Decline id) } ]
+            Fuaran.disclosure
+              ("fl-ask-drawer-" + id)
+              { Defaults.disclosure<Msg> with
+                  // The browser holds this drawer's open flag: nothing on the page
+                  // reads it, and its body is a small table.
+                  Open = Binding.Static None
+                  Heading = TextSource.Literal "The answer contract – what the agent will hold your answer to"
+                  Children =
+                    [ Fuaran.table
+                        ("fl-ask-contract-" + id)
+                        { Defaults.table<Msg> with
+                            Headers =
+                              [ TextSource.Literal "field"
+                                TextSource.Literal "space"
+                                TextSource.Literal "required" ]
+                            Rows =
+                              [ for f in env.Contract.Fields ->
+                                  [ TextSource.Literal f.Name
+                                    TextSource.Literal(spaceText f.Space)
+                                    TextSource.Literal(if f.Required then "yes" else "no") ] ] }
+                      match record.Outcome with
+                      | Some(_, wire) -> Fuaran.codeBlock ("fl-ask-wire-" + id) "json" wire
+                      | None -> () ] } ] }

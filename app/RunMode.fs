@@ -36,14 +36,18 @@ module Fuaran.Live.RunMode
 //  "Nothing happened" and "this host refused that" are different facts, and a
 //  playground whose whole subject is what a generated app may do has to show
 //  the difference.
+//
+//  The posture and the run's records are pure `Node` views over `State`
+//  (Phase 2078). The running app between them is the emission itself, drawn
+//  apart in its own state scope (`draw`); a click on it reaches the bounded
+//  loop through the page's one listener on the element that holds it.
 // ============================================================================
 
 open Fable.Core
-open Feliz
+open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Ops.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.ServerDriven
 open Fuaran.UI.ServerDriven.Validation
 open Fuaran.Program.Bounded
@@ -67,17 +71,13 @@ let private focusNode (nodeId: string) : unit = jsNative
 [<Emit("(function(v){ try { return JSON.stringify(v); } catch (e) { return String(v); } })($0)")>]
 let private showValue (value: obj) : string = jsNative
 
-/// The clicked element's nearest Fuaran-addressed ancestor, or `null`. The
-/// renderer stamps `data-fuaran-node-id` on every node it draws, which is how a
-/// delegated listener recovers the node identity an event belongs to.
-[<Emit("$0 && $0.target && $0.target.closest ? $0.target.closest('[data-fuaran-node-id]') : null")>]
-let private closestNode (ev: obj) : obj = jsNative
-
-[<Emit("$0 ? $0.getAttribute('data-fuaran-node-id') : null")>]
-let private nodeIdOf (el: obj) : string = jsNative
-
-[<Emit("$0 !== null && $0 !== undefined")>]
-let private isSome (x: obj) : bool = jsNative
+/// The node id a click on the running app belongs to: the nearest element that
+/// carries `data-fuaran-node-id`, walking up from the click's target and
+/// stopping at the element the listener sits on. The walk never leaves the app,
+/// so an emission whose ids copy the page's own cannot name a node outside it,
+/// nor hide one of its own; `null` for a click on the app's bare surface.
+[<Emit("(function(ev){ var stop = ev && ev.currentTarget; for (var el = ev && ev.target; el && el !== stop; el = el.parentElement) { var id = el.getAttribute ? el.getAttribute('data-fuaran-node-id') : null; if (id !== null) return id; } return null; })($0)")>]
+let private nodeIdBelow (ev: obj) : string = jsNative
 
 // ─── the host's declared posture ─────────────────────────────────────────────
 
@@ -236,111 +236,138 @@ let step (state: State) (nodeId: string) (event: string) : State =
       Steps = record :: state.Steps
       Seq = seq }
 
-/// The node id an interaction landed on, if the click reached a rendered node.
-let nodeIdFromEvent (browserEvent: obj) : string option =
-  let el = closestNode browserEvent
-  if isSome el then Some(nodeIdOf el) else None
 
 // ─── the panes ───────────────────────────────────────────────────────────────
 
-/// The running app itself, resolved against the live store.
+/// The node a click on the running app belongs to, if any. Read off the browser
+/// event by the page's listener on the element that holds the app.
+let interaction (browserEvent: obj) : string option =
+  match nodeIdBelow browserEvent with
+  | null -> None
+  | nodeId -> Some nodeId
+
+/// The state scope the running app is drawn in, apart from the page's own.
+let private scopeId = "fuaran-live-run"
+
+/// Empty the running app's state scope. The page calls it as a run starts and
+/// as it stops, so nothing a run's controls wrote outlives it.
+let resetScope () : unit = StateStore.resetScope scopeId
+
+/// The running app itself: the program's resolved tree, drawn in its own state
+/// scope with the program's store as its `State` source, under the diagnostic
+/// runtime this page has always drawn it under (every action effect-inert).
 ///
-/// The renderer's own dispatch callback is `ignore` on purpose: interactivity
-/// here belongs to the bounded loop, which owns it through the delegated
-/// listener on the wrapper. Two dispatch paths over one tree would mean two
-/// answers to "what did that click do".
-let runningApp (state: State) (onInteract: string -> unit) : ReactElement =
+/// It is drawn apart from the page's `Node` views, as an ask's question is,
+/// because it is a model's output: in its own scope, a control's write-back
+/// lands in the run's scope instead of the page's store. Its own handlers go
+/// nowhere (`ignore`): interactivity belongs to the bounded loop, which hears a
+/// click through the page's listener (`interaction`), so there is one answer to
+/// "what did that click do".
+let draw (state: State) : RenderedElement =
   let sources =
     { BindingResolver.empty with
         State = state.Program.Store.State }
 
-  Html.div
-    [ prop.className "fl-run-surface"
-      prop.onClick (fun ev ->
-        match nodeIdFromEvent (box ev) with
-        | Some nodeId -> onInteract nodeId
-        | None -> ())
-      prop.children
-        [ Render.renderWithSources sources ignore state.Program.Resolved
-          |> Rendered.toReact ] ]
+  Render.renderWithSourcesInScope scopeId sources Fuaran.UI.Renderer.Runtime.diagnostic ignore state.Program.Resolved
+
+let private role (name: string) : Node<'Msg> -> Node<'Msg> =
+  Node.withAccessibility (
+    Some
+      { Defaults.Accessibility.empty with
+          Role = Some(AriaRole.Custom name) }
+  )
+
+let private column (id: string) (gap: int) (children: Node<unit> list) : Node<unit> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some gap)
+        Children = children }
 
 /// The live `$state` map — the bounded algebra's whole memory, on screen.
-let statePanel (state: State) : ReactElement =
+let private statePanel (state: State) : Node<unit> =
   let entries = state.Program.Store.State |> Map.toList
 
-  let body =
-    if List.isEmpty entries then
-      Html.div
-        [ prop.className "fl-run-state-empty"
-          prop.text "Empty — no bounded action has written a key yet." ]
-    else
-      Html.dl
-        [ prop.className "fl-run-state-list"
-          prop.children
-            [ for key, value in entries do
-                Html.dt [ prop.className "fl-run-state-key"; prop.text key ]
-                Html.dd [ prop.className "fl-run-state-value"; prop.text (showValue value) ] ] ]
-
-  Html.div
-    [ prop.className "fl-run-state"
-      prop.children [ Html.div [ prop.className "fl-run-state-title"; prop.text "$state" ]; body ] ]
+  column
+    "fl-run-state"
+    4
+    [ Fuaran.text "fl-run-state-title" "$state" |> Node.withRole StyleRole.Eyebrow
+      if List.isEmpty entries then
+        Fuaran.text "fl-run-state-empty" "Empty — no bounded action has written a key yet."
+        |> Node.withRole StyleRole.Caption
+      else
+        for i, (key, value) in List.indexed entries do
+          Fuaran.box
+            (sprintf "fl-run-state-%d" i)
+            { Defaults.box with
+                Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+                Children =
+                  [ Fuaran.text (sprintf "fl-run-state-%d-key" i) key
+                    |> Node.withRole StyleRole.Data
+                    |> role "term"
+                    Fuaran.text (sprintf "fl-run-state-%d-value" i) (showValue value)
+                    |> Node.withRole StyleRole.Data
+                    |> role "definition" ] } ]
 
 /// The step journal — what each interaction reached, and what this host did
-/// about it. A denial is styled as a first-class outcome rather than an error,
+/// about it. A denial is shown as a first-class outcome rather than an error,
 /// because it IS one: the host declining a capability is the default-deny
 /// posture working, not the app breaking.
-let private line (cls: string) (text: string) : ReactElement =
-  Html.div [ prop.className cls; prop.text text ]
+let private stepLines (record: StepRecord) : Node<unit> list =
+  let at (part: string) (i: int) =
+    sprintf "fl-run-step-%d-%s-%d" record.Seq part i
 
-let private stepLines (record: StepRecord) : ReactElement list =
-  let head =
-    line "fl-run-step-head" (sprintf "%d · %s on %s" record.Seq record.Event record.NodeId)
-
-  let outcome =
+  // The head names a node by its id, which is data: it keeps its case, and the
+  // page sets it in mono.
+  [ Fuaran.text (at "head" 0) (sprintf "%d · %s on %s" record.Seq record.Event record.NodeId)
     match record.Rejected with
-    | Some reason -> line "fl-run-step-reject" ("refused — " + reason)
-    | None -> line "fl-run-step-ops" (sprintf "%d op(s) journalled" record.OpCount)
+    | Some reason ->
+      Fuaran.text (at "reject" 0) ("refused — " + reason)
+      |> Node.withTone ToneVariant.Critical
+    | None -> Fuaran.text (at "ops" 0) (sprintf "%d op(s) journalled" record.OpCount)
+    for i, e in List.indexed record.Effects do
+      Fuaran.text (at "effect" i) ("effect · " + e)
+      |> Node.withTone ToneVariant.Success
+    for i, d in List.indexed record.Denials do
+      Fuaran.text (at "denial" i) ("denied · " + d)
+      |> Node.withTone ToneVariant.Warning
+    for i, d in List.indexed record.Diagnostics do
+      Fuaran.text (at "diagnostic" i) ("inert · " + d)
+      |> Node.withRole StyleRole.Caption ]
 
-  [ head
-    outcome
-    yield!
-      record.Effects
-      |> List.map (fun e -> line "fl-run-step-effect" ("effect · " + e))
-    yield!
-      record.Denials
-      |> List.map (fun d -> line "fl-run-step-denial" ("denied · " + d))
-    yield!
-      record.Diagnostics
-      |> List.map (fun d -> line "fl-run-step-diagnostic" ("inert · " + d)) ]
+let private journal (state: State) : Node<unit> =
+  column
+    "fl-run-journal"
+    4
+    [ Fuaran.text "fl-run-journal-title" "Steps" |> Node.withRole StyleRole.Eyebrow
+      if List.isEmpty state.Steps then
+        Fuaran.text "fl-run-journal-empty" "Click something in the running app — every step is recorded here."
+        |> Node.withRole StyleRole.Caption
+      else
+        column
+          "fl-run-journal-list"
+          6
+          [ for record in state.Steps ->
+              column (sprintf "fl-run-step-%d" record.Seq) 2 (stepLines record)
+              |> role "listitem" ]
+        |> role "list" ]
 
-let journal (state: State) : ReactElement =
-  let body =
-    if List.isEmpty state.Steps then
-      line "fl-run-journal-empty" "Click something in the running app — every step is recorded here."
-    else
-      Html.ol
-        [ prop.className "fl-run-journal-list"
-          prop.children
-            [ for record in state.Steps ->
-                Html.li
-                  [ prop.className "fl-run-step"
-                    prop.key (string record.Seq)
-                    prop.children (stepLines record) ] ] ]
-
-  Html.div
-    [ prop.className "fl-run-journal"
-      prop.children [ line "fl-run-journal-title" "Steps"; body ] ]
-
-/// The one-line statement of what this host will and will not do, shown beside
+/// The one-line statement of what this host will and will not do, shown above
 /// the running app so the posture is legible BEFORE a denial appears rather
 /// than only after one.
-let posture: ReactElement =
-  Html.div
-    [ prop.className "fl-run-posture"
-      prop.children
-        [ Html.span
-            [ prop.className "fl-run-posture-yes"
-              prop.text "performs: WriteToClipboard, Focus" ]
-          Html.span
-            [ prop.className "fl-run-posture-no"
-              prop.text "refuses: Navigate, PushState, Download, ReadFileBody" ] ] ]
+let posture: Node<unit> =
+  Fuaran.box
+    "fl-run-posture"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Children =
+          [ Fuaran.badge "fl-run-posture-yes" { Label = TextSource.Literal "performs: WriteToClipboard, Focus" }
+            |> Node.withTone ToneVariant.Success
+            Fuaran.badge
+              "fl-run-posture-no"
+              { Label = TextSource.Literal "refuses: Navigate, PushState, Download, ReadFileBody" }
+            |> Node.withTone ToneVariant.Warning ] }
+
+/// The run's two records, below the running app: its store and its journal.
+let records (state: State) : Node<unit> =
+  column "fl-run-records" 10 [ statePanel state; journal state ]

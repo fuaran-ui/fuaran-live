@@ -146,7 +146,7 @@ async function harness() {
         draw(R.view(R.init, s, baseline, false, true)),
         createElement(D.ToolDetails, {
           title: 'Host fidelity',
-          openByDefault: toolOpen,
+          isOpen: toolOpen,
           body: () => createElement(CountedHostPreview, { tree: s.Tree }),
         }),
       ),

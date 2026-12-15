@@ -14,11 +14,15 @@ namespace Fuaran.Live
 //  JavaScript via Fable: deterministic, total, in-memory. No server. The bank
 //  itself (engine + seed catalogues) is the shared shared/PatternBank.fs; this
 //  module is the playground's panel over it.
+//
+//  The panel is a pure `Node` view over its own model (Phase 2078): the two
+//  choices — the kind to produce and the context groups to provide — live in
+//  the page model, and picking a pattern is a message whose update hands the
+//  instantiated tree back to the page to load.
 // ============================================================================
 
 module PatternBank =
 
-  open Feliz
   open Fuaran.UI
   open Fuaran.UI.Types
   open PatternBankEngine
@@ -55,70 +59,115 @@ module PatternBank =
 
   let private groups = [ "text", "text"; "numbers", "numbers"; "data", "data" ]
 
-  [<ReactComponent>]
-  let Panel (onLoad: Node<obj> -> unit) : ReactElement =
-    let produce, setProduce = React.useState (None: string option)
-    let context, setContext = React.useState (Set.ofList [ "text"; "numbers" ])
+  /// The panel's two choices: the node kind to produce (`None` is any), and the
+  /// context groups whose holes the visitor can fill.
+  type Model =
+    { Produce: string option
+      Context: Set<string> }
 
-    let matches = findRunnable (query (groupHoles textAddrs context) produce) theBank
+  let init: Model =
+    { Produce = None
+      Context = Set.ofList [ "text"; "numbers" ] }
 
-    let toggle (g: string) : unit =
-      setContext (
-        if context.Contains g then
-          Set.remove g context
-        else
-          Set.add g context
-      )
+  [<RequireQualifiedAccess>]
+  type Msg =
+    | SetProduce of string option
+    | Toggle of group: string
+    | Load of patternId: string
 
-    Html.div
-      [ prop.className "fl-pb"
-        prop.children
-          [ Html.p
-              [ prop.className "fl-pb-intro"
-                prop.text "Or search the pattern bank – a known-good app, no key, no model:" ]
-            Html.div
-              [ prop.className "fl-pb-filters"
-                prop.children
-                  [ Html.div
-                      [ prop.className "fl-pb-row"
-                        prop.children
-                          [ for (k, label) in kinds ->
-                              Html.button
-                                [ prop.className (
-                                    if produce = k then
-                                      "fl-pb-pill fl-pb-pill-on"
-                                    else
-                                      "fl-pb-pill"
-                                  )
-                                  prop.text label
-                                  prop.onClick (fun _ -> setProduce k) ] ] ]
-                    Html.div
-                      [ prop.className "fl-pb-row"
-                        prop.children
-                          [ for (g, label) in groups ->
-                              Html.button
-                                [ prop.className (
-                                    if context.Contains g then
-                                      "fl-pb-chip fl-pb-chip-on"
-                                    else
-                                      "fl-pb-chip"
-                                  )
-                                  prop.text ((if context.Contains g then "✓ " else "") + label)
-                                  prop.onClick (fun _ -> toggle g) ] ] ] ] ]
-            Html.div
-              [ prop.className "fl-pb-count"
-                prop.text (sprintf "%d match · deterministic · 0 ms" (List.length matches)) ]
-            Html.div
-              [ prop.className "fl-pb-list"
-                prop.children
-                  [ for p in matches ->
-                      Html.button
-                        [ prop.className "fl-pb-item"
-                          prop.title p.Summary
-                          prop.onClick (fun _ -> onLoad (instantiate p Map.empty))
-                          prop.children
-                            [ Html.span [ prop.className "fl-pb-item-title"; prop.text p.Title ]
-                              Html.span [ prop.className "fl-pb-item-summary"; prop.text p.Summary ] ] ] ] ] ] ]
+  /// The patterns the current choices can run.
+  let private matches (model: Model) : Pattern<obj> list =
+    findRunnable (query (groupHoles textAddrs model.Context) model.Produce) theBank
+
+  /// Fold a message. The second value is the tree to load into the playground,
+  /// when the message picked a pattern.
+  let update (msg: Msg) (model: Model) : Model * Node<obj> option =
+    match msg with
+    | Msg.SetProduce kind -> { model with Produce = kind }, None
+    | Msg.Toggle group ->
+      { model with
+          Context =
+            if model.Context.Contains group then
+              Set.remove group model.Context
+            else
+              Set.add group model.Context },
+      None
+    | Msg.Load patternId -> model, tryPattern patternId theBank |> Option.map (fun p -> instantiate p Map.empty)
+
+  /// A choice button: solid while it is chosen, outlined otherwise.
+  let private choice (nodeId: string) (chosen: bool) (label: string) (msg: Msg) : Node<Msg> =
+    Fuaran.button
+      nodeId
+      { Defaults.button<Msg> with
+          Label = TextSource.Literal label
+          OnClick = Action.dispatch msg }
+    |> Node.withAppearance (if chosen then Appearance.Solid else Appearance.Outline)
+    |> (if chosen then Node.withTone ToneVariant.Brand else id)
+
+  let private row (nodeId: string) (children: Node<Msg> list) : Node<Msg> =
+    Fuaran.box
+      nodeId
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+          Children = children }
+
+  /// A match, drawn as a card: its title over its summary. The title is the
+  /// card's one control, and the page stretches its hit area over the whole card,
+  /// so a click anywhere on the card loads the pattern and Tab reaches it once.
+  /// The control's name is the title and the summary, as the card reads.
+  let private card (p: Pattern<obj>) : Node<Msg> =
+    let nodeId = "fl-pb-item-" + p.Id
+
+    Fuaran.box
+      nodeId
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 2)
+          Children =
+            [ Fuaran.button
+                (nodeId + "-title")
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal p.Title
+                    OnClick = Action.dispatch (Msg.Load p.Id) }
+              |> Node.withAppearance Appearance.Plain
+              |> Node.withAccessibility (
+                Defaults.Accessibility.button
+                |> Option.map (fun a ->
+                  { a with
+                      Label = Some(Binding.Static(Some(p.Title + " – " + p.Summary))) })
+              )
+              Fuaran.text (nodeId + "-summary") p.Summary |> Node.withEmphasis Emphasis.Quiet ] }
+    |> Node.withSurface SurfaceRole.Region
+    |> Node.withAppearance Appearance.Outline
 
   /// The pattern-bank panel – pick a pattern and it loads into the playground.
-  let panel (onLoad: Node<obj> -> unit) : ReactElement = Panel onLoad
+  let view (model: Model) : Node<Msg> =
+    let found = matches model
+
+    Fuaran.box
+      "fl-pb"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+          Children =
+            [ Fuaran.text "fl-pb-intro" "Or search the pattern bank – a known-good app, no key, no model:"
+              row
+                "fl-pb-kinds"
+                [ for kind, label in kinds ->
+                    choice ("fl-pb-kind-" + label.ToLowerInvariant()) (model.Produce = kind) label (Msg.SetProduce kind) ]
+              row
+                "fl-pb-groups"
+                [ for group, label in groups ->
+                    let on = model.Context.Contains group
+
+                    choice ("fl-pb-group-" + group) on ((if on then "✓ " else "") + label) (Msg.Toggle group) ]
+              Fuaran.text "fl-pb-count" (sprintf "%d match · deterministic · 0 ms" (List.length found))
+              |> Node.withRole StyleRole.Caption
+              Fuaran.scrollArea
+                "fl-pb-list"
+                { Defaults.scrollArea with
+                    MaxHeight = Some 256
+                    Children =
+                      [ Fuaran.box
+                          "fl-pb-items"
+                          { Defaults.box with
+                              Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+                              Children = [ for p in found -> card p ] } ] } ] }

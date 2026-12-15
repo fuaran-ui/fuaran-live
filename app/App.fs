@@ -260,6 +260,12 @@ type Model =
     /// the outcome of the most recent one. In the public build no sink is
     /// configured, so no affordance renders and this state is never touched.
     Contribute: Contribute.State
+    /// The pattern bank's two choices: the kind to produce and the context
+    /// groups provided (Phase 2078).
+    PatternBank: PatternBank.Model
+    /// Which "More tools" panels the visitor has opened or closed against their
+    /// default (Phase 2078).
+    Tools: Disclosure.Model
   }
 
 type Msg =
@@ -309,6 +315,9 @@ type Msg =
   // The askUser elicitation surface (Phase 465 §18 in the live loop).
   | AskOpened of envelopeWire: string
   | AskResolved of elicitationId: string * outcome: ElicitationOutcome
+  // An ask row's own messages (Phase 2078): its clock, its two buttons, the
+  // gate's refusal and a write into its scoped store.
+  | AskPane of Ask.Msg
   // The Source card's own messages (Phase 3185): a tab choice or a copy.
   | SourceCard of ProjectionSync.Msg
   // The Navigator tab's own messages (Phase 3185).
@@ -336,16 +345,18 @@ type Msg =
   | PairError of string
   | CancelPairing
   // Dual-host wire-parity pane (Phase 85 surfaced in-app).
-  /// The Console pane: the composed call, and the request to run it.
-  | ConsoleInput of string
-  | ConsoleRun
-  // The opt-in corpus contribution (Phase 86). `ContributeConsent` carries the
-  // tick; `ContributeSend` is the explicit act, reachable only while the tick is
-  // set AND a sink is configured; `ContributeDone` folds the outcome back and
-  // clears the consent, so the next contribution is a fresh decision.
-  | ContributeConsent of bool
-  | ContributeSend
+  /// The Console pane's own messages: the composed call, and the request to run it.
+  | ConsolePane of Console.Msg
+  // The opt-in corpus contribution (Phase 86). `Contribute.Msg.Consent` carries
+  // the tick; `Contribute.Msg.Send` is the explicit act, reachable only while the
+  // tick is set AND a sink is configured; `ContributeDone` folds the outcome back
+  // and clears the consent, so the next contribution is a fresh decision.
+  | ContributePane of Contribute.Msg
   | ContributeDone of ContributionOutcome
+  // The pattern bank's own messages (Phase 2078).
+  | PatternBankPane of PatternBank.Msg
+  // A "More tools" panel opened or closed (Phase 2078).
+  | ToolToggled of Disclosure.Msg
   | RunParity
   | ParityReady of string
   | ParityRendered of host: string * ok: bool * canonical: string option
@@ -513,6 +524,52 @@ let private drawNode (dispatch: 'Msg -> unit) (node: Node<'Msg>) : ReactElement 
 /// follows.
 let private afterPaint (effect: unit -> unit) : Cmd<'Msg> =
   Cmd.ofEffect (fun _ -> window.setTimeout (effect, 0) |> ignore)
+
+/// The listeners on each held ask's scoped store, by elicitation id: effect
+/// state, held here rather than in the model because a listener is a function
+/// the page must call to stop listening.
+let private askWatchers: Map<string, unit -> unit> ref = ref Map.empty
+
+let private askUnwatch (elicitationId: string) : unit =
+  match Map.tryFind elicitationId askWatchers.Value with
+  | Some stop ->
+    stop ()
+    askWatchers.Value <- Map.remove elicitationId askWatchers.Value
+  | None -> ()
+
+let private askUnwatchAll () : unit =
+  askWatchers.Value |> Map.iter (fun _ stop -> stop ())
+  askWatchers.Value <- Map.empty
+
+/// Open an ask's scoped store: seed its declared default, then redraw the row
+/// on every write into it (the write-back liveness).
+let private askOpenCmd (record: Ask.AskRecord) : Cmd<Msg> =
+  Cmd.ofEffect (fun dispatch ->
+    let id = record.Envelope.ElicitationId
+    Ask.seed record
+    askUnwatch id
+    let stop = Ask.watch id (fun () -> dispatch (AskPane(Ask.Msg.Written id)))
+    askWatchers.Value <- Map.add id stop askWatchers.Value
+    dispatch (AskPane(Ask.Msg.Written id)))
+
+/// Run an ask row's effects.
+let private askEffectsCmd (effects: Ask.Effect list) : Cmd<Msg> =
+  let run (effect: Ask.Effect) : Cmd<Msg> =
+    match effect with
+    | Ask.Effect.Resolve(id, outcome) -> Cmd.ofMsg (AskResolved(id, outcome))
+    | Ask.Effect.ScheduleTick(id, epoch) ->
+      Cmd.ofEffect (fun dispatch ->
+        window.setTimeout ((fun () -> dispatch (AskPane(Ask.Msg.Tick(id, epoch)))), 1000)
+        |> ignore)
+    | Ask.Effect.Gate record ->
+      Cmd.ofEffect (fun dispatch ->
+        let id = record.Envelope.ElicitationId
+
+        match Ask.gate record with
+        | Ok outcome -> dispatch (AskResolved(id, outcome))
+        | Error e -> dispatch (AskPane(Ask.Msg.Refused(id, e))))
+
+  effects |> List.map run |> Cmd.batch
 
 /// A KaTeX enhancement pass – upgrades the deterministic `Math` source fallback
 /// to rendered math (idempotent, guarded). A macrotask (`setTimeout 0`) defers
@@ -856,7 +913,9 @@ let private init () : Model * Cmd<Msg> =
     SiteUi = SiteView.init
     Run = None
     Console = Console.empty
-    Contribute = Contribute.empty },
+    Contribute = Contribute.empty
+    PatternBank = PatternBank.init
+    Tools = Disclosure.init },
   // Register the client-only enhancers once; run an initial KaTeX pass in case a
   // permalink restored a tree carrying an equation. In audience mode also
   // subscribe to the live-drive channel.
@@ -884,14 +943,17 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   // leaving drops it. The denial sink is wired to the console as WELL as the
   // journal that renders it: the journal is what the visitor reads, the console
   // line is what someone debugging their own emission greps for.
+  //
+  // The running app's state scope is emptied as a run starts and as it stops,
+  // so nothing a run's controls wrote reaches the next one.
   | ToggleRun ->
     match model.Run, model.Session.Tree with
-    | Some _, _ -> { model with Run = None }, Cmd.none
+    | Some _, _ -> { model with Run = None }, Cmd.ofEffect (fun _ -> RunMode.resetScope ())
     | None, None -> model, Cmd.none
     | None, Some tree ->
       { model with
           Run = Some(RunMode.start RunMode.consoleDenialSink tree) },
-      Cmd.none
+      Cmd.ofEffect (fun _ -> RunMode.resetScope ())
   | RunInteract nodeId ->
     match model.Run with
     | None -> model, Cmd.none
@@ -1105,7 +1167,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           ParityTs = None
           ParityFs = None }
 
-    withSession true Session.empty cleared
+    // A cleared conversation holds no asks, so nothing listens to their stores;
+    // their clocks stop on the epoch the clear moved.
+    let next, cmd = withSession true Session.empty cleared
+    next, Cmd.batch [ cmd; Cmd.ofEffect (fun _ -> askUnwatchAll ()) ]
   | AgentEmit e ->
     // Accumulate the run + session tallies live as each model call reports its
     // usage; append the entry to the streamed transcript. Session cost is priced
@@ -1184,16 +1249,11 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     // in practice, but resolve-with-Declined keeps the loop suspension safe.
     (match Elc.decodeEnvelope envelopeWire with
      | Ok env ->
+       let record = Ask.opened env envelopeWire
+
        { model with
-           Asks =
-             Map.add
-               env.ElicitationId
-               ({ Envelope = env
-                  Wire = envelopeWire
-                  Outcome = None }
-               : Ask.AskRecord)
-               model.Asks },
-       Cmd.none
+           Asks = Map.add env.ElicitationId record model.Asks },
+       Cmd.batch [ askOpenCmd record; askEffectsCmd (Ask.start model.RunEpoch record) ]
      | Error _ ->
        model,
        Cmd.ofEffect (fun _ ->
@@ -1225,6 +1285,8 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       // Fire the stored continuation – the suspended loop resumes with the
       // typed outcome as the askUser tool result.
       Cmd.ofEffect (fun _ ->
+        askUnwatch elicitationId
+
         match pendingAskResolve.Value with
         | Some resolve ->
           pendingAskResolve.Value <- None
@@ -1246,6 +1308,9 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       match pendingAsk with
       | Some id when pendingAskResolve.Value.IsSome -> dispatch (AskResolved(id, ElicitationOutcome.Declined))
       | _ -> ())
+  | AskPane msg ->
+    let asks, effects = Ask.update model.RunEpoch msg model.Asks
+    { model with Asks = asks }, askEffectsCmd effects
   | Tick epoch ->
     if model.AgentRunning && epoch = model.RunEpoch then
       { model with
@@ -1291,18 +1356,11 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   // only when an op genuinely applied — so a query, a refusal and a failure all
   // leave the tree exactly as it was, and the one path that changes it is the
   // one the apply pipeline permitted.
-  | ConsoleInput text ->
-    { model with
-        Console = { model.Console with Input = text } },
-    Cmd.none
-  | ConsoleRun ->
-    let outcome = Console.run model.Console model.Session
+  | ConsolePane msg ->
+    let console, session = Console.update model.Session msg model.Console
+    let nextModel = { model with Console = console }
 
-    let nextModel =
-      { model with
-          Console = { outcome.State with Input = "" } }
-
-    match outcome.Session with
+    match session with
     | Some next -> withSession true next nextModel
     | None -> nextModel, Cmd.none
   // ── the opt-in corpus contribution ────────────────────────────────────────
@@ -1311,14 +1369,14 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   // the send is a separate act that re-reads the tick and refuses without it,
   // so nothing contributes as a side-effect of anything else; and the outcome
   // clears the tick, so consent is spent by the contribution it was given for.
-  | ContributeConsent agreed ->
+  | ContributePane(Contribute.Msg.Consent agreed) ->
     { model with
         Contribute =
           { model.Contribute with
               Consented = agreed
               Status = "" } },
     Cmd.none
-  | ContributeSend ->
+  | ContributePane Contribute.Msg.Send ->
     // Guarded on the consent AND on a configured sink. Neither guard is the
     // only one — the button is disabled without consent and the whole section
     // is absent without a sink — but a message handler that trusted its view
@@ -1349,6 +1407,17 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   | ContributeDone outcome ->
     { model with
         Contribute = Contribute.recorded model.Contribute outcome },
+    Cmd.none
+  | PatternBankPane msg ->
+    let bank, picked = PatternBank.update msg model.PatternBank
+    let nextModel = { model with PatternBank = bank }
+
+    match picked with
+    | Some tree -> update (LoadTree tree) nextModel
+    | None -> nextModel, Cmd.none
+  | ToolToggled msg ->
+    { model with
+        Tools = Disclosure.update msg model.Tools },
     Cmd.none
   | RunParity ->
     match parityInput model with
@@ -1688,10 +1757,55 @@ let private PanelRow (panel: Panels.Panel) : ReactElement =
                     panel.Tree
                   |> Rendered.toReact ] ] ] ]
 
+/// Run mode (Phase 2078): the posture and the run's records are `Node` views,
+/// and the running app between them is the emission, drawn apart in its own
+/// state scope (`RunMode.draw`). A click on it reaches the bounded loop through
+/// this one listener, on the element that holds it.
+let private runView (run: RunMode.State) (dispatch: Msg -> unit) : ReactElement =
+  Html.div
+    [ prop.className "fl-run"
+      prop.children
+        [ RunMode.posture |> drawNode ignore
+          Html.div
+            [ prop.className "fl-run-surface"
+              prop.onClick (fun ev ->
+                match RunMode.interaction (box ev) with
+                | Some nodeId -> dispatch (RunInteract nodeId)
+                | None -> ())
+              prop.children [ RunMode.draw run |> Rendered.toReact ] ]
+          RunMode.records run |> drawNode ignore ] ]
+
+/// An ask row (Phase 465 §18): the head and the answer controls drawn as
+/// `Node` views, the decoded question between them rendered in the ask's own
+/// state scope under its deny-by-default runtime — see `Ask.runtime`.
+let private askRow (record: Ask.AskRecord) (dispatch: Msg -> unit) : ReactElement =
+  let id = record.Envelope.ElicitationId
+
+  Html.div
+    [ prop.className (
+        if record.Outcome.IsSome then
+          "fl-ask fl-ask-resolved"
+        else
+          "fl-ask"
+      )
+      prop.children
+        [ Ask.head record |> drawNode (AskPane >> dispatch)
+          Html.div
+            [ prop.className "fl-ask-body"
+              prop.children
+                [ Render.renderWithSourcesInScope
+                    (Ask.scopeId id)
+                    BindingResolver.empty
+                    Ask.runtime.Value
+                    ignore
+                    record.Envelope.Tree
+                  |> Rendered.toReact ] ]
+          Ask.foot record |> drawNode (AskPane >> dispatch) ] ]
+
 let private timelineEntryView
   (panels: Panels.PanelStore)
   (asks: Map<string, Ask.AskRecord>)
-  (resolveAsk: string -> ElicitationOutcome -> unit)
+  (dispatch: Msg -> unit)
   (entry: Agent.TimelineEntry)
   : ReactElement =
   let key = Agent.entryOrd entry
@@ -1755,7 +1869,7 @@ let private timelineEntryView
       Html.li
         [ prop.key key
           prop.className "fl-tl fl-tl-ask"
-          prop.children [ Ask.AskRow record (resolveAsk elicitationId) ] ]
+          prop.children [ askRow record dispatch ] ]
     | None -> tlRow key "fl-tl fl-tl-ask" "ask" summary
   | Agent.TimelineEntry.Halt(_, reason, detail) ->
     let body =
@@ -1830,11 +1944,9 @@ let private transcriptView (model: Model) (dispatch: Msg -> unit) : ReactElement
         prop.text
           "Send a prompt – the model emits a UI, then inspects what actually rendered and repairs it. The conversation, tool calls, emissions, live panels, and typed questions stream here." ]
   else
-    let resolveAsk (id: string) (outcome: ElicitationOutcome) : unit = dispatch (AskResolved(id, outcome))
-
     Html.ol
       [ prop.className "fl-timeline"
-        prop.children [ for entry in model.AgentTimeline -> timelineEntryView model.Panels model.Asks resolveAsk entry ] ]
+        prop.children [ for entry in model.AgentTimeline -> timelineEntryView model.Panels model.Asks dispatch entry ] ]
 
 // The transcript follows the conversation: whenever the timeline changes, the
 // scroll container snaps to the newest row – unless the user has scrolled up
@@ -1991,14 +2103,7 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Rea
         let body =
           match model.Run with
           | None -> renderStatic ()
-          | Some run ->
-            Html.div
-              [ prop.className "fl-run"
-                prop.children
-                  [ RunMode.posture
-                    RunMode.runningApp run (fun nodeId -> dispatch (RunInteract nodeId))
-                    RunMode.statePanel run
-                    RunMode.journal run ] ]
+          | Some run -> runView run dispatch
 
         [ runToggle model dispatch; body ]
 
@@ -2211,7 +2316,7 @@ let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
           // Fuaran.Core findBySignature engine), no key, no model. Picking a match
           // loads it into the playground through the same LoadTree path as the
           // gallery, ready to edit by prompt.
-          PatternBank.panel (fun tree -> dispatch (LoadTree tree))
+          PatternBank.view model.PatternBank |> drawNode (PatternBankPane >> dispatch)
           Html.button
             [ prop.className "fl-share"
               prop.disabled model.Session.Tree.IsNone
@@ -2620,8 +2725,18 @@ let private audienceView (model: Model) : ReactElement =
 /// features so the core prompt→preview workspace stays front-and-centre. The
 /// body is built and mounted only while the panel is open (Phase 2047), so a
 /// collapsed tool costs nothing on a keystroke — see `Disclosure.fs`.
-let private toolDetails (title: string) (openByDefault: bool) (body: unit -> ReactElement) : ReactElement =
-  Disclosure.ToolDetails title openByDefault body
+let private toolDetails
+  (model: Model)
+  (dispatch: Msg -> unit)
+  (title: string)
+  (byDefault: bool)
+  (body: unit -> ReactElement)
+  : ReactElement =
+  Disclosure.ToolDetails
+    {| title = title
+       isOpen = Disclosure.isOpen title byDefault model.Tools
+       body = body
+       onToggle = fun now -> dispatch (ToolToggled(Disclosure.Msg.Toggled(title, byDefault, now))) |}
 
 // ─── the left-column workspace tabs (2026-07-30 recomposition) ────────────────
 
@@ -2699,28 +2814,13 @@ let private sourcePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
 /// member of neither set. See `Console.fs` for why it does not register
 /// `window.__fuaran`.
 let private consolePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-console"
-      prop.children
-        [ Console.intro
-          Console.inputPane model.Console (ConsoleInput >> dispatch) (fun () -> dispatch ConsoleRun)
-          Console.logPane model.Console ] ]
+  Console.view model.Console |> drawNode (ConsolePane >> dispatch)
 
 /// The contribution pane: the honest copy, then the consent tick and the send.
 /// Rendered only when a sink is configured — see `contributeSection` below.
 let private contributePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-contribute"
-      prop.children
-        [ Contribute.intro
-          Contribute.controls
-            model.Contribute
-            (Option.isSome model.Session.Tree)
-            (ContributeConsent >> dispatch)
-            (fun () -> dispatch ContributeSend)
-          Html.p
-            [ prop.className "fl-contribute-endpoint"
-              prop.text ("This build is configured to contribute to: " + Contribute.sinkUrl) ] ] ]
+  Contribute.view model.Contribute (Option.isSome model.Session.Tree)
+  |> drawNode (ContributePane >> dispatch)
 
 /// The "More tools" entry for the contribution pane — or nothing at all.
 ///
@@ -2730,7 +2830,7 @@ let private contributePane (model: Model) (dispatch: Msg -> unit) : ReactElement
 /// what disables it; an absent one answers it.
 let private contributeSection (model: Model) (dispatch: Msg -> unit) : ReactElement =
   if Contribute.configured then
-    toolDetails "Contribute this session (anonymous)" false (fun () -> contributePane model dispatch)
+    toolDetails model dispatch "Contribute this session (anonymous)" false (fun () -> contributePane model dispatch)
   else
     Html.none
 
@@ -2786,13 +2886,19 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
               [ prop.className "pg-tools"
                 prop.children
                   [ Html.h2 [ prop.className "pg-tools-title"; prop.text "More tools" ]
-                    toolDetails "Examples & pattern bank" noTree (fun () -> galleryPane model dispatch)
-                    toolDetails "Console: query and poke the live tree" false (fun () -> consolePane model dispatch)
-                    toolDetails "Compare: Fuaran vs conventional JS" false (fun () -> comparePane model dispatch)
-                    toolDetails "Host fidelity: this tree per declared render tier and speech class" false (fun () ->
-                      HostPreview.HostPreviewPane model.Session.Tree)
+                    toolDetails model dispatch "Examples & pattern bank" noTree (fun () -> galleryPane model dispatch)
+                    toolDetails model dispatch "Console: query and poke the live tree" false (fun () ->
+                      consolePane model dispatch)
+                    toolDetails model dispatch "Compare: Fuaran vs conventional JS" false (fun () ->
+                      comparePane model dispatch)
+                    toolDetails
+                      model
+                      dispatch
+                      "Host fidelity: this tree per declared render tier and speech class"
+                      false
+                      (fun () -> HostPreview.HostPreviewPane model.Session.Tree)
                     (if dualHostEnabled then
-                       toolDetails "Dual-host wire parity" false (fun () -> parityPane model dispatch)
+                       toolDetails model dispatch "Dual-host wire parity" false (fun () -> parityPane model dispatch)
                      else
                        Html.none)
                     contributeSection model dispatch ] ]
@@ -2844,7 +2950,9 @@ let probeEmptyModel () : Model =
     SiteUi = SiteView.init
     Run = None
     Console = Console.empty
-    Contribute = Contribute.empty }
+    Contribute = Contribute.empty
+    PatternBank = PatternBank.init
+    Tools = Disclosure.init }
 
 let probeWithPresenting (presenting: bool) (model: Model) : Model = { model with Presenting = presenting }
 
@@ -2874,7 +2982,7 @@ let probeStepNavigatorEdit (opJson: string) (model: Model) : Model =
 let probeStepConsoleRun (line: string) (model: Model) : {| Model: Model; CmdCount: int |} =
   let nextModel, cmd =
     update
-      Msg.ConsoleRun
+      (Msg.ConsolePane Console.Msg.Run)
       { model with
           Console = { model.Console with Input = line } }
 

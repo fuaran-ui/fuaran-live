@@ -11,7 +11,6 @@ module Fuaran.Live.Testing.AskProbes
 open Fable.Core
 open Fuaran.Live
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer

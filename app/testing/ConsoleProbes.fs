@@ -11,7 +11,6 @@ module Fuaran.Live.Testing.ConsoleProbes
 open Fable.Core
 open Fuaran.Live
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.UI.Renderer
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.Telemetry.Abstractions

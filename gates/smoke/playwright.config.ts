@@ -21,6 +21,8 @@ const PORT = 24074;
 
 export default defineConfig({
   testDir: '.',
+  // The playground's gate shares this folder and has its own config.
+  testMatch: 'showcase.spec.ts',
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

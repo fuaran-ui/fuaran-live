@@ -77,7 +77,8 @@ module Fuaran.Live.Console
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
+open Fuaran.UI
+open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.Telemetry.Abstractions
@@ -267,11 +268,14 @@ let empty: State = { Input = ""; Log = []; Seq = 0 }
 let examples =
   [ "inspectTree()"; "findNodes(\"Button\")"; "treeRevision()"; "help()" ]
 
-let private levelClass (level: Level) : string =
+/// How an entry's level reads: a refusal is a warning and a failure is
+/// critical, each with a word that says so, so the colour is never the only
+/// mark; a result is plain.
+let private levelMark (level: Level) : (string * ToneVariant) option =
   match level with
-  | Level.Info -> "fl-console-entry fl-console-info"
-  | Level.Refused -> "fl-console-entry fl-console-refused"
-  | Level.Failed -> "fl-console-entry fl-console-failed"
+  | Level.Info -> None
+  | Level.Refused -> Some("refused", ToneVariant.Warning)
+  | Level.Failed -> Some("failed", ToneVariant.Critical)
 
 // ─── driving the shipped surface ─────────────────────────────────────────────
 
@@ -290,6 +294,11 @@ let private statusOf (value: obj) : string = jsNative
 
 [<Emit("(function(v){ try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); } })($0)")>]
 let private pretty (value: obj) : string = jsNative
+
+/// Whether a logged detail is a JSON object or array (a result, an envelope,
+/// an op) rather than prose (a refusal's message, `help()`).
+[<Emit("(function(s){ try { var v = JSON.parse(s); return v !== null && typeof v === 'object'; } catch (e) { return false; } })($0)")>]
+let private isJsonDocument (text: string) : bool = jsNative
 
 /// Render a surface result for the log: a string comes back as itself (`help()`
 /// is prose), everything else as pretty JSON.
@@ -496,81 +505,145 @@ let run (state: State) (session: Session.SessionState) : Outcome =
         { State = withRecords
           Session = applied.Value }
 
+
 // ─── the pane ────────────────────────────────────────────────────────────────
+//
+// A pure `Node` view over `State` (Phase 2078): the call box and the log are
+// drawn by the page through its one renderer route, and every change arrives as
+// a `Msg` the page folds through `update`.
+
+[<RequireQualifiedAccess>]
+type Msg =
+  /// The call box changed, or an example chip filled it.
+  | Input of string
+  /// Run the composed call.
+  | Run
+
+/// Fold a message against the session. The second value is the next session,
+/// when — and only when — the call applied an op. A run clears the call box.
+let update (session: Session.SessionState) (msg: Msg) (state: State) : State * Session.SessionState option =
+  match msg with
+  | Msg.Input text -> { state with Input = text }, None
+  | Msg.Run ->
+    if state.Input.Trim() = "" then
+      state, None
+    else
+      let outcome = run state session
+      { outcome.State with Input = "" }, outcome.Session
+
+let private role (name: string) : Node<'Msg> -> Node<'Msg> =
+  Node.withAccessibility (
+    Some
+      { Defaults.Accessibility.empty with
+          Role = Some(AriaRole.Custom name) }
+  )
 
 /// The one-line explainer. Deliberately says what the pane IS for someone who has
 /// never met Fuaran — the rendered UI is a typed object you can ask questions of
 /// — before it says how to use it.
-let intro: ReactElement =
-  Html.p
-    [ prop.className "fl-console-intro"
-      prop.text (
-        "The preview is a typed object, not markup — so you can ask it questions. "
-        + "Every call runs against the tree on screen right now, in this tab: nothing is sent anywhere, "
-        + "nothing is stored, and the box below takes this fixed set of calls rather than JavaScript."
-      ) ]
+let private intro: Node<Msg> =
+  Fuaran.text
+    "fl-console-intro"
+    ("The preview is a typed object, not markup — so you can ask it questions. "
+     + "Every call runs against the tree on screen right now, in this tab: nothing is sent anywhere, "
+     + "nothing is stored, and the box below takes this fixed set of calls rather than JavaScript.")
 
-let private entryView (entry: Entry) : ReactElement =
-  Html.li
-    [ prop.className (levelClass entry.Level)
-      prop.key (string entry.Seq)
-      prop.children
-        [ Html.div [ prop.className "fl-console-head"; prop.text entry.Head ]
-          (if entry.Detail = "" then
-             Html.none
-           else
-             Html.pre [ prop.className "fl-console-detail"; prop.text entry.Detail ]) ] ]
+/// One log entry: the call (or the record's head), marked when it was refused or
+/// failed, then its detail — a JSON document as a code block, prose as text that
+/// wraps.
+let private entryView (entry: Entry) : Node<Msg> =
+  let nodeId = sprintf "fl-console-entry-%d" entry.Seq
+  let mark = levelMark entry.Level
 
-/// The scrolling log — every call this console made and every telemetry record
-/// the apply pipeline emitted into it, newest first.
-let logPane (state: State) : ReactElement =
-  let body =
-    if List.isEmpty state.Log then
-      Html.div
-        [ prop.className "fl-console-empty"
-          prop.text "Nothing yet — run a call and its result is recorded here." ]
-    else
-      Html.ol
-        [ prop.className "fl-console-list"
-          prop.children [ for entry in state.Log -> entryView entry ] ]
+  Fuaran.box
+    nodeId
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 4)
+        Children =
+          [ Fuaran.box
+              (nodeId + "-line")
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+                  Children =
+                    [ match mark with
+                      | Some(word, tone) ->
+                        Fuaran.badge (nodeId + "-mark") { Label = TextSource.Literal word }
+                        |> Node.withTone tone
+                      | None -> ()
+                      Fuaran.text (nodeId + "-head") entry.Head ] }
+            if entry.Detail = "" then
+              ()
+            elif isJsonDocument entry.Detail then
+              Fuaran.codeBlock (nodeId + "-detail") "json" entry.Detail
+            else
+              Fuaran.text (nodeId + "-detail") entry.Detail ] }
+  |> role "listitem"
+  |> (match mark with
+      | Some(_, tone) -> Node.withTone tone
+      | None -> id)
 
-  Html.div
-    [ prop.className "fl-console-log"
-      prop.children [ Html.div [ prop.className "fl-console-log-title"; prop.text "Log" ]; body ] ]
+/// The log — every call this console made and every telemetry record the apply
+/// pipeline emitted into it, newest first.
+let private logPane (state: State) : Node<Msg> =
+  Fuaran.box
+    "fl-console-log"
+    { Defaults.box with
+        Heading = Some(TextSource.Literal "Log")
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Children =
+          [ if List.isEmpty state.Log then
+              Fuaran.text "fl-console-empty" "Nothing yet — run a call and its result is recorded here."
+              |> Node.withRole StyleRole.Caption
+            else
+              Fuaran.box
+                "fl-console-list"
+                { Defaults.box with
+                    Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+                    Children = [ for entry in state.Log -> entryView entry ] }
+              |> role "list" ] }
 
-/// The input: one-click example calls, the call box (Enter runs, Shift+Enter is a
-/// newline — the same convention the refine box uses), and Run.
-let inputPane (state: State) (onInput: string -> unit) (onRun: unit -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-console-input-row"
-      prop.children
-        [ Html.div
-            [ prop.className "fl-console-examples"
-              prop.children
-                [ for example in examples ->
-                    Html.button
-                      [ prop.className "fl-console-example"
-                        prop.key example
-                        prop.type' "button"
-                        prop.text example
-                        prop.onClick (fun _ -> onInput example) ] ] ]
-          Html.textarea
-            [ prop.className "fl-console-input"
-              prop.rows 2
-              prop.ariaLabel "Console call"
-              prop.placeholder "getNodeState(\"submit-btn\")"
-              prop.value state.Input
-              prop.onChange (fun (v: string) -> onInput v)
-              prop.onKeyDown (fun ev ->
-                if ev.key = "Enter" && not ev.shiftKey then
-                  ev.preventDefault ()
-                  onRun ()) ]
-          Html.div
-            [ prop.className "fl-console-controls"
-              prop.children
-                [ Html.button
-                    [ prop.className "fl-btn"
-                      prop.text "Run"
-                      prop.disabled (state.Input.Trim() = "")
-                      prop.onClick (fun _ -> onRun ()) ]
-                  Html.span [ prop.className "fl-console-accepted"; prop.text ("Accepted: " + accepted) ] ] ] ] ]
+/// The input: one-click example calls, then the call box. Enter runs the call,
+/// through the form's own submission; the call box stays a single line.
+let private inputPane (state: State) : Node<Msg> =
+  Fuaran.box
+    "fl-console-input-row"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Children =
+          [ Fuaran.box
+              "fl-console-examples"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+                  Children =
+                    [ for i, example in List.indexed examples ->
+                        Fuaran.button
+                          (sprintf "fl-console-example-%d" i)
+                          { Defaults.button<Msg> with
+                              Label = TextSource.Literal example
+                              OnClick = Action.dispatch (Msg.Input example) }
+                        |> Node.withAppearance Appearance.Outline ] }
+            Fuaran.form
+              "fl-console-form"
+              { Defaults.form with
+                  SubmitLabel = TextSource.Literal "Run"
+                  OnSubmit = Action.dispatch Msg.Run
+                  Fields =
+                    [ { Id = "fl-console-input"
+                        Label = TextSource.Literal "Console call"
+                        Kind =
+                          FormFieldKind.textControl (Binding.Static(Some state.Input), Msg.Input >> Action.dispatch)
+                        // A blank call is refused at submission by the renderer's
+                        // declared-rule gate, and by `update` besides.
+                        Required = true
+                        Help =
+                          Some(TextSource.Literal("For example getNodeState(\"submit-btn\"). Accepted: " + accepted))
+                        Rule = None
+                        Affordance = None } ] } ] }
+
+/// The Console pane: what it is, the call box, and the log.
+let view (state: State) : Node<Msg> =
+  Fuaran.box
+    "fl-console"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Children = [ intro; inputPane state; logPane state ] }

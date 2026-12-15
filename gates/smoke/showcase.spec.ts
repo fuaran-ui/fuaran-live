@@ -41,6 +41,8 @@ import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { worstContrast } from './contrast';
+
 const showcaseDir = fileURLToPath(new URL('../../app/showcase/', import.meta.url));
 const read = (file: string): string => readFileSync(showcaseDir + file, 'utf8');
 
@@ -168,30 +170,6 @@ test("degradation: rung 2's sealed frame draws the equation, the code and the op
   await expect(frame.locator('.dl-kw')).toHaveCount(0);
 });
 
-/** The lowest text contrast ratio among `elements`; runs in the page. */
-function worstContrast(elements: Element[]): number {
-  const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
-  const luminance = ([r, g, b]: number[]) => {
-    const f = (v: number) =>
-      v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-  };
-  const background = (el: Element | null): number[] => {
-    for (let e = el; e; e = e.parentElement) {
-      const c = rgba(getComputedStyle(e).backgroundColor);
-      if (c.length === 3 || c[3] === 1) return c;
-    }
-    return [255, 255, 255];
-  };
-  const ratios = elements
-    .filter((e) => (e.textContent ?? '').trim() !== '' && e.children.length === 0)
-    .map((e) => {
-      const [a, b] = [luminance(rgba(getComputedStyle(e).color)), luminance(background(e))];
-      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    });
-  return ratios.length === 0 ? 0 : Math.min(...ratios);
-}
-
 // A sealed document has its own root element, and the stylesheets choose the
 // light or the dark values by the theme marker on it. Without the marker the
 // frame mixes the two, and its text can land on a background of its own colour.
@@ -205,7 +183,7 @@ for (const [route, frameSelector, textSelector] of [
     await page.evaluate((hash) => (location.hash = hash), route);
     const frame = page.frameLocator(frameSelector);
     await expect(frame.locator('html')).toHaveAttribute('data-theme', 'dark', { timeout: 20_000 });
-    const worst = await frame.locator(textSelector).evaluateAll(worstContrast);
+    const worst = await worstContrast(frame.locator(textSelector));
     expect(worst, 'the lowest text contrast in the frame').toBeGreaterThanOrEqual(4.5);
   });
 }
@@ -218,12 +196,12 @@ test('the top bar: the current item is readable in both themes and the page keep
   const current = page.locator("[data-fuaran-node-id='ds-nav'] a[aria-current='page']");
   for (const next of ['dark', 'light']) {
     await expect(current).toHaveText('Visualisation');
-    expect(await current.evaluateAll(worstContrast), `before ${next}`).toBeGreaterThanOrEqual(4.5);
+    expect(await worstContrast(current), `before ${next}`).toBeGreaterThanOrEqual(4.5);
     await page.getByRole('button', { name: `Switch to ${next} theme` }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', next);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       1024,
     );
   }
-  expect(await current.evaluateAll(worstContrast), 'light').toBeGreaterThanOrEqual(4.5);
+  expect(await worstContrast(current), 'light').toBeGreaterThanOrEqual(4.5);
 });

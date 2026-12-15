@@ -35,6 +35,7 @@
     "build:measure": "pnpm run fable:app && cross-env VITE_MEASURE=1 vite build",
     "measure": "pnpm run build:measure && playwright test -c gates/measure/playwright.config.ts",
     "smoke:showcase": "pnpm run build:showcase && playwright test -c gates/smoke/playwright.config.ts",
+    "smoke:playground": "pnpm run build && playwright test -c gates/smoke/playground.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

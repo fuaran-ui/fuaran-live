@@ -8,18 +8,13 @@ module Fuaran.Showcase.App
 //  conformance Section, shared Footer) renders as a pure Fuaran.UI Node tree
 //  mounted via `Fuaran.UI.MVU.Live.treesWith`. Converted pilot exhibits load
 //  lazily via `Fuaran.MVU.Linking` and place scoped subtrees via
-//  `Children.placeLinked`; unconverted exhibits bridge via custom renderer
-//  slots on the host's base `IFuaranRuntime` until Phases 3184-3186 convert
-//  the remaining pages.
+//  `Children.placeLinked`.
 // ============================================================================
 
 open System
-open System.Collections.Generic
 open Fable.Core
 open Fable.Core.JsInterop
-open Fable.React
 open Browser.Dom
-open Fuaran.Core
 open Fuaran.MVU
 open Fuaran.MVU.Browser
 open Fuaran.MVU.React
@@ -38,17 +33,10 @@ importSideEffects "../brand/fuaran-brand.css"
 importSideEffects "./app.css"
 importSideEffects "../icon-glyphs.css"
 
-// ─── legacy bridge & child host seams ───────────────────────────────────────
-
-[<Literal>]
-let private LegacyShowcaseModule = "showcase"
-
-[<Literal>]
-let private LegacyShowcaseComponent = "legacy-page"
+// ─── child host seams ───────────────────────────────────────────────────────
 
 let private showcaseHost = ChildHost "showcase"
 let private childTable = ChildTable<string, TreeView<obj>>()
-let private legacyElements = Dictionary<string, ReactElement>()
 
 let private tryExtractHost (url: string) : string option =
   let idx = url.IndexOf "://"
@@ -90,22 +78,7 @@ let private showcaseRenderPolicy: RenderPolicy =
 
 let private baseRuntime: Runtime.IFuaranRuntime =
 #if FABLE_COMPILER
-  let br = BrowserRuntime.BrowserRuntime(None, true)
-  Exhibit.registerLegacyBridgeOn br
-
-  br.RegisterCustomRenderer(
-    LegacyShowcaseModule,
-    LegacyShowcaseComponent,
-    fun props ->
-      match Map.tryFind "key" props with
-      | Some(JStr k) ->
-        match legacyElements.TryGetValue k with
-        | true, el -> unbox<RenderedElement> el
-        | _ -> unbox<RenderedElement> null
-      | _ -> unbox<RenderedElement> null
-  )
-
-  br :> Runtime.IFuaranRuntime
+  BrowserRuntime.BrowserRuntime(None, true) :> Runtime.IFuaranRuntime
 #else
   BrowserRuntime.createPermissive ()
 #endif
@@ -120,7 +93,6 @@ type HostModel =
   { Route: Pages.Route
     Children: ChildrenState
     Links: ChildLinks
-    LegacyLoads: Map<string, Pages.LegacyLoad>
     Conformance: Conformance.PanelState
     Dark: bool }
 
@@ -129,7 +101,6 @@ type HostMsg =
   | BrowserAnswer of StandardAnswer
   | ChildMsg of ChildValue
   | ChildLoadMsg of ChildLoad
-  | LegacyLoaded of key: string * result: Result<unit, string>
   | ConformanceResult of Conformance.PanelState
   | ToggleDark
 
@@ -138,7 +109,6 @@ type HostEffect =
   | Browser of StandardEffect
   | Child of ChildValue
   | LoadChild of string
-  | LoadLegacy of key: string
   | LoadConformance
   | ApplyTheme of dark: bool
   | PersistDark of dark: bool
@@ -208,15 +178,6 @@ let private startRoute (route: Pages.Route) (model: HostModel) : HostModel * Ste
 
         Linking.initChild showcaseLinking key resetModel
       | ChildStatus.Ready _ -> model, []
-    | Some(Registry.PageTarget.Legacy _) ->
-      match Map.tryFind key model.LegacyLoads with
-      | Some Pages.LegacyLoad.Loading
-      | Some Pages.LegacyLoad.Ready -> model, []
-      | Some(Pages.LegacyLoad.Failed _)
-      | None ->
-        { model with
-            LegacyLoads = Map.add key Pages.LegacyLoad.Loading model.LegacyLoads },
-        [ Do(HostEffect.LoadLegacy key) ]
     | None -> model, []
   | None -> model, []
 
@@ -231,7 +192,7 @@ let private enterRoute (nextRoute: Pages.Route) (model: HostModel) : HostModel *
         | Some(Registry.PageTarget.Child _) ->
           { model with
               Children = ChildrenState.drop prevId model.Children }
-        | _ -> model
+        | None -> model
       | None -> model
 
     startRoute nextRoute { afterLeave with Route = nextRoute }
@@ -244,7 +205,6 @@ let private init (initialHref: string) : HostModel * Step<HostMsg, HostEffect> l
     { Route = initialRoute
       Children = ChildrenState.empty
       Links = ChildLinks.empty
-      LegacyLoads = Map.empty
       Conformance = Conformance.PanelState.Pending
       Dark = dark }
 
@@ -261,14 +221,6 @@ let private update (stamp: Stamp) (msg: HostMsg) (model: HostModel) : HostModel 
     | HostMsg.BrowserAnswer _ -> model, []
     | HostMsg.ChildMsg _
     | HostMsg.ChildLoadMsg _ -> model, []
-    | HostMsg.LegacyLoaded(key, Ok()) ->
-      { model with
-          LegacyLoads = Map.add key Pages.LegacyLoad.Ready model.LegacyLoads },
-      []
-    | HostMsg.LegacyLoaded(key, Error reason) ->
-      { model with
-          LegacyLoads = Map.add key (Pages.LegacyLoad.Failed reason) model.LegacyLoads },
-      []
     | HostMsg.ConformanceResult state -> { model with Conformance = state }, []
     | HostMsg.ToggleDark ->
       let dark = not model.Dark
@@ -287,14 +239,6 @@ let private resources (model: HostModel) : Map<ResourceKey, HostResource> =
 
   Linking.resources showcaseLinking childIsLive model
   |> Map.fold (fun acc k r -> Map.add k r acc) hostResources
-
-let private loadLegacyKind: EffectKind =
-  { Id = "showcase/load-legacy"
-    Shape = Call
-    Classes = Set.singleton Standard.Reads
-    Determinism = Set.singleton Network
-    Answers = FirstParty
-    Replies = [ "loaded"; "failed" ] }
 
 let private loadConformanceKind: EffectKind =
   { Id = "showcase/load-conformance"
@@ -329,11 +273,7 @@ let private mathObserverKind: EffectKind =
     Replies = [] }
 
 let private ownKinds: EffectKind list =
-  [ loadLegacyKind
-    loadConformanceKind
-    applyThemeKind
-    persistDarkKind
-    mathObserverKind ]
+  [ loadConformanceKind; applyThemeKind; persistDarkKind; mathObserverKind ]
 
 let private extractErrorMessage (err: obj) : string =
   if isNull err then
@@ -401,22 +341,6 @@ let private handleOwnEffect (eff: HostEffect) : Handled<HostMsg> =
       Destination = Local }
 
   match eff with
-  | HostEffect.LoadLegacy key ->
-    { Invocation = inv loadLegacyKind.Id (Some key)
-      Perform =
-        fun _ ->
-          Reply(fun deliver ->
-            match Pages.legacyLoader key with
-            | Some load ->
-              load()
-                .``then`` (
-                  (fun el ->
-                    legacyElements[key] <- el
-                    deliver "loaded" (HostMsg.LegacyLoaded(key, Ok()))),
-                  (fun err -> deliver "failed" (HostMsg.LegacyLoaded(key, Error(extractErrorMessage err))))
-                )
-              |> ignore
-            | None -> deliver "failed" (HostMsg.LegacyLoaded(key, Error("No loader for page: " + key)))) }
   | HostEffect.LoadConformance ->
     { Invocation = inv loadConformanceKind.Id None
       Perform = fun _ -> Reply(fun deliver -> Conformance.load (HostMsg.ConformanceResult >> deliver "ready")) }
@@ -474,12 +398,6 @@ let private mainContent (model: HostModel) : Node<HostMsg> =
         | _, ChildStatus.Failed reason -> Pages.failedTree reason
         | Some Linked, ChildStatus.Ready _ -> Children.placeLinked showcaseHost showcaseLinking key model
         | _ -> Pages.loadingTree ("ds-loading-" + key)
-      | Some(Registry.PageTarget.Legacy _) ->
-        match Map.tryFind key model.LegacyLoads with
-        | Some Pages.LegacyLoad.Ready -> Pages.legacyHostNode key
-        | Some(Pages.LegacyLoad.Failed reason) -> Pages.failedTree reason
-        | Some Pages.LegacyLoad.Loading
-        | None -> Pages.loadingTree ("ds-loading-" + key)
       | None -> Pages.notFoundTree key
 
 /// The host-furnished source naming the page the route shows, which the render

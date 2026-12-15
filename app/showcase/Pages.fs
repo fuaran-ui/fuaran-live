@@ -11,8 +11,6 @@ module Fuaran.Showcase.Pages
 //  inside a single outer `BoxRole.Main` owned by App.fs.
 // ============================================================================
 
-open Fable.Core
-open Fable.React
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -421,13 +419,6 @@ let notFoundTree (raw: string) : Node<'Msg> =
 
 // ─── lazy route helpers & bridge metadata ───────────────────────────────────
 
-/// Status of an unconverted ReactElement page fetched dynamically by chunk key.
-[<RequireQualifiedAccess>]
-type LegacyLoad =
-  | Loading
-  | Ready
-  | Failed of string
-
 /// The key a route's page is loaded under — None for shell-owned routes.
 let pageKey (route: Route) : string option =
   match route with
@@ -438,18 +429,12 @@ let pageKey (route: Route) : string option =
   | PillarPage _
   | NotFound _ -> None
 
-/// Whether `key` resolves to a pure-Fuaran MVU child or a legacy ReactElement.
+/// The pure-Fuaran MVU child `key` resolves to.
 let targetOfKey (key: string) : Registry.PageTarget option =
   match key with
   | "evaluation" -> Some Registry.evaluationTarget
   | "contact" -> Some Registry.contactTarget
   | id -> Registry.pageById id |> Option.map _.Target
-
-/// Dynamic chunk loader for legacy ReactElement routes bridged in Phases 3183-3186.
-let legacyLoader (key: string) : (unit -> JS.Promise<ReactElement>) option =
-  match targetOfKey key with
-  | Some(Registry.PageTarget.Legacy load) -> Some load
-  | _ -> None
 
 let loadingTree (id: string) : Node<'Msg> =
   Fuaran.box
@@ -469,11 +454,6 @@ let failedTree (reason: string) : Node<'Msg> =
         Heading = Some(TextSource.Literal "This page did not load")
         Body = TextSource.Literal("The page's code could not be fetched (" + reason + "). Reload to try again.") }
   |> Node.withTone ToneVariant.Critical
-
-/// Temporary custom-node placeholder placing an already-loaded legacy ReactElement
-/// inside the pure-Fuaran `<main>` landmark.
-let legacyHostNode (key: string) : Node<'Msg> =
-  Fuaran.custom ("ds-legacy-host-" + key) "showcase" "legacy-page" (Map [ "key", JStr key ]) None []
 
 // ─── shared footer (`BoxRole.Footer`, id `ds-footer`) ───────────────────────
 

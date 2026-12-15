@@ -103,29 +103,6 @@ img[data-fuaran-node-id='ds-brand-mark'],
   min-height: 40vh;
 }
 
-/* ─── shared "show the wire" JSON drawer ───
-   Every demo's wire-JSON panel uses `.wire-json` (a <pre> wrapping a <code>).
-   The canonical wire is one long newline-free line, so we WRAP it and scroll
-   VERTICALLY inside a capped box rather than horizontally on one line. Add this
-   class to any new wire panel; do NOT use it for formatted source-code blocks
-   (e.g. the Relay per-host code panels) where `white-space: pre` is correct. */
-.wire-json {
-  margin: 0.5rem 0 0;
-  background: var(--fuaran-color-code-surface, #f4f4f8);
-  border-radius: 0.5rem;
-  padding: 0.7rem 0.85rem;
-  font-size: 0.74rem;
-  line-height: 1.5;
-  max-height: 24rem;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-.wire-json code {
-  font-family: var(--ds-font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* ─── landing + pillar / demo grids ─── */
 
 [data-fuaran-node-id='ds-landing'],

@@ -18,20 +18,15 @@ module Fuaran.Showcase.Registry
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Fable.React
 open Fuaran.MVU
 open Fuaran.MVU.Browser
 open Fuaran.UI.MVU
 open Fuaran.Showcase.Pillars
 
-/// Either an unconverted Feliz/Elmish showcase page loaded dynamically as a
-/// ReactElement (temporarily bridged inside the pure-Fuaran shell during
-/// Phases 3183-3186), or a pure-Fuaran MVU child whose manifest registers
-/// eagerly while its body chunk is imported lazily on demand.
+/// A pure-Fuaran MVU child whose manifest registers eagerly while its body
+/// chunk is imported lazily on demand.
 [<RequireQualifiedAccess>]
-type PageTarget =
-  | Legacy of load: (unit -> JS.Promise<ReactElement>)
-  | Child of manifest: ChildManifest * loadBody: (unit -> JS.Promise<ChildBody<string, TreeView<obj>>>)
+type PageTarget = Child of manifest: ChildManifest * loadBody: (unit -> JS.Promise<ChildBody<string, TreeView<obj>>>)
 
 /// One page's entry. `Wow` is the one-line promise its index card makes;
 /// `Group` optionally clusters related exhibits inside a pillar page;
@@ -62,8 +57,6 @@ let private page
     Featured = featured
     Wow = wow
     Target = target }
-
-let private legacy (load: unit -> JS.Promise<ReactElement>) : PageTarget = PageTarget.Legacy load
 
 let private child
   (manifest: ChildManifest)
@@ -821,10 +814,9 @@ let pageById (id: string) : Page option =
 /// Manifests for all pure-Fuaran MVU child exhibits registered in `pages`.
 let childManifests: ChildManifest list =
   (pages
-   |> List.choose (fun d ->
+   |> List.map (fun d ->
      match d.Target with
-     | PageTarget.Child(m, _) -> Some m
-     | PageTarget.Legacy _ -> None))
+     | PageTarget.Child(m, _) -> m))
   @ [ evaluationManifest; contactManifest ]
 
 /// A page's own egress declaration, laid by the shell over its render policy
@@ -874,7 +866,6 @@ let tryChildLoader (id: string) : (unit -> JS.Promise<ChildBody<string, TreeView
   | "contact" -> Some loadContact
   | _ ->
     pageById id
-    |> Option.bind (fun d ->
+    |> Option.map (fun d ->
       match d.Target with
-      | PageTarget.Child(_, loadBody) -> Some loadBody
-      | PageTarget.Legacy _ -> None)
+      | PageTarget.Child(_, loadBody) -> loadBody)

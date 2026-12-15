@@ -97,7 +97,8 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   'Fuaran.UI.Renderer',
   // The renderer's Feliz interop (Rendered.toReact): since 0.110.0 the renderer
   // returns its own RenderedElement and carries no Feliz (Phase 2514); the
-  // three Fable projects convert at their Feliz boundary (Phase 2903).
+  // playground and the parity host convert at their Feliz boundary (Phase 2903).
+  // The showcase has none since Phase 3186 (see SHOWCASE_RETIRED_IDS).
   'Fuaran.UI.Renderer.Feliz',
   'Fuaran.UI.Ops',
   'Fuaran.UI.OpStream.Abstractions',
@@ -158,7 +159,8 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // FSharp.Core, pinned directly at the tier's declared floor so the SDK
   // band's implicit (lower) version cannot downgrade it (NU1605).
   'FSharp.Core',
-  // Fable / Feliz toolchain (public, nuget.org).
+  // Fable / Feliz toolchain (public, nuget.org). The Elmish and Feliz ids are
+  // the playground's and the parity host's; the showcase pins none of them.
   'Fable.Core',
   'Fable.Elmish',
   'Fable.Elmish.React',
@@ -293,6 +295,21 @@ const tierRefs = [...workflowText].flatMap(([f, text]) => {
  * input alone, the playground's `?raw` import of the tier's prompt pack
  * (`app/SystemPrompt.fs`, `test/promptPack.test.ts`).
  */
+/**
+ * Ids the showcase project no longer pins (Phase 3186): every page is a
+ * pure-Fuaran MVU child drawn by the renderer, so the React-element bridge,
+ * Elmish and Feliz left its restore graph. A pin reappearing here is a page
+ * reaching past the tree, which is review-worthy rather than incidental.
+ */
+const SHOWCASE_RETIRED_IDS: readonly string[] = [
+  'Fuaran.UI.Renderer.Feliz',
+  'Fable.Elmish',
+  'Fable.Elmish.React',
+  'Feliz',
+];
+
+const showcaseProject = join(repoRoot, 'app', 'showcase', 'Showcase.fsproj');
+
 const SHOWCASE_ONLY_WORKFLOWS: readonly string[] = [
   'azure-static-web-apps-showcase.yml',
   'conformance.yml',
@@ -325,6 +342,17 @@ describe('NuGet restore-graph lock', () => {
       'These ids are approved but no project pins them. Drop the lines — an ' +
         'approval list that outlives its pins stops being a record of what this ' +
         'repo actually restores.',
+    ).toEqual([]);
+  });
+
+  it('keeps the Feliz / Elmish bridge out of the showcase project (Phase 3186)', () => {
+    const showcasePins = pins.filter((p) => p.project === showcaseProject);
+    // Observing: the showcase is found and pins the tier.
+    expect(showcasePins.map((p) => p.id)).toContain('Fuaran.UI.MVU');
+    expect(
+      showcasePins.filter((p) => SHOWCASE_RETIRED_IDS.includes(p.id)).map((p) => p.id),
+      'The showcase pins a React-element bridge package again. Every showcase page ' +
+        'is a pure-Fuaran MVU child; draw the page as a tree instead.',
     ).toEqual([]);
   });
 

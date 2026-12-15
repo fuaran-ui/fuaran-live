@@ -12,7 +12,6 @@ module Fuaran.Showcase.Testing.AgentReadableProbes
 open Fable.Core
 open Fuaran.Live.Interop
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types

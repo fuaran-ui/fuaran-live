@@ -27,6 +27,7 @@ open Browser
 open Elmish
 open Elmish.React
 open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
@@ -177,24 +178,9 @@ type Model =
     /// The accumulated provider-message context, carried across runs so a
     /// follow-up prompt resumes with prior context (Phase 328 resumability).
     AgentMessages: AgentMessage list
-    /// This run's token counts + latest call number (reset on each Send) – the
-    /// per-run readout reports these against the hard budget (Phase 115). In/out
-    /// are tracked separately because output tokens price ~5× input.
-    RunTokensIn: int
-    RunTokensOut: int
-    RunIteration: int
-    /// Cumulative token count across the whole session (every run).
-    SessionTokens: int
-    /// Indicative session spend in USD, accumulated per call at that call's
-    /// model pricing; `SessionCostKnown` drops to false if any call ran a model
-    /// the price table doesn't know (the readout then omits the session cost).
-    SessionCostUsd: float
-    SessionCostKnown: bool
-    /// Elapsed seconds of the current / most-recent run (reset on each Send).
-    Elapsed: int
-    /// Monotonic run epoch; `Tick` carries the epoch of the run that scheduled it
-    /// so a stale tick chain from an earlier run is dropped.
-    RunEpoch: int
+    /// The run counters and the elapsed clock (Phase 2078): the `RunStats`
+    /// child component.
+    Stats: RunStats.Model
     /// The selected tab of the source-projection Output box (Phase 329).
     OutputTab: Projection.Target
     /// The Navigator tab's own state: its cursor and the state keyed to the
@@ -311,7 +297,8 @@ type Msg =
   | DemoSend
   | StopAgent
   | ClearConversation
-  | Tick of epoch: int
+  // The run counters' own messages (Phase 2078).
+  | Stats of RunStats.Msg
   // The askUser elicitation surface (Phase 465 §18 in the live loop).
   | AskOpened of envelopeWire: string
   | AskResolved of elicitationId: string * outcome: ElicitationOutcome
@@ -455,19 +442,6 @@ let private startAgentCmd
       }
     ))
 
-/// A one-shot ~1s tick: while a run is in flight the `Tick` handler advances the
-/// elapsed timer and re-issues this, giving a live clock without a subscription.
-/// Carries the run's epoch so a tick left pending across `AgentDone` -> `Send`
-/// is dropped instead of starting a second parallel tick chain.
-let private tickCmd (epoch: int) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    Async.StartImmediate(
-      async {
-        do! Async.Sleep 1000
-        dispatch (Tick epoch)
-      }
-    ))
-
 // ─── client-only developer-content enhancers (Phase 294) ─────────────────────
 //
 // `CodeBlock` and `Math` render deterministic markup; their interactive layer
@@ -556,6 +530,47 @@ let private drawNode (dispatch: 'Msg -> unit) (node: Node<'Msg>) : ReactElement 
 /// follows.
 let private afterPaint (effect: unit -> unit) : Cmd<'Msg> =
   Cmd.ofEffect (fun _ -> window.setTimeout (effect, 0) |> ignore)
+
+// ─── the child-component host seam (Phase 2078) ──────────────────────────────
+//
+// The playground's features are `Fuaran.MVU` components: each child module has
+// its own model, messages, a pure `update` returning steps, a `handle` that
+// interprets its effects, and resources for its long-lived subscriptions. This
+// Elmish shell hosts them the way the MVU runtime does, so the shell that
+// replaces it takes each child unchanged: a child's message is wrapped, its
+// effect is either an up-call the page binds to a page message (`Then`) or the
+// child's own interpreted effect (`Do`), a follow-up is processed in the same
+// update, and its resources run while its model lists them.
+
+/// Every effect performed here is handed the same placement: this shell keeps
+/// no step log, so nothing keys on it.
+let private placement: Placement = { Sequence = 0L; Position = 0 }
+
+/// Perform one interpreted effect as a command.
+let private perform (handled: Handled<Msg>) : Cmd<Msg> =
+  Cmd.ofEffect (fun dispatch ->
+    match handled.Perform placement with
+    | Reply run -> run (fun _ msg -> dispatch msg)
+    | Signal run -> run ())
+
+/// A child's steps in the page's terms: `up` binds the child's up-calls to page
+/// messages, and every other effect is the child's own, interpreted by `handle`.
+let private lift
+  (wrap: 'cmsg -> Msg)
+  (handle: 'ceffect -> Handled<'cmsg>)
+  (up: 'ceffect -> Msg option)
+  (steps: Step<'cmsg, 'ceffect> list)
+  : Step<Msg, Handled<Msg>> list =
+  steps
+  |> List.map (
+    Step.bind wrap (fun effect ->
+      match up effect with
+      | Some msg -> Then msg
+      | None -> Do(Handled.mapMsg wrap (handle effect)))
+  )
+
+/// A child that binds no up-call.
+let private noUp (_: 'ceffect) : Msg option = None
 
 /// The listeners on each held ask's scoped store, by elicitation id: effect
 /// state, held here rather than in the model because a listener is a function
@@ -845,21 +860,6 @@ let private withSession (broadcast: bool) (nextSession: Session.SessionState) (m
       Run = None },
   Cmd.batch [ mathEnhanceCmd; presentDeltaCmd delta ]
 
-let private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
-  let epoch = model.RunEpoch + 1
-
-  { model with
-      AgentRunning = true
-      RunEpoch = epoch
-      Error = None
-      RunTokensIn = 0
-      RunTokensOut = 0
-      RunIteration = 0
-      Elapsed = 0
-      WorkspaceTab = WorkspaceTab.Conversation
-      ConvUnseen = false },
-  Cmd.batch [ agentCmd; tickCmd epoch ]
-
 let private init () : Model * Cmd<Msg> =
   // Restore a shared creation from the URL fragment on load (client-only – the
   // link IS the data). A fresh session otherwise, surfacing any permalink
@@ -903,14 +903,7 @@ let private init () : Model * Cmd<Msg> =
     AgentTimeline = []
     Panels = Panels.empty
     AgentMessages = []
-    RunTokensIn = 0
-    RunTokensOut = 0
-    RunIteration = 0
-    SessionTokens = 0
-    SessionCostUsd = 0.0
-    SessionCostKnown = true
-    Elapsed = 0
-    RunEpoch = 0
+    Stats = RunStats.init
     OutputTab = Projection.Target.Json
     Nav = Navigator.init
     ParityTs = None
@@ -1182,14 +1175,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Panels = Panels.empty
           Asks = Map.empty
           AgentMessages = []
-          RunTokensIn = 0
-          RunTokensOut = 0
-          RunIteration = 0
-          SessionTokens = 0
-          SessionCostUsd = 0.0
-          SessionCostKnown = true
-          Elapsed = 0
-          RunEpoch = model.RunEpoch + 1
+          Stats = RunStats.update false RunStats.Msg.Clear model.Stats |> fst
           Error = None
           ConvUnseen = false
           Compare = None
@@ -1204,10 +1190,9 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     let next, cmd = withSession true Session.empty cleared
     next, Cmd.batch [ cmd; Cmd.ofEffect (fun _ -> askUnwatchAll ()) ]
   | AgentEmit e ->
-    // Accumulate the run + session tallies live as each model call reports its
-    // usage; append the entry to the streamed transcript. Session cost is priced
-    // per call at the model in effect for that call, so a provider switch
-    // between runs never re-prices earlier spend.
+    // Append the entry to the streamed transcript; a model call's usage feeds
+    // the run counters, priced at the model in effect for that call, so a
+    // provider switch between runs never re-prices earlier spend.
     let model =
       match e with
       | Agent.TimelineEntry.ModelCall(_, iteration, usage) ->
@@ -1216,15 +1201,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           | Some u -> u.InputTokens, u.OutputTokens
           | None -> 0, 0
 
-        let callCost = Byok.estimateCostUsd model.Model tIn tOut
-
         { model with
-            RunIteration = iteration
-            RunTokensIn = model.RunTokensIn + tIn
-            RunTokensOut = model.RunTokensOut + tOut
-            SessionTokens = model.SessionTokens + tIn + tOut
-            SessionCostUsd = model.SessionCostUsd + (callCost |> Option.defaultValue 0.0)
-            SessionCostKnown = model.SessionCostKnown && callCost.IsSome }
+            Stats =
+              RunStats.update model.AgentRunning (RunStats.Msg.Called(iteration, tIn, tOut, model.Model)) model.Stats
+              |> fst }
       | _ -> model
 
     { model with
@@ -1285,7 +1265,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
        { model with
            Asks = Map.add env.ElicitationId record model.Asks },
-       Cmd.batch [ askOpenCmd record; askEffectsCmd (Ask.start model.RunEpoch record) ]
+       Cmd.batch [ askOpenCmd record; askEffectsCmd (Ask.start model.Stats.RunEpoch record) ]
      | Error _ ->
        model,
        Cmd.ofEffect (fun _ ->
@@ -1341,15 +1321,20 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       | Some id when pendingAskResolve.Value.IsSome -> dispatch (AskResolved(id, ElicitationOutcome.Declined))
       | _ -> ())
   | AskPane msg ->
-    let asks, effects = Ask.update model.RunEpoch msg model.Asks
+    let asks, effects = Ask.update model.Stats.RunEpoch msg model.Asks
     { model with Asks = asks }, askEffectsCmd effects
-  | Tick epoch ->
-    if model.AgentRunning && epoch = model.RunEpoch then
-      { model with
-          Elapsed = model.Elapsed + 1 },
-      tickCmd epoch
-    else
-      model, Cmd.none
+  | Stats msg ->
+    let stats, steps = RunStats.update model.AgentRunning msg model.Stats
+
+    follow
+      { model with Stats = stats }
+      (lift
+        Stats
+        RunStats.handle
+        (function
+        | RunStats.Effect.Stop -> Some StopAgent
+        | _ -> None)
+        steps)
   | SourceCard(ProjectionSync.Msg.Select t) -> { model with OutputTab = t }, Cmd.none
   | SourceCard(ProjectionSync.Msg.Copy text) -> model, Cmd.ofEffect (fun _ -> effects.WriteToClipboard text)
   | Nav msg ->
@@ -1563,6 +1548,36 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
                 { Source = "agent"
                   Message = "Set your API key to send." } },
         Cmd.none
+
+/// Fold a child's steps: a follow-up message is processed now, in this same
+/// update, as the MVU runtime processes one; an effect becomes a command.
+and private follow (model: Model) (steps: Step<Msg, Handled<Msg>> list) : Model * Cmd<Msg> =
+  let model, cmds =
+    steps
+    |> List.fold
+      (fun (m, cmds) step ->
+        match step with
+        | Then msg ->
+          let m, cmd = update msg m
+          m, cmd :: cmds
+        | Do handled -> m, perform handled :: cmds)
+      (model, [])
+
+  model, Cmd.batch (List.rev cmds)
+
+/// A run begins: the loop starts, the counters move to a new epoch and the
+/// clock starts, and the Conversation comes to the front.
+and private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
+  let started, statsCmd =
+    update
+      (Stats RunStats.Msg.Begin)
+      { model with
+          AgentRunning = true
+          Error = None
+          WorkspaceTab = WorkspaceTab.Conversation
+          ConvUnseen = false }
+
+  started, Cmd.batch [ agentCmd; statsCmd ]
 
 // The chrome header is now the branded `topbar` (Feliz) defined near the view –
 // brand mark + BYOK badge + provider/key controls + theme toggle.
@@ -1902,63 +1917,6 @@ let private timelineEntryView
 
     tlRow key "fl-tl fl-tl-halt" "halt" body
 
-/// Compact token count for the status bar: 850 / 12.4k / 2.0M.
-let private fmtTokens (n: int) : string =
-  if n >= 1_000_000 then
-    sprintf "%.1fM" (float n / 1_000_000.0)
-  elif n >= 1_000 then
-    sprintf "%.1fk" (float n / 1_000.0)
-  else
-    string n
-
-/// An indicative dollar figure: "≈$0.12", or "<$0.01" for a nonzero sliver.
-let private fmtUsd (c: float) : string =
-  if c >= 0.005 then sprintf "≈$%.2f" c
-  elif c > 0.0 then "<$0.01"
-  else "≈$0.00"
-
-/// The live telemetry status bar (Phase 328, budget-aware since Phase 115): the
-/// current run's call count + token tally reported against the hard budget
-/// backstop, an indicative run cost, the session total, the elapsed timer, and
-/// the Stop button (visible only while a run is in flight). Rendered before the
-/// first prompt too, so the caps are visible up front.
-let private statusBar (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  let budget = Agent.defaultBudget
-  let runTokens = model.RunTokensIn + model.RunTokensOut
-
-  let runCost =
-    match Byok.estimateCostUsd model.Model model.RunTokensIn model.RunTokensOut with
-    | Some c when runTokens > 0 -> " · " + fmtUsd c
-    | _ -> ""
-
-  let sessionCost =
-    if model.SessionCostKnown && model.SessionTokens > 0 then
-      " · " + fmtUsd model.SessionCostUsd
-    else
-      ""
-
-  let item (text: string) =
-    Html.span [ prop.className "fl-status-item"; prop.text text ]
-
-  Html.div
-    [ prop.className "fl-status"
-      prop.children
-        [ item (sprintf "call %d/%d" model.RunIteration budget.MaxIterations)
-          item (sprintf "run %s / %s tokens%s" (fmtTokens runTokens) (fmtTokens budget.MaxTokens) runCost)
-          item (sprintf "session %s tokens%s" (fmtTokens model.SessionTokens) sessionCost)
-          item (sprintf "%ds" model.Elapsed)
-          (if model.AgentRunning then
-             Html.span [ prop.className "fl-status-item fl-status-live"; prop.text "● running" ]
-           else
-             Html.none)
-          (if model.AgentRunning then
-             Html.button
-               [ prop.className "fl-btn ghost fl-status-stop"
-                 prop.text "◼ Stop"
-                 prop.onClick (fun _ -> dispatch StopAgent) ]
-           else
-             Html.none) ] ]
-
 let private transcriptView (model: Model) (dispatch: Msg -> unit) : ReactElement =
   if List.isEmpty model.AgentTimeline then
     Html.div
@@ -2003,7 +1961,8 @@ let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactEleme
   Html.div
     [ prop.className "fl-chat"
       prop.children
-        [ statusBar model dispatch
+        [ RunStats.statusBar model.AgentRunning model.Model model.Stats
+          |> drawNode (Stats >> dispatch)
           TranscriptPane model dispatch
           Html.textarea
             [ prop.className "fl-prompt"
@@ -2706,12 +2665,12 @@ let private trustPanel (model: Model) : ReactElement =
                       "What a run costs"
                       [ sprintf
                           "Each prompt runs a multi-call emit → observe → repair loop on your key – typically a handful of model calls, each capped at %s output tokens."
-                          (fmtTokens AgentMaxTokensPerCall)
+                          (RunStats.fmtTokens AgentMaxTokensPerCall)
                         "The status bar shows a live call / token / approximate-cost tally while it runs; Stop halts the loop immediately, and a stopped run is resumable."
                         sprintf
                           "Hard backstop: the loop halts itself at %d calls, %s tokens, or %d minutes – whichever comes first."
                           budget.MaxIterations
-                          (fmtTokens budget.MaxTokens)
+                          (RunStats.fmtTokens budget.MaxTokens)
                           (budget.MaxWallClockMs / 60_000) ]
                   Html.p
                     [ prop.className "fl-trust-note"
@@ -2945,14 +2904,7 @@ let probeEmptyModel () : Model =
     AgentTimeline = []
     Panels = Panels.empty
     AgentMessages = []
-    RunTokensIn = 0
-    RunTokensOut = 0
-    RunIteration = 0
-    SessionTokens = 0
-    SessionCostUsd = 0.0
-    SessionCostKnown = true
-    Elapsed = 0
-    RunEpoch = 0
+    Stats = RunStats.init
     OutputTab = Projection.Target.Json
     Nav = Navigator.init
     ParityTs = None
@@ -3029,7 +2981,7 @@ let probeStepBeginRun
   let nextModel, cmd = update Msg.DemoSend model
 
   {| Model = nextModel
-     Epoch = nextModel.RunEpoch
+     Epoch = nextModel.Stats.RunEpoch
      CmdCount = List.length cmd |}
 
 let probeStepAgentDone (errorMessage: string) (model: Model) : Model =
@@ -3057,7 +3009,7 @@ let probeStepAgentDone (errorMessage: string) (model: Model) : Model =
   update (Msg.AgentDone res) model |> fst
 
 let probeStepTick (epoch: int) (model: Model) : {| Model: Model; Reissued: bool |} =
-  let nextModel, cmd = update (Msg.Tick epoch) model
+  let nextModel, cmd = update (Msg.Stats(RunStats.Msg.Tick epoch)) model
 
   {| Model = nextModel
      Reissued = not (List.isEmpty cmd) |}
@@ -3112,8 +3064,8 @@ let probeSummary
       model.Run
       |> Option.map (fun r -> r.Program.Store.State |> Map.count)
       |> Option.defaultValue 0
-     Elapsed = model.Elapsed
-     RunEpoch = model.RunEpoch
+     Elapsed = model.Stats.Elapsed
+     RunEpoch = model.Stats.RunEpoch
      AgentRunning = model.AgentRunning
      KeyPresent = model.KeyPresent
      HasRefineBaseline = model.RefineBaseline.IsSome

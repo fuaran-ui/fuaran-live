@@ -682,25 +682,16 @@ body {
 }
 
 /* ── unified-loop live telemetry status bar (Phase 328) ── */
-.fl-status {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 0.78rem;
-  color: #666;
-}
-.fl-status-item {
+/* The status bar (Phase 2078: the run counters' own view). Figures keep their
+   width as they count; Stop sits at the row's end. */
+[data-fuaran-node-id='fl-status'] {
   font-variant-numeric: tabular-nums;
 }
-.fl-status-live {
-  color: var(--fuaran-tone-brand-fg, #339);
-  font-weight: 600;
+[data-fuaran-node-id='fl-status'] > * {
+  align-items: center;
 }
-.fl-status-stop {
+[data-fuaran-node-id='fl-status-stop'] {
   margin-left: auto;
-}
-.fl-dark .fl-status {
-  color: #aaa;
 }
 
 /* ── BYOK trust + spend panel (Phase 115) ── */
@@ -1144,6 +1135,7 @@ body {
    took a line of its own. These rows wrap instead. Keyed to the page's own
    node ids, so a model's tree keeps the renderer's behaviour. */
 @media (max-width: 640px) {
+  [data-fuaran-node-id='fl-status'] > *,
   [data-fuaran-node-id='fl-pb-kinds'] > *,
   [data-fuaran-node-id='fl-pb-groups'] > *,
   [data-fuaran-node-id='fl-console-examples'] > *,

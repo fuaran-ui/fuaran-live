@@ -455,9 +455,12 @@ let private watchedFilters: Set<string> =
 let private watchedState: Set<string> =
   Set.ofList [ Stdlib.refinableSortKey tableId; Stdlib.refinablePageKey tableId ]
 
-let private currentSources () : BindingSources =
+/// The live stores as the desk reads them: the filters (process-wide, where the
+/// parameter panel and the category filter write) and the table's sort and page
+/// (in the page's scope, where a control drawn under that scope writes).
+let private currentSources (scope: string) : BindingSources =
   { BindingResolver.empty with
-      State = StateStore.snapshot ()
+      State = (StateStore.forScope scope).Snapshot()
       Filters = FilterStore.snapshot () }
 
 let private parameterValue (sources: BindingSources) (p: Parameter) : string =
@@ -470,6 +473,8 @@ let private valuesOf (sources: BindingSources) : Map<string, string> =
 
 type private Model =
   {
+    /// The scope the page is drawn under (its flags).
+    Scope: string
     /// The live stores as last read.
     Sources: BindingSources
     /// The parameter last moved.
@@ -496,7 +501,7 @@ type private DeskEffect =
 [<RequireQualifiedAccess>]
 type private DeskResource =
   /// The page's reading of the stores the desk writes, held for the page's life.
-  | Stores
+  | Stores of scope: string
 
 let private handle (eff: DeskEffect) : Handled<Msg> =
   match eff with
@@ -509,27 +514,29 @@ let private handle (eff: DeskEffect) : Handled<Msg> =
 
 let private startResource (_key: ResourceKey) (res: DeskResource) : Started<Msg> =
   match res with
-  | DeskResource.Stores ->
+  | DeskResource.Stores scope ->
     { Invocation =
         { Kind = "scenario-desk/stores"
-          Args = None
+          Args = Some scope
           Destination = Local }
       Start =
         fun emit ->
           let read () =
-            emit "read" (Msg.Read(currentSources ()))
+            emit "read" (Msg.Read(currentSources scope))
 
           read ()
           let offFilters = FilterStore.subscribeKeys watchedFilters read
-          let offState = StateStore.subscribeKeys watchedState read
+
+          let offState = (StateStore.forScope scope).SubscribeKeys(watchedState, read)
 
           { new System.IDisposable with
               member _.Dispose() =
                 offFilters ()
                 offState () } }
 
-let private init (_flags: string) : Model * Fuaran.MVU.Step<Msg, DeskEffect> list =
-  { Sources = BindingResolver.empty
+let private init (scope: string) : Model * Fuaran.MVU.Step<Msg, DeskEffect> list =
+  { Scope = scope
+    Sources = BindingResolver.empty
     Moved = None
     Copied = None
     Pasted = ""
@@ -573,8 +580,8 @@ let private update
     []
   | Msg.NoOp -> model, []
 
-let private resources (_model: Model) : Map<ResourceKey, DeskResource> =
-  Map.ofList [ ResourceKey [ "stores" ], DeskResource.Stores ]
+let private resources (model: Model) : Map<ResourceKey, DeskResource> =
+  Map.ofList [ ResourceKey [ "stores"; model.Scope ], DeskResource.Stores model.Scope ]
 
 let private subhead (id: string) (text: string) : Node<Msg> =
   Fuaran.heading
@@ -730,11 +737,16 @@ let private refused (reason: string) : Node<Msg> =
     [ Fuaran.text "sd-refusal" reason |> Node.withTone ToneVariant.Critical ]
     []
 
+/// The page is drawn as a child, whose readers see its scope's state store and
+/// the sources the page hands them, so the filters the desk reads travel in the
+/// page's own sources.
 let private pageView (model: Model) : TreeView<Msg> =
   match desk with
   | Ok tree -> deskView tree model
   | Error reason -> refused reason
-  |> TreeView.ofTree
+  |> TreeView.create
+    { BindingSources.empty with
+        Filters = model.Sources.Filters }
 
 let private noDesk: Node<obj> = Fuaran.text "sd-no-desk" ""
 

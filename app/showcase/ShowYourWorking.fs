@@ -312,13 +312,17 @@ let private chooser (selected: string option) (id: string) (figure: Figure) (lab
   let spec =
     { Defaults.button with
         Label = TextSource.Literal label
-        Tooltip = Some(TextSource.Literal("Show the working for " + figure.Label + ": " + screenText figure))
         OnClick = Action.dispatch (Msg.Choose figure.Id) }
 
   if selected = Some figure.Id then
     Fuaran.primaryButton id spec
   else
     Fuaran.secondaryButton id spec
+    |> Node.withAccessibility (
+      Some
+        { Defaults.Accessibility.empty with
+            Label = Some(Binding.Static(Some("Show the working for " + figure.Label + ": " + screenText figure))) }
+    )
 
 let private navButton (id: string) (label: string) (enabled: bool) (index: int) : Node<Msg> =
   Fuaran.secondaryButton

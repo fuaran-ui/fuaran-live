@@ -313,8 +313,12 @@ let private pageView (model: Model) : Node<Msg> =
                         (sprintf "ps-step-%d-remove" i)
                         { Defaults.button with
                             Label = TextSource.Literal "Remove"
-                            Tooltip = Some(TextSource.Literal("Remove step " + string (i + 1)))
-                            OnClick = Action.dispatch (Msg.Remove i) } ] ] }
+                            OnClick = Action.dispatch (Msg.Remove i) }
+                      |> Node.withAccessibility (
+                        Some
+                          { Defaults.Accessibility.empty with
+                              Label = Some(Binding.Static(Some("Remove step " + string (i + 1)))) }
+                      ) ] ] }
 
   let builderPanel =
     Exhibit.panelTree

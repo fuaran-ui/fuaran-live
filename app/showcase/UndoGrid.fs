@@ -279,6 +279,9 @@ type private PageModel =
     State: Model
     /// How many ops the replay shows; `None` follows the live record.
     Scrub: int option
+    /// The scope the page is drawn under (its flags): the grid reads and writes
+    /// its State keys in that scope's store, not the default one.
+    Scope: string
   }
 
 [<RequireQualifiedAccess>]
@@ -291,66 +294,73 @@ type private Msg =
 
 [<RequireQualifiedAccess>]
 type private GridEffect =
-  /// Put a table under the grid's State key; with `fresh`, also drop any record
-  /// left from an earlier visit, so a fresh page starts from the seed.
-  | Publish of table: obj * fresh: bool
+  /// Put a table under the grid's State key in the page's scope; with `fresh`,
+  /// also drop any record left there, so a fresh page starts from the seed.
+  | Publish of scope: string * table: obj * fresh: bool
 
 [<RequireQualifiedAccess>]
 type private GridResource =
-  /// The page's reading of the record key the grid writes each committed edit to.
-  | Records
+  /// The page's reading of the record key the grid writes each committed edit
+  /// to, in the page's scope.
+  | Records of scope: string
 
 let private handle (eff: GridEffect) : Handled<Msg> =
   match eff with
-  | GridEffect.Publish(table, fresh) ->
+  | GridEffect.Publish(scope, table, fresh) ->
     { Invocation =
         { Kind = "undo-grid/publish"
-          Args = None
+          Args = Some scope
           Destination = Local }
       Perform =
         fun _ ->
           Signal(fun () ->
-            StateStore.set StockKey table
+            let store = StateStore.forScope scope
+            store.Set(StockKey, table)
 
             if fresh then
-              StateStore.remove RecordKey) }
+              store.Remove RecordKey) }
 
 let private startResource (_key: ResourceKey) (res: GridResource) : Started<Msg> =
   match res with
-  | GridResource.Records ->
+  | GridResource.Records scope ->
     { Invocation =
         { Kind = "undo-grid/records"
-          Args = None
+          Args = Some scope
           Destination = Local }
       Start =
         fun emit ->
+          let store = StateStore.forScope scope
+
           // Every record is taken as it arrives, so none is left pending.
           let take () =
-            match StateStore.get RecordKey with
+            match store.Get RecordKey with
             | Some raw ->
-              StateStore.remove RecordKey
+              store.Remove RecordKey
               emit "record" (Msg.Record raw)
             | None -> ()
 
-          let unsubscribe = StateStore.subscribeKeys (Set.singleton RecordKey) take
+          let unsubscribe = store.SubscribeKeys(Set.singleton RecordKey, take)
 
           { new System.IDisposable with
               member _.Dispose() = unsubscribe () } }
 
-let private publishOf (state: Model) : Fuaran.MVU.Step<Msg, GridEffect> =
-  Do(GridEffect.Publish(box (GridEditLog.current state.Log), false))
+let private publishOf (scope: string) (state: Model) : Fuaran.MVU.Step<Msg, GridEffect> =
+  Do(GridEffect.Publish(scope, box (GridEditLog.current state.Log), false))
 
-let private init (_flags: string) : PageModel * Fuaran.MVU.Step<Msg, GridEffect> list =
-  { State = initial; Scrub = None }, [ Do(GridEffect.Publish(box (GridEditLog.current initial.Log), true)) ]
+let private init (scope: string) : PageModel * Fuaran.MVU.Step<Msg, GridEffect> list =
+  { State = initial
+    Scrub = None
+    Scope = scope },
+  [ Do(GridEffect.Publish(scope, box (GridEditLog.current initial.Log), true)) ]
 
 let private update (_stamp: Stamp) (msg: Msg) (model: PageModel) : PageModel * Fuaran.MVU.Step<Msg, GridEffect> list =
   match msg with
   | Msg.Record raw ->
     let next = receiveRecord raw model.State
-    { model with State = next }, [ publishOf next ]
+    { model with State = next }, [ publishOf model.Scope next ]
   | Msg.Gesture gesture ->
     let next = step gesture model.State
-    { model with State = next }, [ publishOf next ]
+    { model with State = next }, [ publishOf model.Scope next ]
   | Msg.Scrub v ->
     let count = List.length (GridEditLog.records model.State.Log)
     let k = int (round v)
@@ -361,8 +371,8 @@ let private update (_stamp: Stamp) (msg: Msg) (model: PageModel) : PageModel * F
   | Msg.Latest -> { model with Scrub = None }, []
   | Msg.NoOp -> model, []
 
-let private resources (_model: PageModel) : Map<ResourceKey, GridResource> =
-  Map.ofList [ ResourceKey [ "records" ], GridResource.Records ]
+let private resources (model: PageModel) : Map<ResourceKey, GridResource> =
+  Map.ofList [ ResourceKey [ "records"; model.Scope ], GridResource.Records model.Scope ]
 
 let private caption (id: string) (text: string) : Node<Msg> =
   Fuaran.text id text |> Node.withRole StyleRole.Caption

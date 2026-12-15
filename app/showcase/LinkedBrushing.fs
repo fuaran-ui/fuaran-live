@@ -206,19 +206,29 @@ let private wire: string = CJson.encodeNode dashboard
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
+/// The rows the two charts have published, read off the selection store.
+let private readRows () : Map<string, obj> =
+  [ RegionChartId; ProductChartId ]
+  |> List.choose (fun chartId -> SelectionStore.get chartId |> Option.map (fun row -> chartId, row))
+  |> Map.ofList
+
 /// The field a chart's published row carries, if it has published one.
-let private publishedField (chartId: string) (field: string) : string option =
-  SelectionStore.get chartId
+let private publishedField (rows: Map<string, obj>) (chartId: string) (field: string) : string option =
+  Map.tryFind chartId rows
   |> Option.bind (fun row -> Map.tryFind field (unbox<Row> row))
   |> Option.map string
 
 type private Model =
-  { Region: string option
-    Product: string option }
+  {
+    /// Each chart's published row, by chart id. The page is drawn as a child,
+    /// whose views read only the sources the page hands them, so the rows the
+    /// views filter on travel in the page's own sources.
+    Rows: Map<string, obj>
+  }
 
 [<RequireQualifiedAccess>]
 type private Msg =
-  | Published of region: string option * product: string option
+  | Published of rows: Map<string, obj>
   | Clear of chartId: string
   | NoOp
 
@@ -229,11 +239,10 @@ type private BrushEffect =
 
 [<RequireQualifiedAccess>]
 type private BrushResource =
-  /// The chips' reading of the two producers the tree reads, held for the page's life.
+  /// The page's reading of the two producers the tree reads, held for the page's life.
   | Selections
 
-let private readPublished () : Msg =
-  Msg.Published(publishedField RegionChartId "region", publishedField ProductChartId "product")
+let private readPublished () : Msg = Msg.Published(readRows ())
 
 let private handle (eff: BrushEffect) : Handled<Msg> =
   match eff with
@@ -262,11 +271,11 @@ let private startResource (_key: ResourceKey) (res: BrushResource) : Started<Msg
           { new System.IDisposable with
               member _.Dispose() = unsubscribe () } }
 
-let private init (_flags: string) : Model * Step<Msg, BrushEffect> list = { Region = None; Product = None }, []
+let private init (_flags: string) : Model * Step<Msg, BrushEffect> list = { Rows = Map.empty }, []
 
 let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, BrushEffect> list =
   match msg with
-  | Msg.Published(region, product) -> { Region = region; Product = product }, []
+  | Msg.Published rows -> { Rows = rows }, []
   | Msg.Clear chartId -> model, [ Do(BrushEffect.ClearSelection chartId) ]
   | Msg.NoOp -> model, []
 
@@ -309,8 +318,8 @@ let private pageView (model: Model) : TreeView<Msg> =
               Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
               Role = BoxRole.Group
               Children =
-                [ chip "lb-chip-region" "Region" model.Region RegionChartId
-                  chip "lb-chip-product" "Product" model.Product ProductChartId ] }
+                [ chip "lb-chip-region" "Region" (publishedField model.Rows RegionChartId "region") RegionChartId
+                  chip "lb-chip-product" "Product" (publishedField model.Rows ProductChartId "product") ProductChartId ] }
         Fuaran.box
           "lb-stage"
           { Defaults.box with
@@ -343,7 +352,13 @@ let private pageView (model: Model) : TreeView<Msg> =
         "Clearing a selection is a host act: the vocabulary publishes a click but has no 'unselect' gesture, so the two Clear buttons are this page's own code."
       Exhibit.Claim.Limit
         "This is point selection, not a dragged range. A brushed range is not in the vocabulary yet, and the page does not imitate one." ]
-  |> TreeView.ofTree
+  |> TreeView.create
+    { BindingSources.empty with
+        Selections =
+          model.Rows
+          |> Map.toSeq
+          |> Seq.map (fun (chartId, row) -> NodeId chartId, row)
+          |> Map.ofSeq }
 
 let private componentSpec: Component<string, Model, Msg, BrushEffect, BrushResource, TreeView<Msg>> =
   { Init = init

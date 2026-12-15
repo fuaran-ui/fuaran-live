@@ -39,11 +39,10 @@ module Fuaran.Showcase.Bidi
 //  fixing it — so the slot is justified rather than merely demonstrated.
 // ============================================================================
 
-open Feliz
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.OpStream.Abstractions
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -120,13 +119,17 @@ let private fixedCard =
   card "bd-fixed" "Declared ltr on the reference alone" reference false (Some TextDirection.Ltr)
 
 /// The page acting as an Arabic host: a right-to-left container around a card.
-/// Document direction is the host's, never the tree's, so it is set here, on
-/// the page, and in no tree.
-let private rtlHost (child: ReactElement) : ReactElement =
-  Html.div
-    [ prop.className "bd-rtl-host"
-      prop.custom ("dir", "rtl")
-      prop.children [ child ] ]
+/// Document direction is the host's, never the tree's, so it is set by this
+/// page's stylesheet on the container (`[data-bd-rtl-host]`), and in no tree:
+/// the card inside declares nothing about the document it sits in.
+let private rtlHost (id: string) (child: Node<'msg>) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+        Role = BoxRole.Group
+        Children = [ child ] }
+  |> Node.withExtraAttribute "data-bd-rtl-host" "true"
 
 /// The English card, for the symmetry: the same failure runs the other way. An
 /// Arabic name inside an English sentence resolves fine, because it HAS strong
@@ -151,67 +154,72 @@ let private wireFixed: string = CJson.encodeNode fixedCard
 
 // ─── the panels ──────────────────────────────────────────────────────────────
 
-let private compare: ReactElement =
-  Html.div
-    [ prop.className "bd-pair"
-      prop.children
-        [ Html.div
-            [ prop.className "bd-col"
-              prop.children
-                [ Html.div [ prop.className "bd-col-tag bd-col-no"; prop.text "no declaration" ]
-                  rtlHost (Exhibit.renderStatic brokenCard)
-                  Html.p
-                    [ prop.className "bd-col-note"
-                      prop.text
-                        "The reference starts with digits, which have no direction of their own, so they take the right-to-left document's direction and the letter jumps to the front: 0417/2026-B reads as B-0417/2026. A reader copying it out gets it wrong." ] ] ]
-          Html.div
-            [ prop.className "bd-col"
-              prop.children
-                [ Html.div
-                    [ prop.className "bd-col-tag bd-col-yes"
-                      prop.text "direction: ltr, on that value only" ]
-                  rtlHost (Exhibit.renderStatic fixedCard)
-                  Html.p
-                    [ prop.className "bd-col-note"
-                      prop.text
-                        "One slot on one node: the reference is declared left to right and reads as written. The surrounding text is untouched — it never needed help, and a declaration on the page would have been a claim this document has no business making." ] ] ] ] ]
+/// One column of the comparison: a tag, the card in its right-to-left host, and
+/// a note under it.
+let private column (id: string) (tag: string) (tone: ToneVariant) (card: Node<obj>) (note: string) : Node<obj> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.badge (id + "-tag") { Label = TextSource.Literal tag }
+            |> Node.withTone tone
+            rtlHost (id + "-host") card
+            Fuaran.markdown (id + "-note") note |> Node.withRole StyleRole.Caption ] }
 
-let private autoPanel: ReactElement =
-  Exhibit.panel
+let private compare: Node<obj> =
+  Fuaran.gridLayoutTemplated
+    "bd-pair"
+    "repeat(auto-fit, minmax(min(18rem, 100%), 1fr))"
+    { Defaults.gridLayout<obj> with
+        Cols = 2
+        Children =
+          [ column
+              "bd-col-no"
+              "no declaration"
+              ToneVariant.Critical
+              brokenCard
+              "The reference starts with digits, which have no direction of their own, so they take the right-to-left document's direction and the letter jumps to the front: 0417/2026-B reads as B-0417/2026. A reader copying it out gets it wrong."
+            column
+              "bd-col-yes"
+              "direction: ltr, on that value only"
+              ToneVariant.Success
+              fixedCard
+              "One slot on one node: the reference is declared left to right and reads as written. The surrounding text is untouched — it never needed help, and a declaration on the page would have been a claim this document has no business making." ] }
+
+let private autoPanel: Node<obj> =
+  Exhibit.panelTree
+    "bd-auto-panel"
     "Most of the time, saying nothing is right"
     "This card declares no direction at all and sits in a right-to-left document. Its reference, INV-2026-0417, starts with a letter, and the bidirectional algorithm carries the digits after it the same way, so it reads correctly with nothing on the wire — and `auto` is both the default and the wire identity, so the shortest document is the one that trusts the algorithm."
-    [ rtlHost (Exhibit.renderStatic autoCard); Exhibit.renderStatic englishCard ]
+    [ rtlHost "bd-auto-host" autoCard; englishCard ]
 
-let private failurePanel: ReactElement =
-  Exhibit.panel
+let private failurePanel: Node<obj> =
+  Exhibit.panelTree
+    "bd-failure-panel"
     "The one shape it cannot read"
     "Both cards below carry the same reference, 0417/2026-B, and sit in the same right-to-left document. Only one of them says which way round the reference goes."
     [ compare ]
 
-let private scopePanel: ReactElement =
-  let point (text: string) = Html.li [ prop.text text ]
-
-  Exhibit.panel
+let private scopePanel: Node<obj> =
+  Exhibit.panelTree
+    "bd-scope-panel"
     "What the slot deliberately does NOT say"
     ""
-    [ Html.ul
-        [ prop.className "px-points"
-          prop.children
-            [ point
-                "It is not a document direction. Nothing here names which way the page runs — that belongs to the host that owns the page, and a tree carrying it would be asserting something about a document it was pasted into."
-              point
-                "It is not a locale. A locale decides how a number, a date or a currency is written, and that is a Format binding on the value. Direction is a layout fact about one run of text, and the two travel separately because they are separately true."
-              point
-                "It is not a layout side. Which edge a panel sits against is the renderer's, decided from the document direction it is rendering under."
-              point
-                "Auto is the wire identity, so this whole page is byte-identical to what it would have been before the slot existed — except for the one card that needed it." ] ]
-      Exhibit.wireDrawer "The card that declares nothing" wireAuto
-      Exhibit.wireDrawer "The card that declares ltr — one key, on one node" wireFixed ]
+    [ Exhibit.pointsTree
+        "bd-scope-points"
+        [ "It is not a document direction. Nothing here names which way the page runs — that belongs to the host that owns the page, and a tree carrying it would be asserting something about a document it was pasted into."
+          "It is not a locale. A locale decides how a number, a date or a currency is written, and that is a Format binding on the value. Direction is a layout fact about one run of text, and the two travel separately because they are separately true."
+          "It is not a layout side. Which edge a panel sits against is the renderer's, decided from the document direction it is rendering under."
+          "Auto is the wire identity, so this whole page is byte-identical to what it would have been before the slot existed — except for the one card that needed it." ]
+      Exhibit.wireDrawerTree "bd-wire-auto" "The card that declares nothing" wireAuto
+      Exhibit.wireDrawerTree "bd-wire-fixed" "The card that declares ltr — one key, on one node" wireFixed ]
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-let page: ReactElement =
-  Exhibit.shell
+let private pageTree: Node<obj> =
+  Exhibit.shellTree
     "bidi"
     "Right to Left"
     "An invoice in Arabic with a reference code on it, shown as an Arabic host shows it: in a right-to-left document. The bidirectional algorithm gets almost all of it right on its own — and gets one shape wrong every time: a code that starts with digits."
@@ -226,3 +234,9 @@ let page: ReactElement =
         "The Arabic here is short and written for the exhibit. It is enough to establish a right-to-left paragraph context, which is what the failure needs — it is not a translation of anything, and no claim is made about its register."
       Exhibit.Claim.Limit
         "The language does not switch a document's direction: that is the host's, deliberately. The right-to-left container around the Arabic cards is outside every tree, which is where that decision belongs." ]
+
+let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<obj>> =
+  Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () -> TreeView.ofTree pageTree)
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> = ChildBody.erasePlain componentSpec

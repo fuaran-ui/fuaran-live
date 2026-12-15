@@ -167,6 +167,29 @@ let private agentReadableManifest: ChildManifest =
       pageKind "agent-readable/read-page" Shape.Call false [ "read" ]
       pageKind "agent-readable/registration" Shape.Stream false [ "registered" ] ]
 
+let private catalogManifest: ChildManifest =
+  pageManifest "catalog" [ pageKind "catalog/read-stage" Shape.Stream true [ "read" ] ]
+
+let private situationManifest: ChildManifest =
+  pageManifest "situation-room" [ pageKind "situation-room/read-described" Shape.Call false [ "read" ] ]
+
+/// Contact is a shell destination, registered beside the gallery's manifests
+/// the way Evaluation is.
+let private contactManifest: ChildManifest =
+  pageManifest "contact" [ pageKind "contact/open-mail" Shape.Signal false [] ]
+
+let private localeLensManifest: ChildManifest =
+  pageManifest "locale-lens" [ pageKind "locale-lens/read-clock" Shape.Call true [ "now" ] ]
+
+let private skinsManifest: ChildManifest =
+  pageManifest "infinite-skins" [ pageKind "infinite-skins/audit" Shape.Call false [ "flags" ] ]
+
+let private colourDesignerManifest: ChildManifest =
+  pageManifest "colour-designer" [ pageKind "colour-designer/download" Shape.Signal false [] ]
+
+let private byotManifest: ChildManifest =
+  pageManifest "bring-your-own-tokens" [ pageKind "byot/audit" Shape.Call false [ "flags" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -292,7 +315,7 @@ let pages: Page list =
       None
       false
       "A document that says which of its own parts are indivisible — and nothing at all about paper. Press print and four declarations take effect that were invisible a moment before."
-      (legacy (fun () -> importValueDynamic Invoice.page))
+      (child (ChildManifest.usingHost "invoice" []) (fun () -> importValueDynamic Invoice.childBody))
     page
       "roster"
       "The Roster Board"
@@ -300,7 +323,7 @@ let pages: Page list =
       None
       false
       "Two grids exchange rows because they name the same channel; a third, identical and adjacent, cannot — because adjacency is layout and the permission is a name. And the rows are yours to take away."
-      (legacy (fun () -> importValueDynamic Roster.page))
+      (child (ChildManifest.usingHost "roster" []) (fun () -> importValueDynamic Roster.childBody))
 
     // ── 2. One wire, many worlds (7) ─────────────────────────────────────────
     page
@@ -474,7 +497,7 @@ let pages: Page list =
       gTheme
       false
       "One tree across five design systems, with a live contrast auditor."
-      (legacy (fun () -> importValueDynamic Skins.page))
+      (child skinsManifest (fun () -> importValueDynamic Skins.childBody))
     page
       "bring-your-own-tokens"
       "Bring Your Own Tokens"
@@ -482,7 +505,7 @@ let pages: Page list =
       gTheme
       true
       "Paste the design tokens you already ship, bind them to roles, and see the bridge stylesheet, its coverage report and a sample app in your brand, contrast-audited live."
-      (legacy (fun () -> importValueDynamic BringYourOwnTokens.page))
+      (child byotManifest (fun () -> importValueDynamic BringYourOwnTokens.childBody))
     page
       "colour-designer"
       "Colour Designer Studio"
@@ -490,7 +513,7 @@ let pages: Page list =
       gTheme
       false
       "Compile a ChromaticBrief against pure-data DesignLanguageSpec grammars into WCAG-solved CSS variables and DTCG ThemeManifest JSON in your browser — with Machado CVD simulation and 8! chart palette optimisation."
-      (legacy (fun () -> importValueDynamic ColourDesignerPage.page))
+      (child colourDesignerManifest (fun () -> importValueDynamic ColourDesignerPage.childBody))
     page
       "every-screen"
       "Every Screen"
@@ -506,7 +529,7 @@ let pages: Page list =
       gTheme
       false
       "One instant – a single epoch number on the wire – rendered in New York, Cairo, Tokyo and Bangkok at once: different words, orders, digits, even different years. The data never changes; the renderer owns the locale."
-      (legacy (fun () -> importValueDynamic LocaleLens.page))
+      (child localeLensManifest (fun () -> importValueDynamic LocaleLens.childBody))
     page
       "bidi"
       "Right to Left"
@@ -514,7 +537,7 @@ let pages: Page list =
       gTheme
       false
       "An Arabic invoice with an English reference on it. The bidirectional algorithm gets almost all of it right unaided — and exactly one thing wrong, every time, which one slot on one node fixes."
-      (legacy (fun () -> importValueDynamic Bidi.page))
+      (child (ChildManifest.usingHost "bidi" []) (fun () -> importValueDynamic Bidi.childBody))
     page
       "briefing"
       "The Briefing"
@@ -530,7 +553,7 @@ let pages: Page list =
       gControls
       false
       "A carousel from one number on the wire. Swipe, arrow keys, pause on hover and a one-way stop the moment you take control — none of which the document says, and all of which it gets."
-      (legacy (fun () -> importValueDynamic Catalog.page))
+      (child catalogManifest (fun () -> importValueDynamic Catalog.childBody))
     page
       "outline"
       "The Outline"
@@ -538,7 +561,7 @@ let pages: Page list =
       gControls
       false
       "A hierarchy that is ONE tab stop and six keys — beside the disclosure composition it is not, so you can feel the difference that made it a kind rather than read about it."
-      (legacy (fun () -> importValueDynamic Outline.page))
+      (child (ChildManifest.usingHost "outline" []) (fun () -> importValueDynamic Outline.childBody))
     page
       "situation-room"
       "The Situation Room"
@@ -546,7 +569,7 @@ let pages: Page list =
       gControls
       false
       "Eleven payment numbers, eleven definitions two teams have argued about, none of which fits in a label — so each one carries its own hint, on the node, on the wire, and in the accessibility tree."
-      (legacy (fun () -> importValueDynamic Situation.page))
+      (child situationManifest (fun () -> importValueDynamic Situation.childBody))
     page
       "handover"
       "The Handover"
@@ -570,7 +593,7 @@ let pages: Page list =
       gControls
       false
       "A closed list you can type into, an open one you can add to, several values in one control, a bounded rating and a colour — the ordinary form a model reaches for, which until this release it had to fake four times over."
-      (legacy (fun () -> importValueDynamic Intake.page))
+      (child (ChildManifest.usingHost "intake" []) (fun () -> importValueDynamic Intake.childBody))
 
     // ── 5. Compute as data (8) ───────────────────────────────────────────────
     page
@@ -757,7 +780,7 @@ let childManifests: ChildManifest list =
      match d.Target with
      | PageTarget.Child(m, _) -> Some m
      | PageTarget.Legacy _ -> None))
-  @ [ evaluationManifest ]
+  @ [ evaluationManifest; contactManifest ]
 
 /// A page's own egress declaration, laid by the shell over its render policy
 /// only while that page is the route (see `Exhibit.sameHostEmbed`): a child is
@@ -767,6 +790,15 @@ let pageEgress
   : (Fuaran.UI.Renderer.Sanitize.EgressPolicy -> Fuaran.UI.Renderer.Sanitize.EgressPolicy) option =
   match id with
   | "embedded" -> Some Exhibit.sameHostEmbed
+  // The mailing-list provider Contact's subscribe link names (its `subscribeUrl`),
+  // for hyperlinks only. Named here rather than read from the page so the page's
+  // chunk stays out of the landing bundle.
+  | "contact" ->
+    Some(
+      Fuaran.UI.Renderer.Sanitize.allowOrigin
+        (Fuaran.UI.Renderer.Sanitize.EgressOrigin.ExactHost "buttondown.com")
+        [ Fuaran.UI.Renderer.Sanitize.EgressClass.Hyperlink ]
+    )
   | _ -> None
 
 /// The evaluation destination, a pure-Fuaran MVU child outside the pillar index.
@@ -776,17 +808,20 @@ let loadEvaluation () : JS.Promise<ChildBody<string, TreeView<obj>>> = importVal
 let evaluationTarget: PageTarget =
   PageTarget.Child(evaluationManifest, loadEvaluation)
 
+/// The contact destination, a pure-Fuaran MVU child outside the pillar index.
+let private loadContact () : JS.Promise<ChildBody<string, TreeView<obj>>> = importValueDynamic Contact.childBody
+
+/// The contact destination's routing target.
+let contactTarget: PageTarget = PageTarget.Child(contactManifest, loadContact)
+
 /// Lazy `ChildBody` loader for a pure-Fuaran MVU child exhibit by id.
 let tryChildLoader (id: string) : (unit -> JS.Promise<ChildBody<string, TreeView<obj>>>) option =
   match id with
   | "evaluation" -> Some loadEvaluation
+  | "contact" -> Some loadContact
   | _ ->
     pageById id
     |> Option.bind (fun d ->
       match d.Target with
       | PageTarget.Child(_, loadBody) -> Some loadBody
       | PageTarget.Legacy _ -> None)
-
-/// The one destination outside the pillar index still on the legacy bridge.
-
-let loadContact () : JS.Promise<ReactElement> = importValueDynamic Contact.page

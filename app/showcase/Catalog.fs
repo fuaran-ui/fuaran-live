@@ -44,18 +44,19 @@ module Fuaran.Showcase.Catalog
 // ============================================================================
 
 open Fable.Core
-open Feliz
+open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.MVU
 open Fuaran.UI.Renderer
-open Fuaran.UI.OpStream.Abstractions
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
 /// Read the stage's own state token out of the DOM. The renderer writes it from
 /// render state, so this is what the mechanism believes rather than what this
 /// page hoped.
-[<Emit("(function(){ var el=document.querySelector('.ct-stage [data-fuaran-switch-state]'); return el ? String(el.getAttribute('data-fuaran-switch-state')) : 'not mounted'; })()")>]
+[<Emit("(function(){ var el=document.querySelector('[data-ct-stage] [data-fuaran-switch-state]'); return el ? String(el.getAttribute('data-fuaran-switch-state')) : 'not mounted'; })()")>]
 let private readStageState () : string = jsNative
 
 [<Emit("(function(){ try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch(e) { return false; } })()")>]
@@ -154,97 +155,147 @@ let private wireStill: string = CJson.encodeNode still
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private CatalogView () : ReactElement =
-  StateStore.useStateKeys (Set.ofList [ kSlide; "catalog.still" ]) |> ignore
-  let stageState, setStageState = React.useState "…"
-  let reduced, setReduced = React.useState false
+let private rulePoints: string list =
+  [ "PAUSE is a courtesy and it is reversible. Pointing at a carousel, focusing inside it or holding a finger on it suspends the timer and releasing resumes it — the reader asked for nothing, so nothing was decided."
+    "STOP is a decision and it is one-way. A swipe, an arrow key or a click inside the stage means the reader has taken control, and a carousel that resumed would drag them off whatever they chose to look at. There is no resume path and no inactivity heuristic — on purpose."
+    "REDUCED MOTION means the timer never exists. It is in the renderer rather than the stylesheet because a stylesheet can suppress the fade and cannot suppress the advance: the content would still change under the reader, silently, which is the harm the preference is about."
+    "The state token has four values, not three. Inert never had a timer; stopped had one and the reader ended it. Collapsing them would leave a stationary carousel unable to say which it was, which is exactly what an audit needs to know." ]
 
-  React.useEffectOnce (fun () ->
-    StateStore.set kSlide (box "loom")
-    StateStore.set "catalog.still" (box "press")
-    setReduced (prefersReducedMotion ()))
+type private Model = { Stage: string; Reduced: bool }
 
-  // Poll the stage's own attribute. Polling rather than subscribing because the
-  // attribute is the RENDERER's, written from its render state — this page is a
-  // reader of the mechanism, not a participant in it.
-  React.useEffect (
-    (fun () ->
-      let handle = JS.setInterval (fun () -> setStageState (readStageState ())) 400
-      (fun () -> JS.clearInterval handle): unit -> unit),
-    [||]
+[<RequireQualifiedAccess>]
+type private Msg =
+  | StageRead of state: string * reduced: bool
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private CatalogResource =
+  /// The page's reading of the stage's own attribute, held for the page's life.
+  | StagePoll
+
+/// How often the stage's attribute is read. Polling rather than subscribing,
+/// because the attribute is the RENDERER's, written from its render state —
+/// this page is a reader of the mechanism, not a participant in it.
+[<Literal>]
+let private PollMs = 400
+
+let private startResource (_key: ResourceKey) (res: CatalogResource) : Started<Msg> =
+  match res with
+  | CatalogResource.StagePoll ->
+    { Invocation =
+        { Kind = "catalog/read-stage"
+          Args = None
+          Destination = Local }
+      Start =
+        fun emit ->
+          let handle =
+            JS.setInterval (fun () -> emit "read" (Msg.StageRead(readStageState (), prefersReducedMotion ()))) PollMs
+
+          { new System.IDisposable with
+              member _.Dispose() = JS.clearInterval handle } }
+
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list = { Stage = "…"; Reduced = false }, []
+
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.StageRead(stage, reduced) when stage = model.Stage && reduced = model.Reduced -> model, []
+  | Msg.StageRead(stage, reduced) -> { Stage = stage; Reduced = reduced }, []
+  | Msg.NoOp -> model, []
+
+let private resources (_model: Model) : Map<ResourceKey, CatalogResource> =
+  Map.ofList [ ResourceKey [ "stage-poll" ], CatalogResource.StagePoll ]
+
+/// The slide the moving switch is showing, read off the key it renders from. The
+/// closure is handed the live state bag, so the renderer subscribes it to every
+/// key the page reads — the switch's among them — and it moves with the slide.
+let private showing: TextSource =
+  TextSource.Bound(
+    Binding.Computed(fun ctx ->
+      match
+        (unbox<BindingContext> ctx).State
+        |> Map.tryFind kSlide
+        |> Option.bind BindingResolver.jvalOfResolved
+      with
+      | Some(JStr s) -> "showing: " + s
+      | _ -> "showing: loom")
   )
 
-  let current =
-    match StateStore.get kSlide with
-    | Some v -> unbox<string> v
-    | None -> "—"
-
-  let stateChip =
-    let cls =
-      match stageState with
-      | "running" -> "ct-chip ct-chip-run"
-      | "paused" -> "ct-chip ct-chip-pause"
-      | "stopped" -> "ct-chip ct-chip-stop"
-      | "inert" -> "ct-chip ct-chip-inert"
-      | _ -> "ct-chip"
-
-    Html.span [ prop.className cls; prop.text stageState ]
+let private view (model: Model) : TreeView<Msg> =
+  let chipTone =
+    match model.Stage with
+    | "running" -> ToneVariant.Success
+    | "paused" -> ToneVariant.Info
+    | "stopped" -> ToneVariant.Critical
+    | _ -> ToneVariant.Subdued
 
   let explain =
-    match stageState with
+    match model.Stage with
     | "running" -> "The timer is live at the declared interval."
     | "paused" -> "Suspended — you are pointing at it, focused inside it, or holding it."
     | "stopped" ->
       "You took control. It will not start again for the life of this page, and there is deliberately no way back."
     | "inert" ->
-      if reduced then
+      if model.Reduced then
         "Your system asks for reduced motion, so no timer was ever started. The stylesheet could have stopped the fade; only the renderer can stop the advance."
       else
         "No timer was ever started."
     | _ -> "Waiting for the stage to mount."
 
+  let stage =
+    Fuaran.box
+      "ct-stage"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+          Role = BoxRole.Group
+          Children = [ carousel ] }
+    |> Node.withExtraAttribute "data-ct-stage" "true"
+
+  let bar =
+    Fuaran.box
+      "ct-bar"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+          Role = BoxRole.Group
+          Children =
+            [ Fuaran.factSpec
+                "ct-bar-state"
+                { Defaults.fact with
+                    Label = TextSource.Literal "data-fuaran-switch-state"
+                    Value = TextSource.Literal model.Stage }
+              Fuaran.badge "ct-chip" { Label = TextSource.Literal model.Stage }
+              |> Node.withTone chipTone
+              Fuaran.factSpec
+                "ct-bar-showing"
+                { Defaults.fact with
+                    Label = TextSource.Literal "the switch's key"
+                    Value = showing } ] }
+
   let stagePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ct-stage-panel"
       "It moves on its own, until you touch it"
       "Wait and it advances every four and a half seconds. Hover it and the timer suspends. Swipe it, press an arrow key, or click inside it — and it stops for good, which is not the same thing and the read-out below says which."
-      [ Html.div [ prop.className "ct-stage"; prop.children [ Exhibit.renderLive carousel ] ]
-        Html.div
-          [ prop.className "ct-bar"
-            prop.children
-              [ Html.div
-                  [ prop.className "ct-bar-l"
-                    prop.children [ Html.span [ prop.text "data-fuaran-switch-state" ]; stateChip ] ]
-                Html.div [ prop.className "ct-bar-c"; prop.text ("showing: " + current) ] ] ]
-        Html.p [ prop.className "ct-explain"; prop.text explain ] ]
-
-  let point (text: string) = Html.li [ prop.text text ]
+      [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) stage
+        bar
+        Fuaran.markdown "ct-explain" explain |> Node.withRole StyleRole.Caption ]
 
   let rulesPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ct-rules-panel"
       "Three obligations, and the asymmetry between two of them"
       "Content that moves by itself for more than five seconds has to be pausable, stoppable or hideable by the reader. That is not a nicety bolted on afterwards; it is what decided the shape of this feature."
-      [ Html.ul
-          [ prop.className "px-points"
-            prop.children
-              [ point
-                  "PAUSE is a courtesy and it is reversible. Pointing at a carousel, focusing inside it or holding a finger on it suspends the timer and releasing resumes it — the reader asked for nothing, so nothing was decided."
-                point
-                  "STOP is a decision and it is one-way. A swipe, an arrow key or a click inside the stage means the reader has taken control, and a carousel that resumed would drag them off whatever they chose to look at. There is no resume path and no inactivity heuristic — on purpose."
-                point
-                  "REDUCED MOTION means the timer never exists. It is in the renderer rather than the stylesheet because a stylesheet can suppress the fade and cannot suppress the advance: the content would still change under the reader, silently, which is the harm the preference is about."
-                point
-                  "The state token has four values, not three. Inert never had a timer; stopped had one and the reader ended it. Collapsing them would leave a stationary carousel unable to say which it was, which is exactly what an audit needs to know." ] ] ]
+      [ Exhibit.pointsTree "ct-rules" rulePoints ]
 
   let comparePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ct-compare-panel"
       "The same four slides, with the number left out"
       "No timer, no stage wrapper, no state attribute — the DOM a switch has always produced. Every carousel authored before this release is unchanged in the type, on the wire and on the screen, and this is that claim made checkable rather than asserted."
-      [ Exhibit.renderLive still
-        Exhibit.wireDrawer "The moving one — one key more" wireMoving
-        Exhibit.wireDrawer "The still one" wireStill ]
+      [ Node.mapMsg (fun (_: obj) -> Msg.NoOp) still
+        Exhibit.wireDrawerTree "ct-wire-moving" "The moving one — one key more" wireMoving
+        Exhibit.wireDrawerTree "ct-wire-still" "The still one" wireStill ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "catalog"
     "The Catalogue"
     "A workshop catalogue that turns its own pages. One number on the wire says how often; everything about how you take it over — the swipe, the arrow keys, the pause, the stop — belongs to the renderer, and none of it reaches the document."
@@ -260,4 +311,15 @@ let private CatalogView () : ReactElement =
       Exhibit.Claim.Limit
         "The workshop and its prices are invented. The catalogue shape is the honest place to want an auto-advancing switch, which is why the exhibit is one rather than four coloured rectangles." ]
 
-let page: ReactElement = CatalogView()
+  |> TreeView.ofTree
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, CatalogResource, TreeView<Msg>> =
+  { Init = init
+    Update = fun _ msg model -> update msg model
+    Resources = resources
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase (fun (_: NoEffect) -> invalidOp "the page performs no effects") startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

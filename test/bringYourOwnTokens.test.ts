@@ -136,11 +136,12 @@ describe('Bring Your Own Tokens – (a) a hostile value never reaches a styleshe
     expect(run('dtcg', big, DTCG).error).toMatch(/reads at most/);
   });
 
-  it('mounts only emitter output: the page has exactly two style elements, both fed by the bridge', () => {
+  it('mounts only emitter output: no style element, the stage themed by scope from the bridge', () => {
     const src = readFileSync(join(repoRoot, 'app/showcase/BringYourOwnTokens.fs'), 'utf8');
-    const styles = src.match(/Html\.style\b/g) ?? [];
-    expect(styles).toHaveLength(2);
-    expect(src).toContain('Html.style [ prop.text referenceLayer ]');
+    expect(src).not.toMatch(/Html\.style\b/);
+    expect(src).toContain('Fuaran.withThemeScope scope');
+    expect(src).toContain('result.Coverage.Mapped |> List.map (fun m -> m.FuaranVar, m.Rhs)');
+    expect(src).toContain('EmissionGrammar.isSafeThemeScopeValue');
     expect(src).not.toMatch(/dangerouslySetInnerHTML/);
     expect(src).toContain('Mode = EmitMode.Literal');
     expect(src).not.toMatch(/\bemitCss\b/);

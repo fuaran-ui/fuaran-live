@@ -978,180 +978,21 @@ img[data-fuaran-node-id='ds-brand-mark'],
 }
 
 /* ─── Infinite Skins page (intent, not implementation) ───────────────────── */
-
-.sk-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sk-rail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-.sk-chip {
-  font: inherit;
-  font-size: 0.9rem;
-  padding: 0.4rem 0.9rem;
-  min-height: 44px;
-  border-radius: 999px;
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  cursor: pointer;
-}
-.sk-chip-on {
-  border-color: var(--ds-accent);
-  background: color-mix(in srgb, var(--ds-accent) 14%, transparent);
-  font-weight: 600;
-}
-
-.sk-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.sk-brand-label {
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-brand-swatch {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-  border-radius: 0.5rem;
-  background: none;
-  cursor: pointer;
-}
-.sk-brand-hex {
-  font-family: var(--ds-font-mono);
-  font-size: 0.85rem;
-}
-.sk-brand-reset {
-  font: inherit;
-  font-size: 0.8rem;
-  padding: 0.3rem 0.6rem;
-  border-radius: 0.4rem;
-  border: var(--ds-border);
-  background: transparent;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  cursor: pointer;
-}
-
-.sk-hash {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-  font-size: 0.9rem;
-}
-.sk-hash-lead {
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-hash-code {
-  font-family: var(--ds-font-mono);
-  padding: 0.15rem 0.45rem;
-  border-radius: 0.35rem;
-  background: var(--fuaran-color-code-surface, #f5f5f8);
-}
-
-/* The themed stage: the app area adopts the active skin's backdrop, so the
-   whole "world" changes, not just the card. box-sizing keeps it phone-safe. */
-.sk-stage {
+/* The themed stage: the app area adopts the active skin's backdrop, carried as
+   a token in the stage's own theme scope (on the box inside the attributed
+   wrapper), so the whole "world" changes, not just the card, and nothing
+   outside the stage does. */
+[data-sk-stage] > * {
   box-sizing: border-box;
   border-radius: 0.75rem;
   border: var(--ds-border);
   padding: 1.25rem;
   overflow-x: auto;
+  background: var(--fuaran-sk-backdrop);
+  color: var(--fuaran-tone-default-fg);
 }
-.sk-stage * {
+[data-sk-stage] * {
   box-sizing: border-box;
-}
-
-/* Auditor */
-.sk-auditor {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1.1rem;
-  background: var(--fuaran-color-elevated, #fff);
-}
-.sk-auditor-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-.sk-audit-dot {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 50%;
-  display: inline-block;
-  flex: 0 0 auto;
-}
-.sk-audit-ok {
-  background: var(--fuaran-color-success, #2f9e5f);
-}
-.sk-audit-bad {
-  background: var(--fuaran-color-critical, #c8452f);
-}
-.sk-auditor-title {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-.sk-audit-clear {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-audit-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.sk-audit-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-.sk-audit-flag {
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.sk-audit-node {
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-
-.sk-wire-drawer {
-  font-size: 0.9rem;
-}
-.sk-wire-drawer > summary {
-  cursor: pointer;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-wire-note {
-  margin: 0.6rem 0 0.4rem;
-  font-size: 0.88rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-wire {
-  margin: 0;
-  padding: 0.7rem 0.8rem;
-  overflow-x: auto;
-  font-size: 0.76rem;
-  white-space: pre-wrap;
-  word-break: break-word;
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-code-surface, #f5f5f8);
 }
 
 /* ─── Kintsugi page (the machine can see the UI) ─────────────────────────── */
@@ -2082,188 +1923,6 @@ body.rcv {
   }
 }
 
-/* ── Contact (Contact.fs): the form is a Fuaran exhibit; send is client-side mailto ── */
-.ct-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
-  align-items: start;
-}
-.ct-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  min-width: 0;
-}
-.ct-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-.ct-field-label {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0.6rem 0.7rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-surface, #fff);
-  color: var(--fuaran-color-text, #1a2026);
-  font-size: 0.9rem;
-  font-family: inherit;
-}
-.ct-input:focus {
-  outline: none;
-  border-color: var(--fuaran-color-brand, #1e4754);
-}
-.ct-textarea {
-  resize: vertical;
-  min-height: 6rem;
-}
-.ct-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: center;
-  margin-top: 0.2rem;
-}
-.ct-send {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding: 0 1.1rem;
-  border: none;
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-brand, #1e4754);
-  color: #fff;
-  text-decoration: none;
-  font-family: inherit;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ct-send:hover {
-  filter: brightness(1.08);
-}
-.ct-send-disabled {
-  opacity: 0.45;
-  pointer-events: none;
-}
-.ct-copy {
-  min-height: 2.75rem;
-  padding: 0 0.9rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-surface, #fff);
-  color: var(--fuaran-color-brand, #1e4754);
-  cursor: pointer;
-  font-size: 0.85rem;
-}
-.ct-copy:hover {
-  border-color: var(--fuaran-color-brand, #1e4754);
-}
-.ct-plain {
-  margin: 0.1rem 0 0;
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-plain a {
-  color: var(--fuaran-color-brand, #1e4754);
-}
-.ct-email-link {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--fuaran-color-brand, #1e4754);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-.ct-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  min-width: 0;
-  border: var(--ds-border);
-  border-left: 3px solid var(--fuaran-color-brand, #1e4754);
-  border-radius: 0.6rem;
-  padding: 1rem;
-  background: var(--fuaran-color-elevated, #fcfaf4);
-}
-.ct-preview-tag {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-wire-toggle {
-  align-self: flex-start;
-  min-height: 2.5rem;
-  padding: 0 0.9rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-surface, #fff);
-  color: var(--fuaran-color-brand, #1e4754);
-  cursor: pointer;
-  font-size: 0.85rem;
-}
-.ct-wire-toggle:hover {
-  border-color: var(--fuaran-color-brand, #1e4754);
-}
-.ct-wire-json {
-  margin: 0;
-  overflow-x: auto;
-  padding: 0.75rem;
-  border-radius: 0.4rem;
-  background: var(--fuaran-color-code-surface, #f4f2ea);
-  font-family: var(--ds-font-mono);
-  font-size: 0.76rem;
-  line-height: 1.5;
-}
-/* Email-updates signup – a link out to a provider-run list (renders only when
-   subscribeUrl is set); the list lives with the provider, not this site. */
-.ct-subscribe {
-  border: var(--ds-border);
-  border-left: 3px solid var(--fuaran-color-brand, #1e4754);
-  border-radius: 0.6rem;
-  padding: 1rem 1.1rem;
-  background: var(--fuaran-color-elevated, #fcfaf4);
-}
-.ct-subscribe-title {
-  margin: 0 0 0.35rem;
-  font-size: 1.05rem;
-}
-.ct-subscribe-note {
-  margin: 0 0 0.75rem;
-  max-width: 44rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-  font-size: 0.9rem;
-}
-.ct-subscribe-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.5rem;
-  padding: 0 1rem;
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-brand, #1e4754);
-  color: #fff;
-  text-decoration: none;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-.ct-subscribe-link:hover {
-  filter: brightness(1.08);
-}
-@media (max-width: 640px) {
-  .ct-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* ── Chart-as-data ──────────────────────────────────────────── */
 .ch-split {
   display: grid;
@@ -2446,135 +2105,6 @@ body.rcv {
   color: var(--fuaran-color-accent, #3358d4);
 }
 
-/* ────────────────────────────────────────────────────────────────────────────
-   The Locale Lens (ll-) – one instant stored as one epoch number, rendered
-   through many locales at once; the renderer owns localisation. */
-.ll-muted {
-  margin: 0.15rem 0 0.7rem;
-  font-size: 0.88rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ll-panel {
-  border: var(--ds-border);
-  border-radius: 0.85rem;
-  padding: 1rem 1.15rem;
-  background: var(--fuaran-color-elevated, #fff);
-}
-.ll-panel h3 {
-  margin: 0 0 0.2rem;
-  font-size: 1rem;
-}
-.ll-section-head {
-  margin: 0;
-  font-size: 1rem;
-}
-
-/* ── instant picker ── */
-.ll-picker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 0.8rem;
-}
-.ll-input {
-  font: inherit;
-  font-size: 0.88rem;
-  padding: 0.3rem 0.6rem;
-  border-radius: 0.5rem;
-  border: var(--ds-border);
-  background: var(--fuaran-color-surface, #f5f5f8);
-}
-.ll-chip {
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.35rem 0.9rem;
-  border-radius: 999px;
-  border: var(--ds-border);
-  background: var(--fuaran-color-surface, #f5f5f8);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.45rem;
-}
-.ll-chip:hover {
-  border-color: var(--ds-accent);
-}
-.ll-chip-on {
-  border-color: var(--ds-accent);
-  color: var(--ds-accent);
-  font-weight: 600;
-  background: rgba(51, 88, 212, 0.07);
-}
-.ll-chip-tag {
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-
-/* ── the stored value ── */
-.ll-stored-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem 0.8rem;
-  margin-bottom: 0.6rem;
-}
-.ll-stored-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ll-stored-val {
-  font-size: 0.95rem;
-  font-weight: 700;
-}
-.ll-wire summary {
-  cursor: pointer;
-  font-size: 0.88rem;
-  color: var(--ds-accent);
-}
-
-/* ── lens picker + comparative panels ── */
-.ll-lenses {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.ll-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.9rem;
-}
-.ll-lens-card {
-  flex: 1 1 20rem;
-  max-width: 28rem;
-  border: var(--ds-border);
-  border-radius: 0.85rem;
-  padding: 0.9rem 1rem;
-  background: var(--fuaran-color-elevated, #fff);
-}
-.ll-lens-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.6rem;
-}
-.ll-place {
-  font-weight: 700;
-}
-.ll-tag {
-  font-size: 0.78rem;
-  color: var(--ds-accent);
-}
-.ll-note {
-  margin: 0.1rem 0 0.7rem;
-  font-size: 0.8rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-
-/* ── honesty footer ── */
-
 /* ─── The Navigator (Phase 718) ─────────────────────────────────────────────
    Edit a running app through its own wire format. The page is a Fuaran tree
    (Phase 3185): its controls, panels and code blocks take the renderer's own
@@ -2677,158 +2207,43 @@ body.rcv {
   max-width: 78ch;
 }
 
-/* ── The Situation Room (1112) ── */
-.sr-readback {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.6rem;
-}
-.sr-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-.sr-stat-n {
-  font-family: var(--ds-font-mono);
-  font-size: 1.5rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.sr-stat-l {
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-
-/* ── The Intake Form (1113 / 1121 / 1130) ── */
-.ik-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 1.4rem;
-  align-items: start;
-}
-@media (max-width: 860px) {
-  .ik-split {
-    grid-template-columns: 1fr;
-  }
-}
-.ik-side h4 {
-  margin: 0 0 0.5rem;
-  font-size: 0.9rem;
-}
-.ik-readback {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.7rem 0.8rem;
-  border-radius: var(--ds-radius-md, 0.5rem);
-  background: var(--fuaran-color-panel, #eae3d3);
-}
-.ik-row {
-  display: grid;
-  grid-template-columns: 6.2rem 1fr;
-  gap: 0.6rem;
-  font-size: 0.8rem;
-}
-.ik-row-k {
-  font-family: var(--ds-font-mono);
-  font-size: 0.71rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-  padding-top: 0.08rem;
-}
-.ik-row-v {
-  word-break: break-word;
-}
-.ik-row-colour {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-.ik-swatch {
+/* ── The Intake Form (1113 / 1121 / 1130) ──
+   The accent swatch paints with the submitter's chosen colour, scoped as a
+   token on its row; the chip itself has no colour of its own. */
+[data-ik-swatch],
+[data-ik-swatch] > * {
   width: 0.85rem;
   height: 0.85rem;
+  min-height: 0.85rem;
   border-radius: 0.2rem;
   border: var(--ds-border);
+  background: var(--fuaran-ik-accent);
 }
-.ik-note {
-  margin: 0.6rem 0 0;
-  font-size: 0.78rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
+/* The rating's pointer layer is absolutely placed over its stars, but the
+   control itself is not a containing block, so the layer stretched over the
+   whole form and swallowed every click. Contain it to the control, and size
+   the control to its stars: as a full-width form control the layer's ten
+   half-star cells spread across the whole row, so a click on the fifth star
+   chose one and a half. The layer is inset by the control's own padding so
+   each cell sits over its half star. */
+[data-fuaran-field='intake-level'] {
+  position: relative;
+  width: fit-content;
+  padding-inline: 8px;
 }
-
-/* ── Right to Left (1114 / 1472) ── */
-.bd-pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-  gap: 1.2rem;
-}
-.bd-col {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  min-width: 0;
-}
-.bd-col-tag {
-  align-self: flex-start;
-  font-family: var(--ds-font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.04em;
-  padding: 0.15rem 0.45rem;
-  border-radius: 0.25rem;
-}
-.bd-col-no {
-  color: var(--fuaran-color-critical, #b8442f);
-  border: 1px solid currentColor;
-}
-.bd-col-yes {
-  color: var(--fuaran-color-success, #2e7d5b);
-  border: 1px solid currentColor;
-}
-.bd-col-note {
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
+[data-fuaran-field='intake-level'] .fuaran-rating-hits {
+  inset-inline: 8px;
 }
 
-/* ── The Invoice (1124 / 1473) ── */
-.inv-actions {
-  display: flex;
-  gap: 0.6rem;
-}
-.inv-sheet {
-  padding: 1rem 1.1rem;
-  border: var(--ds-border);
-  border-radius: var(--ds-radius-md, 0.5rem);
-  background: var(--fuaran-color-surface, #efe9dc);
-}
-.inv-decls {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1rem;
-}
-.inv-decl {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-}
-.inv-decl-t {
-  font-family: var(--ds-font-mono);
-  font-size: 0.78rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.inv-decl-w {
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.inv-decl-b {
-  margin: 0.2rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
+/* ── Right to Left (1114 / 1472) ──
+   The page plays an Arabic host: the container, never a tree, sets the
+   document direction the cards inside are laid out under. */
+[data-bd-rtl-host] {
+  direction: rtl;
 }
 
-/* The chrome around the exhibit is not part of the invoice. The renderer ships
+/* ── The Invoice (1124 / 1473) ──
+   The chrome around the exhibit is not part of the invoice. The renderer ships
    the break rules themselves; this only keeps the site's own furniture off the
    paper, so the four declarations are what a reader actually sees working. */
 @media print {
@@ -2837,158 +2252,29 @@ body.rcv {
   body:has([data-fuaran-node-id='px-page-invoice']) [data-fuaran-node-id='ds-status-strip'],
   body:has([data-fuaran-node-id='px-page-invoice']) [data-fuaran-node-id='ds-footer'],
   [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='px-lede-invoice'],
-  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id^='px-honesty-'],
-  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id^='px-wire-'],
-  .px-invoice .inv-actions,
-  .px-invoice .inv-decls {
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='px-honesty-invoice'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-document-panel-note'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-actions'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-decls-panel'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-action-panel'] {
     display: none !important;
   }
-  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id^='px-panel-'],
-  .px-invoice .inv-sheet {
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-document-panel'],
+  [data-fuaran-node-id='px-page-invoice'] [data-fuaran-node-id='inv-sheet'] {
     border: none;
     padding: 0;
     background: none;
   }
 }
 
-/* ── The Roster Board (1123 / 1125) ── */
-.rs-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.6rem;
-  margin-bottom: 0.3rem;
-}
-.rs-count {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-.rs-count-n {
-  font-family: var(--ds-font-mono);
-  font-size: 1.4rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.rs-count-l {
-  font-size: 0.76rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.rs-board {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
-  gap: 1.2rem;
-  align-items: start;
-}
-.rs-pane {
-  min-width: 0;
-}
-.rs-pane h4 {
-  margin: 0 0 0.5rem;
-  font-size: 0.86rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.rs-how {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.35rem 0.9rem;
-  margin: 0.9rem 0 0;
-  font-size: 0.85rem;
-}
-.rs-how dt {
-  font-weight: 600;
-}
-.rs-how dd {
-  margin: 0;
-}
-.rs-note {
-  margin: 0.6rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-
 /* ── The Catalogue (1122) ── */
-.ct-stage {
+[data-ct-stage] {
   min-height: 13rem;
-}
-.ct-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.7rem;
-  margin-top: 0.7rem;
-  padding-top: 0.6rem;
-  border-top: var(--ds-border);
-  font-size: 0.78rem;
-}
-.ct-bar-l {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-family: var(--ds-font-mono);
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-bar-c {
-  font-family: var(--ds-font-mono);
-  font-size: 0.72rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-chip {
-  font-family: var(--ds-font-mono);
-  font-size: 0.7rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: 0.25rem;
-  border: 1px solid currentColor;
-}
-.ct-chip-run {
-  color: var(--fuaran-color-success, #2e7d5b);
-}
-.ct-chip-pause {
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.ct-chip-stop {
-  color: var(--fuaran-color-critical, #b8442f);
-}
-.ct-chip-inert {
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ct-explain {
-  margin: 0.5rem 0 0;
-  max-width: 74ch;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
 }
 
 /* ── The Outline (1120) ── */
-.ol-tree {
+[data-fuaran-node-id='ol-tree'] {
   max-width: 34rem;
-}
-.ol-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem 0.8rem;
-  margin-top: 0.7rem;
-  padding-top: 0.6rem;
-  border-top: var(--ds-border);
-}
-.ol-bar-k {
-  font-family: var(--ds-font-mono);
-  font-size: 0.7rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.ol-bar-v {
-  font-family: var(--ds-font-mono);
-  font-size: 0.74rem;
-  color: var(--fuaran-color-accent, #1e4754);
-}
-.ol-note {
-  margin: 0.55rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--fuaran-color-text-muted, #55606b);
 }
 
 /* ── Data in the interface (1887): Linked Brushing and the Pivot Sandbox ── */
@@ -3660,100 +2946,11 @@ body.rcv {
 }
 
 /* ── Bring Your Own Tokens (Phase 3093) ─────────────────────────────────────
-   The stage is the scope the bridge stylesheet is written under, so the
+   The stage carries the bridge's declarations as its own scoped theme, so the
    visitor's brand reaches the sample app and nothing around it. Its own
-   background and text read the bridged contract variables. The auditor reuses
-   the Infinite Skins auditor classes (.sk-auditor*). */
-.byot-formats,
-.byot-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.5rem 0;
-}
-.byot-chip {
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.3rem 0.7rem;
-  border: var(--ds-border);
-  border-radius: 999px;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  cursor: pointer;
-}
-.byot-chip-on {
-  border-color: var(--ds-accent);
-  font-weight: 600;
-}
-.byot-input {
+   background and text read the bridged contract variables. */
+[data-byot-stage] > * {
   box-sizing: border-box;
-  width: 100%;
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  padding: 0.6rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  resize: vertical;
-}
-.byot-ingest {
-  margin: 0.3rem 0 0;
-  font-size: 0.85rem;
-}
-.byot-ingest-error {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.byot-bindings {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: 0.5rem 1rem;
-}
-.byot-binding {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.85rem;
-}
-.byot-role {
-  font-family: var(--ds-font-mono);
-}
-.byot-binding select {
-  max-width: 9rem;
-  font: inherit;
-}
-.byot-css {
-  max-height: 22rem;
-  overflow: auto;
-  font-size: 0.8rem;
-  padding: 0.7rem;
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-code-surface, #f5f5f8);
-}
-.byot-coverage {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 0.75rem;
-  font-size: 0.82rem;
-}
-.byot-cov h4 {
-  margin: 0 0 0.3rem;
-  font-size: 0.9rem;
-}
-.byot-cov ul {
-  margin: 0;
-  padding-left: 1rem;
-  overflow-wrap: anywhere;
-}
-.byot-cov-refused h4 {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.byot-cov-none {
-  margin: 0;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.byot-stage {
-  box-sizing: border-box;
-  margin-bottom: 0.9rem;
   padding: 1.25rem;
   border: var(--ds-border);
   border-radius: 0.75rem;
@@ -3761,8 +2958,12 @@ body.rcv {
   background: var(--fuaran-tone-default-bg);
   color: var(--fuaran-tone-default-fg);
 }
-.byot-stage * {
+[data-byot-stage] * {
   box-sizing: border-box;
+}
+[data-fuaran-node-id='byot-css'] pre {
+  max-height: 22rem;
+  overflow: auto;
 }
 
 /* ── Seeded Reproducibility Lab ───────────────────────────────────────────── */
@@ -3837,102 +3038,49 @@ body.rcv {
   overflow-wrap: anywhere;
 }
 
-/* ── Colour Designer Studio ───────────────────────────────────────────────── */
-.cd-toolbar,
-.cd-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  margin-bottom: 0.75rem;
-}
-.cd-toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-.cd-toolbar-label {
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-.cd-file-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-.cd-file-input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.cd-status {
-  margin: 0.25rem 0 0.75rem;
-  font-size: 0.85rem;
-  color: var(--fuaran-tone-brand-fg, #1d4ed8);
-}
-.cd-studio-host .fuaran-table-wrapper {
+/* ── Colour Designer Studio ─────────────────────────────────────────────────
+   The preview stage and each surface carry their theme as a container scope;
+   these rules only paint each one from the tokens it inherits. */
+[data-cd-studio] .fuaran-table-wrapper {
   overflow-x: auto;
 }
-.cd-studio-host .fuaran-codeblock pre {
+/* The workbench's fact grids are `repeat(n, 1fr)`, whose tracks cannot shrink
+   below a long unbroken value (a grammar's fragment id); let the cells shrink
+   and wrap so the page keeps its width. */
+[data-cd-studio] .fuaran-layout-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-cd-studio] .fuaran-codeblock pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 20rem;
   overflow-y: auto;
 }
-.cd-preview-stage {
+[data-cd-stage] > * {
   box-sizing: border-box;
   margin-bottom: 0.9rem;
-  border: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+  border: 1px solid var(--fuaran-tone-default-border);
   border-radius: 0.75rem;
   overflow: hidden;
-  background: var(--fuaran-tone-default-bg, #ffffff);
-  color: var(--fuaran-tone-default-fg, #1f2937);
+  background: var(--fuaran-tone-default-bg);
+  color: var(--fuaran-tone-default-fg);
 }
-.cd-preview-stage * {
+[data-cd-stage] * {
   box-sizing: border-box;
 }
-.cd-preview-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-}
-@media (min-width: 56rem) {
-  .cd-preview-layout {
-    grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
-  }
-}
-.cd-preview-rail {
+[data-cd-surface] > * {
   padding: 1rem;
-  background: var(--fuaran-tone-default-bg, #f9fafb);
-  color: var(--fuaran-tone-default-fg, #1f2937);
-  border-bottom: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+  height: 100%;
+  background: var(--fuaran-tone-default-bg);
+  color: var(--fuaran-tone-default-fg);
 }
-@media (min-width: 56rem) {
-  .cd-preview-rail {
-    border-bottom: none;
-    border-right: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
-  }
-}
-.cd-preview-canvas {
-  padding: 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  background: var(--fuaran-tone-default-bg, #ffffff);
-  color: var(--fuaran-tone-default-fg, #1f2937);
-}
-.cd-preview-region,
-.cd-preview-sunken {
-  padding: 1rem;
+[data-cd-surface='region'] > *,
+[data-cd-surface='sunken'] > * {
   border-radius: 0.5rem;
-  border: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
-  background: var(--fuaran-tone-default-bg, #ffffff);
-  color: var(--fuaran-tone-default-fg, #1f2937);
+  border: 1px solid var(--fuaran-tone-default-border);
 }
-.cd-preview-sunken .fuaran-chart svg {
+[data-cd-surface='sunken'] .fuaran-chart svg {
   width: 100%;
   height: auto;
 }

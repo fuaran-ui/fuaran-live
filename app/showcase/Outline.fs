@@ -43,11 +43,12 @@ module Fuaran.Showcase.Outline
 //  disagree with the key.
 // ============================================================================
 
-open Feliz
+open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.MVU
 open Fuaran.UI.Renderer
-open Fuaran.UI.OpStream.Abstractions
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -138,73 +139,90 @@ let private wire: string = CJson.encodeNode catalogue
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private OutlineView () : ReactElement =
-  StateStore.useStateKeys (Set.ofList [ kExpanded; kSelected ]) |> ignore
+/// The open set and the selection a reader meets on arrival. They are DEFAULTS
+/// furnished under the tree's own keys: once the tree writes a key, the written
+/// value is what it renders from, and what the read-out below resolves.
+let private initialExpanded: string list = [ "highlands"; "carmina" ]
+let private initialSelected = "carmina-1928"
 
-  React.useEffectOnce (fun () ->
-    StateStore.set kExpanded (box [ "highlands"; "carmina" ])
-    StateStore.set kSelected (box "carmina-1928"))
+let private sources: BindingSources =
+  { BindingSources.empty with
+      State = Map.ofList [ kExpanded, box initialExpanded; kSelected, box initialSelected ] }
 
-  let selected =
-    match StateStore.get kSelected with
-    | Some v -> unbox<string> v
-    | None -> "—"
+/// How many rows the open set names, read off the tree's own key. The closure is
+/// handed the live state bag, so the renderer subscribes it to every key the
+/// page reads — the tree's keys among them — and it moves when the tree writes.
+let private openCount: TextSource =
+  TextSource.Bound(
+    Binding.Computed(fun ctx ->
+      let n =
+        match
+          (unbox<BindingContext> ctx).State
+          |> Map.tryFind kExpanded
+          |> Option.bind BindingResolver.jvalOfResolved
+        with
+        | Some(JArr ids) -> List.length ids
+        | _ -> 0
 
-  let expandedCount =
-    match StateStore.get kExpanded with
-    | Some v ->
-      try
-        List.length (unbox<string list> v)
-      with _ ->
-        0
-    | None -> 0
+      string n + " open")
+  )
 
+let private readOut: Node<obj> =
+  Fuaran.box
+    "ol-bar"
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 16)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.factSpec
+              "ol-bar-selected"
+              { Defaults.fact with
+                  Label = TextSource.Literal "selectionStateKey"
+                  Value = TextSource.Bound(Binding.State(kSelected, Some initialSelected)) }
+            Fuaran.factSpec
+              "ol-bar-expanded"
+              { Defaults.fact with
+                  Label = TextSource.Literal "expandedStateKey"
+                  Value = openCount } ] }
+
+let private pageTree: Node<obj> =
   let treePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ol-tree-panel"
       "One tab stop, six keys"
       "Tab into it once — the whole hierarchy is a single stop. Then Down and Up move the focus through what is open, Right opens a row or steps into it, Left closes it or steps out to its parent, and Home and End go to the first and last row of the whole thing."
-      [ Html.div [ prop.className "ol-tree"; prop.children [ Exhibit.renderLive catalogue ] ]
-        Html.div
-          [ prop.className "ol-bar"
-            prop.children
-              [ Html.span [ prop.className "ol-bar-k"; prop.text "selectionStateKey" ]
-                Html.span [ prop.className "ol-bar-v"; prop.text selected ]
-                Html.span [ prop.className "ol-bar-k"; prop.text "expandedStateKey" ]
-                Html.span [ prop.className "ol-bar-v"; prop.text (string expandedCount + " open") ] ] ]
-        Html.p
-          [ prop.className "ol-note"
-            prop.text
-              "Both values are read from the keys the tree writes — not from anything this page kept in step. Move the focus and they move." ] ]
+      [ catalogue
+        readOut
+        Fuaran.markdown
+          "ol-note"
+          "Both values are read from the keys the tree writes — not from anything this page kept in step. Move the focus and they move."
+        |> Node.withRole StyleRole.Caption ]
 
   let comparePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ol-compare-panel"
       "The composition this is NOT"
       "Two levels of disclosure over the same works. Perfectly good markup — and try to walk it. Every heading is its own tab stop, Left does not take you out to the parent, Home does not take you to the top, and no row tells you how deep it is or how many siblings it has."
-      [ Exhibit.renderStatic asDisclosures ]
-
-  let point (text: string) = Html.li [ prop.text text ]
+      [ asDisclosures ]
 
   let argumentPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "ol-argument-panel"
       "Why this became a kind, and why the obvious argument failed"
       ""
-      [ Html.ul
-          [ prop.className "px-points"
-            prop.children
-              [ point
-                  "The obvious claim was DEPTH — that arbitrary nesting cannot be composed. It does not hold: a finite literal nesting is a static composition, and nobody was reaching for a container to express unbounded depth. That argument is struck rather than quietly kept, because a weak claim left standing is one the next proposal inherits."
-                point
-                  "What breaks the composition is BEHAVIOUR. A roving focus over a hierarchy, six key bindings, and expand-collapse-traverse semantics over rows a host has not yet expanded are not attributes, so no arrangement of independently-focusable containers has them."
-                point
-                  "The counter-precedent is answered rather than ignored. A navigation kind was declined because an ARIA role already carried the landmark — an attribute, expressible as data on a box. Roles and levels could be carried that way here too; the behaviour cannot."
-                point
-                  "Scope is narrow on purpose. Static items only; a bound or lazily-fetched children source is reserved and out. The discriminator an emitter is taught is keyboard traversal over a hierarchy, not nesting — so Disclosure keeps its job rather than being swallowed."
-                point
-                  "There is no expandable boolean and no per-item expanded flag. A flag with no key behind it is a decorative control writing state nothing reads; a node-local copy of the open set is free to disagree with the key. The key IS the affordance." ] ]
-        Exhibit.wireDrawer "Show the tree's wire — the first self-referential record in the vocabulary" wire ]
+      [ Exhibit.pointsTree
+          "ol-points"
+          [ "The obvious claim was DEPTH — that arbitrary nesting cannot be composed. It does not hold: a finite literal nesting is a static composition, and nobody was reaching for a container to express unbounded depth. That argument is struck rather than quietly kept, because a weak claim left standing is one the next proposal inherits."
+            "What breaks the composition is BEHAVIOUR. A roving focus over a hierarchy, six key bindings, and expand-collapse-traverse semantics over rows a host has not yet expanded are not attributes, so no arrangement of independently-focusable containers has them."
+            "The counter-precedent is answered rather than ignored. A navigation kind was declined because an ARIA role already carried the landmark — an attribute, expressible as data on a box. Roles and levels could be carried that way here too; the behaviour cannot."
+            "Scope is narrow on purpose. Static items only; a bound or lazily-fetched children source is reserved and out. The discriminator an emitter is taught is keyboard traversal over a hierarchy, not nesting — so Disclosure keeps its job rather than being swallowed."
+            "There is no expandable boolean and no per-item expanded flag. A flag with no key behind it is a decorative control writing state nothing reads; a node-local copy of the open set is free to disagree with the key. The key IS the affordance." ]
+        Exhibit.wireDrawerTree
+          "ol-wire"
+          "Show the tree's wire — the first self-referential record in the vocabulary"
+          wire ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "outline"
     "The Outline"
     "A publisher's catalogue, three levels deep. One tab stop for the whole thing, arrows to walk it, and two State keys carrying what is open and what is focused — because the affordance and the key are the same fact."
@@ -220,4 +238,9 @@ let private OutlineView () : ReactElement =
       Exhibit.Claim.Limit
         "The catalogue is invented. A three-level publisher's list is simply an honest shape for something a reader genuinely has to walk." ]
 
-let page: ReactElement = OutlineView()
+let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<obj>> =
+  Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () ->
+    TreeView.create sources pageTree)
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> = ChildBody.erasePlain componentSpec

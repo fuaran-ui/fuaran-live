@@ -31,12 +31,12 @@ module Fuaran.Showcase.Roster
 //  author the control without the behaviour would be authoring a lie.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.MVU
 open Fuaran.UI.Renderer
-open Fuaran.UI.OpStream.Abstractions
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -45,8 +45,6 @@ module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 let private kBacklog = "roster.backlog"
 let private kSprint = "roster.sprint"
 let private kChannel = "roster.move"
-
-let private watchedKeys = Set.ofList [ kBacklog; kSprint; kChannel ]
 
 let private card (id: string) (title: string) (owner: string) (points: float) : Row =
   Map.ofList [ "id", box id; "title", box title; "owner", box owner; "points", box points ]
@@ -128,97 +126,112 @@ let private wireSprint: string = CJson.encodeNode sprint
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-let private readRows (key: string) (fallback: Row list) : Row list =
-  match StateStore.get key with
-  | Some v -> unbox<Row seq> v |> List.ofSeq
-  | None -> fallback
+/// The rows a key holds right now, read off the live state bag the closure is
+/// handed: the seed until a grid writes the key, the written rows after.
+let private rowsAt (key: string) (ctx: obj) : JVal list =
+  match
+    (unbox<BindingContext> ctx).State
+    |> Map.tryFind key
+    |> Option.bind BindingResolver.jvalOfResolved
+  with
+  | Some(JArr rows) -> rows
+  | _ -> []
 
-let private seed () : unit =
-  StateStore.set kBacklog (box (Seq.ofList backlogSeed))
-  StateStore.set kSprint (box (Seq.ofList sprintSeed))
+let private pointsOf (row: JVal) : float =
+  match row with
+  | JObj fields ->
+    match fields |> List.tryFind (fun (k, _) -> k = "points") with
+    | Some(_, JInt n) -> float n
+    | Some(_, JFloat f) -> f
+    | _ -> 0.0
+  | _ -> 0.0
 
-[<ReactComponent>]
-let private RosterView () : ReactElement =
-  StateStore.useStateKeys watchedKeys |> ignore
-  React.useEffectOnce (fun () -> seed ())
+/// A count derived from the State keys the grids write. A `Computed` binding is
+/// handed the whole state bag, so the renderer subscribes it to every key the
+/// page reads — both grids' keys among them — and it moves when a row moves.
+let private counter (id: string) (label: string) (derive: obj -> string) : Node<obj> =
+  Fuaran.factSpec
+    id
+    { Defaults.fact with
+        Label = TextSource.Literal label
+        Value = TextSource.Bound(Binding.Computed derive) }
 
-  let backlogNow = readRows kBacklog backlogSeed
-  let sprintNow = readRows kSprint sprintSeed
-  let sprintPoints = sprintNow |> List.sumBy (rowFloat "points")
+let private sources: BindingSources =
+  { BindingSources.empty with
+      State = Map.ofList [ kBacklog, box (Seq.ofList backlogSeed); kSprint, box (Seq.ofList sprintSeed) ] }
 
-  let counter (label: string) (value: string) =
-    Html.div
-      [ prop.className "rs-count"
-        prop.children
-          [ Html.span [ prop.className "rs-count-n"; prop.text value ]
-            Html.span [ prop.className "rs-count-l"; prop.text label ] ] ]
+let private pane (id: string) (heading: string) (grid: Node<obj>) : Node<obj> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Heading = Some(TextSource.Literal heading)
+        Children = [ grid ] }
+
+let private pageTree: Node<obj> =
+  let counts =
+    Fuaran.box
+      "rs-counts"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 24)
+          Role = BoxRole.Group
+          Children =
+            [ counter "rs-count-backlog" "in the backlog" (fun ctx -> string (List.length (rowsAt kBacklog ctx)))
+              counter "rs-count-sprint" "in the sprint" (fun ctx -> string (List.length (rowsAt kSprint ctx)))
+              counter "rs-count-points" "points committed" (fun ctx ->
+                string (rowsAt kSprint ctx |> List.sumBy pointsOf)) ] }
+
+  let board =
+    Fuaran.gridLayoutTemplated
+      "rs-board"
+      "repeat(auto-fit, minmax(min(19rem, 100%), 1fr))"
+      { Defaults.gridLayout<obj> with
+          Cols = 2
+          Children =
+            [ pane "rs-pane-backlog" "Backlog — accepts, releases, and reorders" backlog
+              pane "rs-pane-sprint" "Sprint — accepts, releases, reorders, and exports" sprint ] }
+
+  let how =
+    Fuaran.markdown
+      "rs-how"
+      ("**With a mouse.** Drag a row's handle (⣿) onto a row in either list: it lands at that row's place. While you drag, each list shows “Drop here to add to the end”; an empty list shows it all the time.\n\n"
+       + "**With a keyboard.** Tab to a handle. The up and down arrow keys move the row within its list. To move it to the other list, press Ctrl+X on the handle to pick the row up, tab to the other list's “Drop here to add to the end” and press Enter, then use the arrow keys to position it.")
 
   let boardPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "rs-board-panel"
       "Move a row between the two grids"
       "Drag a row by its handle into the other list, or back again, or up and down within its own list to put it in order. Nothing here is a drag-and-drop library: both lists declare the same channel key and that they can be reordered, and the renderer draws the handle because the declarations are there."
-      [ Html.div
-          [ prop.className "rs-counts"
-            prop.children
-              [ counter "in the backlog" (string (List.length backlogNow))
-                counter "in the sprint" (string (List.length sprintNow))
-                counter "points committed" (string sprintPoints) ] ]
-        Html.div
-          [ prop.className "rs-board"
-            prop.children
-              [ Html.div
-                  [ prop.className "rs-pane"
-                    prop.children
-                      [ Html.h4 [ prop.text "Backlog — accepts, releases, and reorders" ]
-                        Exhibit.renderLive backlog ] ]
-                Html.div
-                  [ prop.className "rs-pane"
-                    prop.children
-                      [ Html.h4 [ prop.text "Sprint — accepts, releases, reorders, and exports" ]
-                        Exhibit.renderLive sprint ] ] ] ]
-        Html.dl
-          [ prop.className "rs-how"
-            prop.children
-              [ Html.dt [ prop.text "With a mouse" ]
-                Html.dd
-                  [ prop.text
-                      "Drag a row's handle (⣿) onto a row in either list: it lands at that row's place. While you drag, each list shows “Drop here to add to the end”; an empty list shows it all the time." ]
-                Html.dt [ prop.text "With a keyboard" ]
-                Html.dd
-                  [ prop.text
-                      "Tab to a handle. The up and down arrow keys move the row within its list. To move it to the other list, press Ctrl+X on the handle to pick the row up, tab to the other list's “Drop here to add to the end” and press Enter, then use the arrow keys to position it." ] ] ]
-        Html.p
-          [ prop.className "rs-note"
-            prop.text
-              "The counts above are read from the two State keys the grids write, not from anything this page kept in step. Move a row and they move." ]
-
-        ]
+      [ counts
+        board
+        how
+        Fuaran.markdown
+          "rs-note"
+          "The counts above are read from the two State keys the grids write, not from anything this page kept in step. Move a row and they move."
+        |> Node.withRole StyleRole.Caption ]
 
   let refusalPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "rs-refusal-panel"
       "The grid that cannot take a row, and looks exactly like one that can"
       "Same kind, same columns, sitting right beside the board. It declares a DIFFERENT channel key, so nothing from the backlog can be dropped here however close it is. Adjacency is layout; the permission is a name."
-      [ Exhibit.renderLive archive ]
-
-  let point (text: string) = Html.li [ prop.text text ]
+      [ archive ]
 
   let exportPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "rs-export-panel"
       "Export names no key, and it is the only behaviour that does not"
       "Use the export control on the sprint grid: it serialises the rows the client already holds to RFC 4180 CSV and hands them to you. Nothing is written back into the document, and the tree is unchanged afterwards."
-      [ Html.ul
-          [ prop.className "px-points"
-            prop.children
-              [ point
-                  "Sort, page, edit and transfer each write something into the document's own state, so each of them names the State key it writes. An export writes nothing anywhere — so exportable is a bare declaration and not a key."
-                point
-                  "What is exported is what the CLIENT holds. On a grid whose rows arrive a page at a time that is the page in hand, and the control says so rather than pretending to a completeness it cannot have."
-                point
-                  "There is no download-button slot in the vocabulary. A document that could author the control without the behaviour would be authoring a lie, so the affordance is the renderer's and the declaration is the document's." ] ]
-        Exhibit.wireDrawer "The backlog's wire — both keys, and reorderable" wireBacklog
-        Exhibit.wireDrawer "The sprint's wire — both keys, reorderable and exportable" wireSprint ]
+      [ Exhibit.pointsTree
+          "rs-points"
+          [ "Sort, page, edit and transfer each write something into the document's own state, so each of them names the State key it writes. An export writes nothing anywhere — so exportable is a bare declaration and not a key."
+            "What is exported is what the CLIENT holds. On a grid whose rows arrive a page at a time that is the page in hand, and the control says so rather than pretending to a completeness it cannot have."
+            "There is no download-button slot in the vocabulary. A document that could author the control without the behaviour would be authoring a lie, so the affordance is the renderer's and the declaration is the document's." ]
+        Exhibit.wireDrawerTree "rs-wire-backlog" "The backlog's wire — both keys, and reorderable" wireBacklog
+        Exhibit.wireDrawerTree "rs-wire-sprint" "The sprint's wire — both keys, reorderable and exportable" wireSprint ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "roster"
     "The Roster Board"
     "Two grids that exchange rows because they name the same channel, one that cannot because it names another, and a table whose rows the reader is allowed to take away. Three declarations on the wire; no drag library and no download button anywhere."
@@ -234,4 +247,9 @@ let private RosterView () : ReactElement =
       Exhibit.Claim.Limit
         "Nothing is persisted. The two keys live in this tab's store, so a reload puts every card back where it started — which is what a page with no backend should do." ]
 
-let page: ReactElement = RosterView()
+let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<obj>> =
+  Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () ->
+    TreeView.create sources pageTree)
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> = ChildBody.erasePlain componentSpec

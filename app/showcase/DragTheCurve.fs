@@ -25,13 +25,13 @@ module Fuaran.Showcase.DragTheCurve
 //  handed that list anyway.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -360,155 +360,224 @@ let lede: string =
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-let private currentSources () : BindingSources =
-  { BindingResolver.empty with
-      State = StateStore.snapshot ()
-      Filters = FilterStore.snapshot () }
-
-let private renderTree (sources: BindingSources) (tree: Node<obj>) : ReactElement =
-  Render.render
-    { Render.RenderContext.create sources ignore tree with
-        Runtime = Exhibit.runtime }
-    tree
-  |> Rendered.toReact
-
-let private writeKnots (knots: (float * float) list) : unit =
-  FilterStore.set ResponseKey (box (knots |> List.map (fun (x, y) -> box [ box x; box y ])))
+/// The filters the page reads, as the control left them. The control writes
+/// its knots to the process-wide filter store; a placed child's readers see
+/// only the sources the page hands them, so the knots travel in the page's own
+/// sources (`sourcesWith`).
+let private readFilters () : Map<string, obj> =
+  FilterStore.snapshot () |> Map.filter (fun key _ -> key = ResponseKey)
 
 let private knotText (knots: (float * float) list) : string =
   knots
   |> List.map (fun (x, y) -> sprintf "(%s, %s)" (CurveModel.figure x) (CurveModel.figure y))
   |> String.concat " "
 
-[<ReactComponent>]
-let private DragTheCurveView () : ReactElement =
-  FilterStore.useFilterKeys (Set.ofList [ ResponseKey ]) |> ignore
-  let method, setMethod = React.useState CurveMethod.MonotoneCubic
-  let pushed, setPushed = React.useState (None: (float * float) list option)
-  let sources = currentSources ()
-  let knots = currentKnots sources
+type private Model =
+  {
+    Method: CurveMethod
+    /// The filters the control has written, as last read.
+    Filters: Map<string, obj>
+    /// The knots as they stood when "Push knot 3" was pressed.
+    Pushed: (float * float) list option
+  }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Read of filters: Map<string, obj>
+  | SetMethod of CurveMethod
+  | Push
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private CurveEffect =
+  /// Write a knot list where the control writes its own: the filter store.
+  | WriteKnots of knots: (float * float) list
+
+[<RequireQualifiedAccess>]
+type private CurveResource =
+  /// The page's reading of the control's value, held for the page's life.
+  | Knots
+
+let private sourcesOf (model: Model) : BindingSources =
+  { BindingResolver.empty with
+      Filters = model.Filters }
+
+let private knotsOf (model: Model) : (float * float) list = currentKnots (sourcesOf model)
+
+let private handle (eff: CurveEffect) : Handled<Msg> =
+  match eff with
+  | CurveEffect.WriteKnots knots ->
+    { Invocation =
+        { Kind = "drag-the-curve/write-knots"
+          Args = Some(knotBytes knots)
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Signal(fun () -> FilterStore.set ResponseKey (box (knots |> List.map (fun (x, y) -> box [ box x; box y ])))) }
+
+let private startResource (_key: ResourceKey) (res: CurveResource) : Started<Msg> =
+  match res with
+  | CurveResource.Knots ->
+    { Invocation =
+        { Kind = "drag-the-curve/knots"
+          Args = None
+          Destination = Local }
+      Start =
+        fun emit ->
+          let read () = emit "read" (Msg.Read(readFilters ()))
+          read ()
+          let off = FilterStore.subscribeKeys (Set.ofList [ ResponseKey ]) read
+
+          { new System.IDisposable with
+              member _.Dispose() = off () } }
+
+let private init (_flags: string) : Model * Step<Msg, CurveEffect> list =
+  { Method = CurveMethod.MonotoneCubic
+    Filters = Map.empty
+    Pushed = None },
+  []
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, CurveEffect> list =
+  match msg with
+  | Msg.Read filters -> { model with Filters = filters }, []
+  | Msg.SetMethod m -> { model with Method = m }, []
+  | Msg.Push ->
+    let before = knotsOf model
+    { model with Pushed = Some before }, [ Do(CurveEffect.WriteKnots(clamped before)) ]
+  | Msg.NoOp -> model, []
+
+let private resources (_model: Model) : Map<ResourceKey, CurveResource> =
+  Map.ofList [ ResourceKey [ "knots" ], CurveResource.Knots ]
+
+let private display (node: Node<obj>) : Node<Msg> =
+  Node.mapMsg (fun (_: obj) -> Msg.NoOp) node
+
+let private twoColumns (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.gridLayoutTemplated
+    id
+    "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))"
+    { Defaults.gridLayout with
+        Children = children }
+
+let private steps (steps: Transform list) : string =
+  steps
+  |> List.mapi (fun i s -> sprintf "%d. `%s`" (i + 1) (stepWords s))
+  |> String.concat "\n"
+
+let private pageView (model: Model) : TreeView<Msg> =
+  let knots = knotsOf model
+  let method = model.Method
   let tree = desk method
 
   let methodSwitch =
-    Html.fieldSet
-      [ prop.className "dc-methods"
-        prop.children
-          [ Html.legend [ prop.text "Method — the control's and the pipeline's, switched together" ]
-            for m, _, name in methods do
-              Html.label
-                [ prop.className "dc-method"
-                  prop.children
-                    [ Html.input
-                        [ prop.type' "radio"
-                          prop.name "dc-method"
-                          prop.isChecked ((m = method))
-                          prop.onChange (fun (on: bool) ->
-                            if on then
-                              setMethod m) ]
-                      Html.text (" " + name) ] ] ] ]
+    Fuaran.box
+      "dc-methods"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+          Role = BoxRole.Group
+          Children =
+            [ Fuaran.text "dc-methods-label" "Method — the control's and the pipeline's, switched together"
+              |> Node.withRole StyleRole.Caption
+              for m, _, name in methods do
+                let spec =
+                  { Defaults.button with
+                      Label = TextSource.Literal name
+                      OnClick = Action.dispatch (Msg.SetMethod m) }
+
+                if m = method then
+                  Fuaran.primaryButton ("dc-method-" + name.Replace(" ", "-").ToLowerInvariant()) spec
+                else
+                  Fuaran.secondaryButton ("dc-method-" + name.Replace(" ", "-").ToLowerInvariant()) spec ] }
 
   let pipeline =
-    let stepList (steps: Transform list) =
-      Html.ol
-        [ prop.className "dc-steps"
-          prop.children [ for s in steps -> Html.li [ Html.code [ prop.text (stepWords s) ] ] ] ]
-
-    Exhibit.panel
+    Exhibit.panelTree
+      "dc-pipeline"
       "The pipeline"
       "What the table, the total and the chart are computed by. No knot is written into it: the interpolation reads them from the parameter $response, and that parameter is the control's value."
-      [ Html.dl
-          [ prop.className "dc-pipeline"
-            prop.children
-              [ Html.dt [ prop.text "Reads" ]
-                Html.dd [ prop.text "the beds: 10 rows of bed, sun (hours a day) and area (m²), embedded in the page" ]
-                Html.dt [ prop.text "Parameter" ]
-                Html.dd
-                  [ Html.code [ prop.text ("$" + ResponseKey) ]
-                    Html.text " = the curve control's knot list" ]
-                Html.dt [ prop.text "The table" ]
-                Html.dd [ stepList (scoring method) ]
-                Html.dt [ prop.text "The total" ]
-                Html.dd [ stepList (totalSteps method) ]
-                Html.dt [ prop.text "The chart" ]
-                Html.dd
-                  [ Html.text "the hours 0 to 12, every half hour, then"
-                    stepList (chartSteps method) ] ] ]
-        Html.p
-          [ prop.className "dc-pipeline-bytes-label"
-            prop.text "The table's pipeline, as the wire carries it:" ]
-        Html.pre
-          [ prop.className "dc-bytes"
-            prop.children [ Html.code [ prop.text (pipelineBytes (scoring method)) ] ] ] ]
+      [ Fuaran.markdown
+          "dc-steps"
+          (String.concat
+            "\n\n"
+            [ "**Reads** — the beds: 10 rows of bed, sun (hours a day) and area (m²), embedded in the page"
+              sprintf "**Parameter** — `$%s` = the curve control's knot list" ResponseKey
+              "**The table**\n\n" + steps (scoring method)
+              "**The total**\n\n" + steps (totalSteps method)
+              "**The chart** — the hours 0 to 12, every half hour, then\n\n"
+              + steps (chartSteps method) ])
+        Fuaran.text "dc-pipeline-bytes-label" "The table's pipeline, as the wire carries it:"
+        |> Node.withRole StyleRole.Caption
+        Fuaran.codeBlock "dc-pipeline-bytes" "json" (pipelineBytes (scoring method)) ]
 
   let atKnots =
-    Exhibit.panel
+    Exhibit.panelTree
+      "dc-at-knots"
       "The value at each knot"
       "The same pipeline, read at each knot's own x. Each value equals the knot's y, exactly, under every method."
-      [ renderTree sources (atKnotsGrid method knots) ]
+      [ display (atKnotsGrid method knots) ]
 
   let bytes =
-    Exhibit.panel
+    Exhibit.panelTree
+      "dc-bytes"
       "The knots, as bytes"
       "The control's value, as the canonical bytes it wrote. This list, and nothing else, is what the pipeline reads."
-      [ Html.pre
-          [ prop.className "dc-bytes"
-            prop.children [ Html.code [ prop.text (knotBytes knots) ] ] ] ]
+      [ Fuaran.codeBlock "dc-knot-bytes" "json" (knotBytes knots) ]
 
   let keyboard =
-    Exhibit.panel
+    Exhibit.panelTree
+      "dc-keys"
       "Without a mouse"
       "Each knot is a slider with its own tab stop, announced with both coordinates."
-      [ Html.dl
-          [ prop.className "dc-keys"
-            prop.children
-              [ for key, what in keyboardKeys do
-                  Html.dt [ Html.kbd [ prop.text key ] ]
-                  Html.dd [ prop.text what ] ] ] ]
+      [ Fuaran.table
+          "dc-keys-table"
+          { Defaults.table with
+              Headers = [ TextSource.Literal "Key"; TextSource.Literal "What it does" ]
+              Rows = [ for key, what in keyboardKeys -> [ TextSource.Literal key; TextSource.Literal what ] ] } ]
 
   let refusal =
-    let tryIt () =
-      let before = knots
-      let after = clamped knots
-      writeKnots after
-      setPushed (Some before)
+    let said (id: string) (text: string) : Node<Msg> = Fuaran.text ("dc-refusal-" + id) text
 
-    Exhibit.panel
+    Exhibit.panelTree
+      "dc-refusal"
       "A move that would put two knots out of order"
       "Push knot 3 one hour past knot 4. The control clamps the move, so it never writes a list the pipeline refuses. The rule counts knots from zero, as the pipeline does, so it names them 2 and 3."
-      [ Html.button
-          [ prop.className "sd-button"
-            prop.text "Push knot 3 past knot 4"
-            prop.onClick (fun _ -> tryIt ()) ]
-        match pushed with
-        | None -> Html.none
+      [ Fuaran.secondaryButton
+          "dc-push"
+          { Defaults.button with
+              Label = TextSource.Literal "Push knot 3 past knot 4"
+              OnClick = Action.dispatch Msg.Push }
+        match model.Pushed with
+        | None -> ()
         | Some before ->
           let wanted = unclamped before
           let wrote = clamped before
 
-          Html.div
-            [ prop.className "dc-refusal"
-              prop.children
-                [ Html.p [ prop.text ("Asked for: " + knotText wanted) ]
-                  Html.p [ prop.text ("The knot rule: " + (ruleWords wanted |> Option.defaultValue "holds")) ]
-                  Html.p
-                    [ prop.text (
-                        "The pipeline, handed that list anyway: "
-                        + (match scoredRows method wanted with
-                           | Error e -> e
-                           | Ok _ -> "it scored the beds")
-                      ) ]
-                  Html.p [ prop.text ("What the control wrote: " + knotText wrote) ] ] ] ]
+          said "asked" ("Asked for: " + knotText wanted)
+          said "rule" ("The knot rule: " + (ruleWords wanted |> Option.defaultValue "holds"))
 
-  Exhibit.shell
+          said
+            "pipeline"
+            ("The pipeline, handed that list anyway: "
+             + (match scoredRows method wanted with
+                | Error e -> e
+                | Ok _ -> "it scored the beds"))
+
+          said "wrote" ("What the control wrote: " + knotText wrote) ]
+
+  Exhibit.shellTree
     "drag-the-curve"
     "The Curve You Can Drag"
     lede
     [ methodSwitch
-      Html.div [ prop.className "dc-desk"; prop.children [ renderTree sources tree ] ]
+      Fuaran.box
+        "dc-desk"
+        { Defaults.box with
+            Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+            Children = [ display tree ] }
+      |> Node.withExtraAttribute "data-dc-desk" "true"
       pipeline
-      Html.div [ prop.className "sd-split"; prop.children [ atKnots; bytes ] ]
-      Html.div [ prop.className "sd-split"; prop.children [ keyboard; refusal ] ]
-      Exhibit.wireDrawer "The tree, as canonical bytes" (CJson.encodeNode tree) ]
+      twoColumns "dc-split-knots" [ atKnots; bytes ]
+      twoColumns "dc-split-keys" [ keyboard; refusal ]
+      Exhibit.wireDrawerTree "dc-wire" "The tree, as canonical bytes" (CJson.encodeNode tree) ]
     [ Exhibit.Claim.Verified
         "The control's value and the pipeline's parameter are one binding. The pipeline reads the knots through InterpolateParam, by name; no knot is written into it."
       Exhibit.Claim.Verified
@@ -520,5 +589,15 @@ let private DragTheCurveView () : ReactElement =
       Exhibit.Claim.Limit "A knot cannot be added or removed here: the language reserves that gesture too."
       Exhibit.Claim.Limit
         "The TypeScript and Python hosts this site pins do not model the Curve control yet, so the tree is decoded here by the F# tier alone." ]
+  |> TreeView.create (sourcesOf model)
 
-let page: ReactElement = DragTheCurveView()
+let private componentSpec: Component<string, Model, Msg, CurveEffect, CurveResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = resources
+    View = pageView }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase handle startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

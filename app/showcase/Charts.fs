@@ -29,24 +29,32 @@ module Fuaran.Showcase.Charts
 //  are one portable value that renders byte-identically on every host.
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.Ops.Types
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module Diff = Fuaran.UI.OpStream.Replay.TreeOpDiff
 
-// ─── The page message + the editable source rows ────────────────────────────
+// ─── The page messages + the editable source rows ───────────────────────────
 
-/// The one message the editable DataGrid dispatches – a single cell edit,
-/// addressed by quarter + column. `dispatch` folds it back into React state,
-/// which re-derives the whole page (grid, transform, chart, op-stream).
-type private Msg = SetCell of quarter: string * col: string * value: float
+/// What the page's controls dispatch. `SetCell` is the editable DataGrid's one
+/// message – a single cell edit, addressed by quarter + column; the pure
+/// `update` folds each into the model, which re-derives the whole page (grid,
+/// transform, chart, op-stream).
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetCell of quarter: string * col: string * value: float
+  | SetKind of ChartKind
+  | SetRevenue of bool
+  | SetTarget of bool
+  | SetVariance of bool
+  | AllSeries
 
 type private Row =
   { Quarter: string
@@ -155,9 +163,9 @@ let private sourceGrid (rows: Row list) : Node<Msg> =
         Columns =
           [ Column.text "quarter" (rowText "quarter")
             Column.numeric "revenue" (rowFloat "revenue")
-            |> Column.editable (fun r v -> Action.dispatch (SetCell(rowText "quarter" r, "revenue", cellNum v)))
+            |> Column.editable (fun r v -> Action.dispatch (Msg.SetCell(rowText "quarter" r, "revenue", cellNum v)))
             Column.numeric "target" (rowFloat "target")
-            |> Column.editable (fun r v -> Action.dispatch (SetCell(rowText "quarter" r, "target", cellNum v))) ] }
+            |> Column.editable (fun r v -> Action.dispatch (Msg.SetCell(rowText "quarter" r, "target", cellNum v))) ] }
 
 // ─── op-stream rendering (the hash-chained provenance of the edits) ──────────
 
@@ -192,89 +200,90 @@ type private ChainEntry =
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private ChartsView () : ReactElement =
-  let rows, setRows = React.useState initialRows
-  let kind, setKind = React.useState ChartKind.Bar
-  let showRevenue, setShowRevenue = React.useState true
-  let showTarget, setShowTarget = React.useState true
-  let showVariance, setShowVariance = React.useState false
-  let chain, setChain = React.useState ([]: ChainEntry list)
-  let prevTree = React.useRef (None: Node<Msg> option)
+/// What the chart was last plotted from: the controls and rows that build it.
+/// The next edit is diffed against the tree these rebuild.
+type private Plotted =
+  { Kind: ChartKind
+    YFields: string list
+    Variance: bool
+    Rows: Row list }
 
-  let yFields =
-    [ if showRevenue then
-        "revenue"
-      if showTarget then
-        "target"
-      if showVariance then
-        "variance" ]
+type private Model =
+  {
+    Rows: Row list
+    Kind: ChartKind
+    ShowRevenue: bool
+    ShowTarget: bool
+    ShowVariance: bool
+    /// The hash-chained op-stream, oldest first.
+    Chain: ChainEntry list
+    Plotted: Plotted option
+  }
 
-  let hasSeries = not (List.isEmpty yFields)
+let private yFieldsOf (model: Model) : string list =
+  [ if model.ShowRevenue then
+      "revenue"
+    if model.ShowTarget then
+      "target"
+    if model.ShowVariance then
+      "variance" ]
 
-  // The chart artefact + its canonical wire + content hash. All pure functions
-  // of the controls + the editable data – the figure (and its derivation) IS
-  // these bytes. `showVariance` drives BOTH the pipeline's Derive step and the
-  // plotted series, so the two never disagree.
-  let tree = chartNode kind yFields showVariance rows
-  let wire = CanonicalJson.encodeNode tree
-  let hash = Fuaran.Core.Hash.sha256Hex wire
+let private treeOf (p: Plotted) : Node<Msg> =
+  chartNode p.Kind p.YFields p.Variance p.Rows
 
-  // The editable grid dispatches SetCell; fold it into the row state, which
-  // re-derives everything downstream.
-  let dispatch (msg: Msg) : unit =
-    match msg with
-    | SetCell(q, col, v) ->
-      setRows (
-        rows
-        |> List.map (fun r ->
-          if r.Quarter = q then
-            match col with
-            | "revenue" -> { r with Revenue = v }
-            | "target" -> { r with Target = v }
-            | _ -> r
-          else
-            r)
-      )
+/// The chart this model plots, if it plots any series. `ShowVariance` drives
+/// BOTH the pipeline's Derive step and the plotted series, so the two never
+/// disagree.
+let private plottedOf (model: Model) : Plotted option =
+  match yFieldsOf model with
+  | [] -> None
+  | fields ->
+    Some(
+      { Kind = model.Kind
+        YFields = fields
+        Variance = model.ShowVariance
+        Rows = model.Rows }
+      : Plotted
+    )
 
-  // On any change, derive the real structural tree-diff between the previously
-  // rendered chart and the new one, and FOLD the whole batch into ONE
-  // hash-chained op-stream entry – a chain-linked provenance record of the
-  // edit (the shipped `HashChain.computeHash`, running under Fable in the
-  // browser). One edit ⇒ one chained entry, hashing the batched typed ops; the
-  // summary names the op kinds honestly rather than surfacing each facet delta.
-  React.useEffect (
-    (fun () ->
-      match prevTree.current with
-      | Some prev when hasSeries ->
+/// Derive the real structural tree-diff between the previously plotted chart
+/// and the new one, and FOLD the whole batch into ONE hash-chained op-stream
+/// entry – a chain-linked provenance record of the edit (the shipped
+/// `HashChain.computeHash`, running under Fable in the browser). One edit ⇒
+/// one chained entry, hashing the batched typed ops; the summary names the op
+/// kinds honestly rather than surfacing each facet delta. With no series
+/// plotted nothing is recorded, and the next plot is diffed against the last.
+let private notarise (model: Model) : Model =
+  match plottedOf model with
+  | None -> model
+  | Some next ->
+    let chain =
+      match model.Plotted with
+      | None -> model.Chain
+      | Some prev ->
         let ops =
-          Diff.diffBatched prev tree
+          Diff.diffBatched (treeOf prev) (treeOf next)
           |> List.collect (fun op ->
             match op with
             | TreeOp.Batch xs -> xs
             | _ -> [ op ])
 
-        if not (List.isEmpty ops) then
-          let prevHash =
-            match List.tryLast chain with
-            | Some e -> e.Hash
-            | None -> ""
+        if List.isEmpty ops then
+          model.Chain
+        else
+          let prevHash, nextSeq =
+            match List.tryLast model.Chain with
+            | Some e -> e.Hash, e.Seq + 1
+            | None -> "", 1
 
-          let nextSeq =
-            match List.tryLast chain with
-            | Some e -> e.Seq + 1
-            | None -> 1
-
-          // Hash the edit's batch as one op (a real `TreeOp.Batch`), so
-          // one edit is one notarised, chained entry.
+          // Hash the edit's batch as one op (a real `TreeOp.Batch`), so one
+          // edit is one notarised, chained entry.
           let batchOp =
             match ops with
             | [ single ] -> single
             | many -> TreeOp.Batch many
 
           let kinds = ops |> List.map opKind |> List.distinct |> String.concat ", "
-
-          let summary = sprintf "%d typed op(s) → sales-chart · %s" (List.length ops) kinds
 
           let h =
             HashChain.computeHash
@@ -286,171 +295,204 @@ let private ChartsView () : ReactElement =
               None
               OpResultEnvelope.Success
 
-          setChain (
-            chain
-            @ [ { Seq = nextSeq
-                  Summary = summary
-                  Hash = h
-                  Prev = prevHash } ]
-          )
-      | _ -> ()
+          model.Chain
+          @ [ { Seq = nextSeq
+                Summary = sprintf "%d typed op(s) → sales-chart · %s" (List.length ops) kinds
+                Hash = h
+                Prev = prevHash } ]
 
-      if hasSeries then
-        prevTree.current <- Some tree),
-    [| box wire |]
-  )
+    { model with
+        Chain = chain
+        Plotted = Some next }
+
+let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
+  let model =
+    { Rows = initialRows
+      Kind = ChartKind.Bar
+      ShowRevenue = true
+      ShowTarget = true
+      ShowVariance = false
+      Chain = []
+      Plotted = None }
+
+  { model with Plotted = plottedOf model }, []
+
+let private setCell (q: string) (col: string) (v: float) (r: Row) : Row =
+  if r.Quarter = q then
+    match col with
+    | "revenue" -> { r with Revenue = v }
+    | "target" -> { r with Target = v }
+    | _ -> r
+  else
+    r
+
+let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list =
+  let next =
+    match msg with
+    | Msg.SetCell(q, col, v) ->
+      { model with
+          Rows = model.Rows |> List.map (setCell q col v) }
+    | Msg.SetKind k -> { model with Kind = k }
+    | Msg.SetRevenue on -> { model with ShowRevenue = on }
+    | Msg.SetTarget on -> { model with ShowTarget = on }
+    | Msg.SetVariance on -> { model with ShowVariance = on }
+    | Msg.AllSeries ->
+      { model with
+          ShowRevenue = true
+          ShowTarget = true
+          ShowVariance = true }
+
+  notarise next, []
+
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+let private column (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private seriesField (id: string) (label: string) (on: bool) (set: bool -> Msg) : FormField<Msg> =
+  { Id = id
+    Label = TextSource.Literal label
+    Kind = FormFieldKind.toggleControl (Binding.Static(Some on), set >> Action.dispatch)
+    Required = false
+    Help = None
+    Rule = None
+    Affordance = None }
+
+let private pageView (model: Model) : Node<Msg> =
+  let yFields = yFieldsOf model
+  let hasSeries = not (List.isEmpty yFields)
+
+  // The chart artefact + its canonical wire + content hash. All pure functions
+  // of the controls + the editable data – the figure (and its derivation) IS
+  // these bytes.
+  let tree = chartNode model.Kind yFields model.ShowVariance model.Rows
+  let wire = CanonicalJson.encodeNode tree
+  let hash = Fuaran.Core.Hash.sha256Hex wire
 
   // ── controls ──
-  let kindButton (k: ChartKind) (label: string) =
-    Html.button
-      [ prop.className (if kind = k then "ch-kind ch-kind-on" else "ch-kind")
-        prop.text label
-        prop.onClick (fun _ -> setKind k) ]
+  let kindButton (k: ChartKind) (id: string) (label: string) : Node<Msg> =
+    let spec =
+      { Defaults.button with
+          Label = TextSource.Literal label
+          OnClick = Action.dispatch (Msg.SetKind k) }
 
-  let seriesToggle (label: string) (on: bool) (set: bool -> unit) =
-    Html.label
-      [ prop.className "ch-series"
-        prop.children
-          [ Html.input
-              [ prop.type' "checkbox"
-                prop.isChecked on
-                prop.onChange (fun (v: bool) -> set v) ]
-            Html.span [ prop.text label ] ] ]
-
-  // ── the editable source DataFrame (a Fuaran DataGrid, rendered live) ──
-  let dataPane =
-    Html.div
-      [ prop.className "ch-source"
-        prop.children
-          [ Render.renderWithSources BindingResolver.empty dispatch (sourceGrid rows)
-            |> Rendered.toReact ] ]
-
-  let chartStage =
-    if hasSeries then
-      // The renderer resolves the Chart's Binding.Transform (evaluating the
-      // dataframe pipeline in-browser), then lowers Chart → Drawing → SVG.
-      Html.div
-        [ prop.className "ch-stage"
-          prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
+    if model.Kind = k then
+      Fuaran.primaryButton id spec
     else
-      Html.div
-        [ prop.className "ch-stage ch-stage-empty"
-          prop.text "Select at least one series to plot." ]
+      Fuaran.secondaryButton id spec
 
   let controls =
-    Html.div
-      [ prop.className "ch-controls"
-        prop.children
-          [ Html.div
-              [ prop.className "ch-control-group"
-                prop.children
-                  [ Html.span [ prop.className "ch-control-label"; prop.text "Chart" ]
-                    kindButton ChartKind.Bar "Bar"
-                    kindButton ChartKind.Line "Line" ] ]
-            Html.div
-              [ prop.className "ch-control-group"
-                prop.children
-                  [ Html.span [ prop.className "ch-control-label"; prop.text "Series" ]
-                    seriesToggle "revenue" showRevenue setShowRevenue
-                    seriesToggle "target" showTarget setShowTarget
-                    seriesToggle "variance (derived)" showVariance setShowVariance ] ] ] ]
+    column
+      "ch-controls"
+      [ Fuaran.box
+          "ch-kinds"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+              Role = BoxRole.Group
+              Children =
+                [ caption "ch-kinds-label" "Chart"
+                  kindButton ChartKind.Bar "ch-kind-bar" "Bar"
+                  kindButton ChartKind.Line "ch-kind-line" "Line" ] }
+        |> Node.withExtraAttribute "data-ch-row" "true"
+        Fuaran.form
+          "ch-series"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Plot every series"
+              OnSubmit = Action.dispatch Msg.AllSeries
+              Fields =
+                [ seriesField "ch-series-revenue" "revenue" model.ShowRevenue Msg.SetRevenue
+                  seriesField "ch-series-target" "target" model.ShowTarget Msg.SetTarget
+                  seriesField "ch-series-variance" "variance (derived)" model.ShowVariance Msg.SetVariance ] } ]
+
+  // The renderer resolves the Chart's Binding.Transform (evaluating the
+  // dataframe pipeline in-browser), then lowers Chart → Drawing → SVG.
+  let chartStage =
+    Fuaran.box
+      "ch-stage"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+          Children =
+            [ if hasSeries then
+                tree
+              else
+                caption "ch-stage-empty" "Select at least one series to plot." ] }
+    |> Node.withExtraAttribute "data-ch-stage" "true"
+
+  let split =
+    Fuaran.gridLayoutTemplated
+      "ch-split"
+      "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))"
+      { Defaults.gridLayout with
+          Children =
+            [ column
+                "ch-data-pane"
+                [ caption "ch-data-tag" "The DataFrame – edit any number"
+                  sourceGrid model.Rows |> Node.withExtraAttribute "data-ch-source" "true" ]
+              column
+                "ch-render-pane"
+                [ caption "ch-render-tag" "The chart (computed from the wire, no charting lib)"
+                  controls
+                  chartStage ] ] }
 
   let notarised =
-    Html.div
-      [ prop.className "ch-notarise"
-        prop.children
-          [ Html.span
-              [ prop.className "ch-notarise-label"
-                prop.text "Content hash (SHA-256 of the wire)" ]
-            Html.code
-              [ prop.className "ch-hash"
-                prop.text (if hasSeries then shortHash hash else "–") ]
-            Html.span
-              [ prop.className "ch-notarise-note"
-                prop.text
-                  "The wire now carries the source table AND its transform pipeline – edit a cell and the hash changes, because the figure's data and its derivation are content-addressed." ] ] ]
+    column
+      "ch-notarise"
+      [ Fuaran.factSpec
+          "ch-hash"
+          { Defaults.fact with
+              Label = TextSource.Literal "Content hash (SHA-256 of the wire)"
+              Value = TextSource.Literal(if hasSeries then shortHash hash else "–") }
+        caption
+          "ch-notarise-note"
+          "The wire now carries the source table AND its transform pipeline – edit a cell and the hash changes, because the figure's data and its derivation are content-addressed." ]
+    |> Node.withSurface SurfaceRole.Sunken
 
   // ── the hash-chained op-stream (the provenance of every edit) ──
   let opStream =
-    if List.isEmpty chain then
-      Html.none
-    else
-      Html.div
-        [ prop.className "ch-chain"
-          prop.children
-            [ Html.div
-                [ prop.className "ch-chain-head"
-                  prop.text (
-                    sprintf
-                      "Op-stream – %d hash-chained edit(s). Each entry links to the previous by hash, so a corrupted or altered entry breaks the chain instead of replaying quietly:"
-                      (List.length chain)
-                  ) ]
-              Html.ul
-                [ prop.className "ch-chain-list"
-                  prop.children
-                    [ for e in List.rev chain ->
-                        Html.li
-                          [ prop.className "ch-chain-entry"
-                            prop.children
-                              [ Html.span [ prop.className "ch-chain-seq"; prop.text (sprintf "#%d" e.Seq) ]
-                                Html.code [ prop.className "ch-chain-op"; prop.text e.Summary ]
-                                Html.code
-                                  [ prop.className "ch-chain-hash"
-                                    prop.text (
-                                      (if e.Prev = "" then "∅" else shortHash e.Prev) + " → " + shortHash e.Hash
-                                    ) ] ] ] ] ] ] ]
+    [ if not (List.isEmpty model.Chain) then
+        Exhibit.panelTree
+          "ch-chain"
+          (sprintf "Op-stream – %d hash-chained edit(s)" (List.length model.Chain))
+          "Each entry links to the previous by hash, so a corrupted or altered entry breaks the chain instead of replaying quietly:"
+          [ Exhibit.pointsTree
+              "ch-chain-list"
+              [ for e in List.rev model.Chain ->
+                  sprintf
+                    "#%d  %s  %s → %s"
+                    e.Seq
+                    e.Summary
+                    (if e.Prev = "" then "∅" else shortHash e.Prev)
+                    (shortHash e.Hash) ] ] ]
 
-  let wireDrawer =
-    Html.details
-      [ prop.className "ch-wire"
-        prop.children
-          [ Html.summary
-              [ prop.text
-                  "The chart's wire JSON – the data, its transform pipeline, and the figure are one value; paste it into any Fuaran host" ]
-            Html.pre [ prop.className "wire-json"; prop.children [ Html.code [ prop.text wire ] ] ] ] ]
-
-  let honesty =
-    Exhibit.honesty
-      "A live dataframe that is data"
-      [ Html.li
-          [ prop.text
-              "The source table is an editable, first-party Fuaran data grid – edit any revenue or target cell and it dispatches a typed action. The grid is a node, not hand-rolled HTML." ]
-        Html.li
-          [ prop.text
-              "The chart binds its data with a declarative transform pipeline that rides the wire. The renderer runs the real Fuaran dataframe evaluator in your browser (compiled to JavaScript), computes the rows – including the derived variance column when toggled – and renders them as inline SVG. No server, no charting library, no pre-baked numbers." ]
-        Html.li
-          [ prop.text
-              "Every edit is folded into a hash-chained op-stream: each entry links to the previous by hash, so a corrupted or altered entry breaks the chain. The chain is an unkeyed digest, which makes it corruption detection rather than tamper evidence – anyone who can write the store can recompute the hashes that follow their edit, and catching that needs signing, a separate seam that is not shipped. The figure is notarised (the content hash) and diffable (the typed ops) – and portable, because the same wire renders byte-for-byte on the TypeScript and Python hosts, server-side and headless." ]
-        Html.li
-          [ prop.children
-              [ Html.text "Author it from a notebook: the same shape a "
-                Html.a [ prop.href "#/demo/pandas"; prop.text "pandas DataFrame" ]
-                Html.text " emits – a table becomes a live, computed chart-as-data, not a rasterised PNG." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "ch"
     "Chart-as-data"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-ch"
       "A figure is usually a PNG – an opaque pixel dump. Here an editable dataframe is authored as a Fuaran chart whose data-binding is a transform pipeline on the wire, computed live in the browser and rendered as inline SVG with no charting library. Edit a cell: the figure, its hash, and its op-stream all follow.")
-    [ Html.div
-        [ prop.className "ch-split"
-          prop.children
-            [ Html.div
-                [ prop.className "ch-data-pane"
-                  prop.children
-                    [ Html.span [ prop.className "ch-pane-tag"; prop.text "The DataFrame – edit any number" ]
-                      dataPane ] ]
-              Html.div
-                [ prop.className "ch-render-pane"
-                  prop.children
-                    [ Html.span
-                        [ prop.className "ch-pane-tag"
-                          prop.text "The chart (computed from the wire, no charting lib)" ]
-                      controls
-                      chartStage ] ] ] ]
-      notarised
-      opStream
-      wireDrawer ]
-    honesty
+    ([ split; notarised ]
+     @ opStream
+     @ [ Exhibit.wireDrawerTree
+           "ch-wire"
+           "The chart's wire JSON – the data, its transform pipeline, and the figure are one value; paste it into any Fuaran host"
+           wire ])
+    (Exhibit.honestyMarkdownTree
+      "px-honesty-ch"
+      "A live dataframe that is data"
+      [ "The source table is an editable, first-party Fuaran data grid – edit any revenue or target cell and it dispatches a typed action. The grid is a node, not hand-rolled HTML."
+        "The chart binds its data with a declarative transform pipeline that rides the wire. The renderer runs the real Fuaran dataframe evaluator in your browser (compiled to JavaScript), computes the rows – including the derived variance column when toggled – and renders them as inline SVG. No server, no charting library, no pre-baked numbers."
+        "Every edit is folded into a hash-chained op-stream: each entry links to the previous by hash, so a corrupted or altered entry breaks the chain. The chain is an unkeyed digest, which makes it corruption detection rather than tamper evidence – anyone who can write the store can recompute the hashes that follow their edit, and catching that needs signing, a separate seam that is not shipped. The figure is notarised (the content hash) and diffable (the typed ops) – and portable, because the same wire renders byte-for-byte on the TypeScript and Python hosts, server-side and headless."
+        "Author it from a notebook: the same shape a [pandas DataFrame](#/demo/pandas) emits – a table becomes a live, computed chart-as-data, not a rasterised PNG." ])
 
-let page: ReactElement = ChartsView()
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun model -> TreeView.ofTree (pageView model))
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

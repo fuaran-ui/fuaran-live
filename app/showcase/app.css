@@ -1639,185 +1639,21 @@ body.rcv {
 }
 
 /* ── Chart-as-data ──────────────────────────────────────────── */
-.ch-split {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1.5rem;
-}
-@media (min-width: 860px) {
-  .ch-split {
-    grid-template-columns: minmax(0, 18rem) 1fr;
-    gap: 2.75rem;
-    align-items: start;
-  }
-}
-.ch-data-pane,
-.ch-render-pane {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.ch-pane-tag {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-/* The source DataFrame is a first-party Fuaran DataGrid (fuaran-grid-* classes,
-   styled by the reference stylesheet). The pane only sizes the editable inputs
-   so the numbers stay compact and right-aligned. */
-.ch-source {
-  min-width: 0;
-  overflow-x: auto;
-}
-.ch-source .fuaran-grid-cell-editable {
+/* The source DataFrame is a first-party Fuaran DataGrid; the pane only sizes
+   the editable inputs so the numbers stay compact and right-aligned. The chart
+   stage takes the shared card below (`[data-ch-stage] > *`). */
+[data-ch-source] .fuaran-grid-cell-editable {
   width: 5rem;
   text-align: right;
   font-family: var(--ds-font-mono);
   font-size: 0.82rem;
 }
-.ch-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  align-items: center;
-}
-.ch-control-group {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-.ch-control-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ch-kind {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.ch-kind-on {
-  background: var(--fuaran-color-accent, #3358d4);
-  color: #fff;
-  border-color: transparent;
-}
-.ch-series {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.ch-stage {
-  box-sizing: border-box;
+[data-ch-source] > * {
   min-width: 0;
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 1rem;
-  /* The chart lowering inks with `currentColor` at per-role opacity,
-     so the figure follows the active theme: the card rides the elevated-surface
-     token and sets `color` to the theme text token, and the SVG's currentColor
-     inherits it – legible on the light paper card and the dark (.ds-dark) card
-     alike, with no pinned surface. */
-  background: var(--fuaran-color-elevated, #fff);
-  color: var(--fuaran-color-text, #1a2026);
-  min-height: 12rem;
   overflow-x: auto;
 }
-.ch-stage svg {
-  max-width: 100%;
-  height: auto;
-}
-/* No text CSS here: the chart lowering carries font-family, font-size,
-   text-anchor and weight in the wire itself (a Drawing is self-contained data),
-   so the SVG is legible on every host with no host stylesheet. */
-.ch-stage-empty {
-  display: flex;
+[data-ch-row] > * {
   align-items: center;
-  justify-content: center;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  font-size: 0.9rem;
-}
-.ch-notarise {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  padding: 0.6rem 0.85rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-}
-.ch-notarise-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ch-hash {
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  color: var(--fuaran-color-accent, #3358d4);
-}
-.ch-notarise-note {
-  font-size: 0.8rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-/* The hash-chained op-stream – the tamper-evident provenance log of edits. */
-.ch-chain {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.8rem 1rem;
-  background: var(--fuaran-color-surface, #f5f5f8);
-}
-.ch-chain-head {
-  font-weight: 600;
-  font-size: 0.9rem;
-  margin-bottom: 0.5rem;
-}
-.ch-chain-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  max-height: 16rem;
-  overflow-y: auto;
-}
-.ch-chain-entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.6rem;
-}
-.ch-chain-seq {
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  min-width: 2.2rem;
-}
-.ch-chain-op {
-  font-family: var(--ds-font-mono);
-  font-size: 0.8rem;
-  color: #226844;
-}
-.ch-chain-hash {
-  font-family: var(--ds-font-mono);
-  font-size: 0.75rem;
-  color: var(--fuaran-color-accent, #3358d4);
-  margin-left: auto;
-}
-.ch-wire > summary {
-  cursor: pointer;
-  font-size: 0.88rem;
-  color: var(--fuaran-color-accent, #3358d4);
 }
 
 /* ─── The Navigator (Phase 718) ─────────────────────────────────────────────
@@ -1981,7 +1817,8 @@ body.rcv {
    text colour is the theme text token, so the lowered SVG charts (which ink with
    currentColor) follow the active theme exactly as Chart-as-data's stage does. */
 [data-lb-stage] > *,
-[data-ps-stage] > * {
+[data-ps-stage] > *,
+[data-ch-stage] > * {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -1991,7 +1828,8 @@ body.rcv {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-[data-lb-stage] svg {
+[data-lb-stage] svg,
+[data-ch-stage] svg {
   max-width: 100%;
   height: auto;
 }
@@ -2095,27 +1933,10 @@ body.rcv {
   font-size: 0.75rem;
 }
 
-/* ── The curve you can drag (2761): the control, the method switch, the knots ──
+/* ── The curve you can drag (2761): the control and the desk ──
    The published reference stylesheet carries no rules for the Curve control
    yet, so the page sizes and draws it here, scoped to this page. */
-.dc-methods {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.8rem;
-  margin: 0 0 1rem;
-}
-.dc-methods legend {
-  padding: 0 0.3rem;
-  font-size: 0.85rem;
-}
-.dc-method {
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-.dc-desk {
+[data-dc-desk] > * {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2130,7 +1951,9 @@ body.rcv {
    taller than the screen: cap it. On a wide screen the control holds the left
    column (sticky, so it stays put while the page scrolls) and the total, the
    chart and the beds sit beside it. */
-.px-drag-the-curve [data-fuaran-node-id='curve-chart'] svg.fuaran-drawing {
+[data-fuaran-node-id='px-page-drag-the-curve']
+  [data-fuaran-node-id='curve-chart']
+  svg.fuaran-drawing {
   display: block;
   width: 100%;
   max-height: 15rem;
@@ -2138,115 +1961,71 @@ body.rcv {
 @media (min-width: 62rem) {
   /* Nothing overflows at this width, and a scroll container would pin the
      sticky control to the desk rather than to the page. */
-  .px-drag-the-curve .dc-desk {
+  [data-dc-desk] > * {
     overflow: visible;
   }
-  .px-drag-the-curve .dc-desk .fuaran-layout-stack {
+  [data-dc-desk] [data-fuaran-node-id='drag-the-curve'] > .fuaran-layout-stack {
     display: grid;
     grid-template-columns: minmax(18rem, 30rem) minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
     gap: 1rem 1.5rem;
     align-items: start;
   }
-  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-control'] {
+  [data-dc-desk] [data-fuaran-node-id='curve-control'] {
     grid-column: 1;
     grid-row: 1 / span 3;
     position: sticky;
     top: 1rem;
   }
-  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-total'],
-  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-chart'],
-  .px-drag-the-curve .dc-desk [data-fuaran-node-id='curve-beds'] {
+  [data-dc-desk] [data-fuaran-node-id='curve-total'],
+  [data-dc-desk] [data-fuaran-node-id='curve-chart'],
+  [data-dc-desk] [data-fuaran-node-id='curve-beds'] {
     grid-column: 2;
     min-width: 0;
   }
 }
-.dc-pipeline {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.5rem 1rem;
-  margin: 0;
-  font-size: 0.9rem;
-}
-.dc-pipeline dt {
-  font-weight: 600;
-}
-.dc-pipeline dd {
-  margin: 0;
-}
-.dc-steps {
-  margin: 0.2rem 0 0;
-  padding-left: 1.4rem;
-}
-.dc-steps code {
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  overflow-wrap: anywhere;
-}
-.dc-pipeline-bytes-label {
-  margin: 1rem 0 0.3rem;
-  font-size: 0.85rem;
-}
-.px-drag-the-curve .fuaran-curve {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve {
   flex-wrap: wrap;
   gap: 1rem;
   align-items: flex-start;
 }
-.px-drag-the-curve .fuaran-curve-drawing {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-drawing {
   flex: 1 1 20rem;
   min-width: min(100%, 18rem);
   max-width: 32rem;
 }
-.px-drag-the-curve .fuaran-curve-plot {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-plot {
   display: block;
   width: 100%;
   height: auto;
   touch-action: none;
 }
-.px-drag-the-curve .fuaran-curve-frame {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-frame {
   fill: none;
   stroke: currentColor;
   stroke-opacity: 0.25;
 }
-.px-drag-the-curve .fuaran-curve-line {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-line {
   fill: none;
   stroke: var(--fuaran-color-accent, #2f6f8f);
   stroke-width: 2.5;
 }
-.px-drag-the-curve .fuaran-curve-knot {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-knot {
   fill: var(--fuaran-color-elevated, #fff);
   stroke: var(--fuaran-color-accent, #2f6f8f);
   stroke-width: 2.5;
   cursor: grab;
 }
-.px-drag-the-curve .fuaran-curve-knot:focus-visible {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-knot:focus-visible {
   outline: none;
   stroke-width: 4;
   fill: var(--fuaran-color-accent, #2f6f8f);
 }
-.px-drag-the-curve .fuaran-curve-table input {
+[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-table input {
   width: 6rem;
 }
-.dc-bytes {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-all;
-  font-family: var(--ds-font-mono);
-  font-size: 0.8rem;
-}
-.dc-keys {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.35rem 0.8rem;
-  margin: 0;
-  font-size: 0.85rem;
-}
-.dc-keys dd {
-  margin: 0;
-}
-.dc-refusal {
-  margin-top: 0.8rem;
-  font-size: 0.85rem;
+[data-fuaran-node-id^='dc-refusal-'],
+[data-fuaran-node-id='dc-steps'] {
   overflow-wrap: anywhere;
 }
 
@@ -2335,7 +2114,7 @@ body.rcv {
 }
 
 /* ── The Chart Atlas ──────────────────────────────────────────────────────── */
-.px-chart-atlas .fuaran-chart svg {
+[data-fuaran-node-id='px-page-chart-atlas'] .fuaran-chart svg {
   width: 100%;
   height: auto;
 }

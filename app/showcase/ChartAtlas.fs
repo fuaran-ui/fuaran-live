@@ -13,12 +13,12 @@ module Fuaran.Showcase.ChartAtlas
 //  sequential vs diverging heatmap scale).
 // ============================================================================
 
-open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module Charts = Fuaran.UI.Charts
 module Palette = Fuaran.UI.ChartPalette
@@ -504,9 +504,6 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
 
 // ─── Pure Fuaran.UI layout helpers ───────────────────────────────────────────
 
-let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
-
 let private uiButton (id: string) (label: string) (active: bool) (msg: 'msg) : Node<'msg> =
   let ctor =
     if active then
@@ -714,7 +711,7 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
 
   uiStack "ca-controls-root" 10 ([ focusRow; encodingRow; chromeRow ] @ temporalNote)
 
-let private capabilityTable (state: AtlasState) : Node<obj> =
+let private capabilityTable (state: AtlasState) : Node<Msg> =
   let temporal = state.XMode = XAxisMode.Temporal
 
   let sortText =
@@ -780,7 +777,7 @@ let private capabilityTable (state: AtlasState) : Node<obj> =
       "Active channels" ]
     rows
 
-let private harmonyTree () : Node<obj> =
+let private harmonyTree () : Node<Msg> =
   let style = Charts.ChartStyle.defaults
   let gateClean = List.isEmpty paletteFindings
 
@@ -825,22 +822,21 @@ let private harmonyTree () : Node<obj> =
     [ statusRow
       uiTable "ca-harmony-table" [ "Token family"; "Hex stops"; "Validated harmony gate" ] swatchRows ]
 
-[<ReactComponent>]
-let private ChartAtlasView () : ReactElement =
-  let state, setState = React.useState defaultState
+let private init (_flags: string) : AtlasState * Step<Msg, NoEffect> list = defaultState, []
 
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.SetFocus focus -> setState { state with Focus = focus }
-    | Msg.SetStacked stacked -> setState { state with Stacked = stacked }
-    | Msg.SetSort sort -> setState { state with Sort = sort }
-    | Msg.SetXMode mode -> setState { state with XMode = mode }
-    | Msg.SetLegend legend -> setState { state with Legend = legend }
-    | Msg.SetDataLabels labels -> setState { state with DataLabels = labels }
-    | Msg.SetHeatmapScale scale -> setState { state with HeatmapScale = scale }
-    | Msg.Reset -> setState defaultState
+let private update (msg: Msg) (state: AtlasState) : AtlasState * Step<Msg, NoEffect> list =
+  match msg with
+  | Msg.SetFocus focus -> { state with Focus = focus }, []
+  | Msg.SetStacked stacked -> { state with Stacked = stacked }, []
+  | Msg.SetSort sort -> { state with Sort = sort }, []
+  | Msg.SetXMode mode -> { state with XMode = mode }, []
+  | Msg.SetLegend legend -> { state with Legend = legend }, []
+  | Msg.SetDataLabels labels -> { state with DataLabels = labels }, []
+  | Msg.SetHeatmapScale scale -> { state with HeatmapScale = scale }, []
+  | Msg.Reset -> defaultState, []
 
-  let atlasNode: Node<obj> = buildAtlasTree state
+let private pageView (state: AtlasState) : Node<Msg> =
+  let atlasNode: Node<Msg> = buildAtlasTree state
 
   let wireTargetNode, wireLabel =
     match state.Focus with
@@ -849,41 +845,33 @@ let private ChartAtlasView () : ReactElement =
       buildChartNode state kind,
       sprintf "Canonical wire JSON — focused %s ChartSpec with embedded typed table" (kindLabel kind)
 
-  let controlsPanel =
-    Exhibit.panel
-      "Declarative chart controls"
-      "Every control below is a typed Fuaran.UI node updating the declarative ChartSpec fields; no charting library is imported or configured imperatively."
-      [ renderTree dispatch (controlsTree state) ]
-
-  let atlasPanel =
-    Exhibit.panel
-      (match state.Focus with
-       | AtlasFocus.AllSix -> "All six pure-SVG ChartKinds over one shared dataset"
-       | AtlasFocus.Single kind -> sprintf "Focused view — %s chart" (kindLabel kind))
-      "Each chart binds the embedded Fuaran.Core.Table directly on the wire, lowers deterministically to a DrawingSpec, and renders as inline SVG."
-      [ renderTree ignore atlasNode ]
-
-  let matrixPanel =
-    Exhibit.panel
-      "Active ChartSpec channel matrix"
-      "How the current toggles map onto each ChartKind while satisfying every PreEmitValidate rule."
-      [ renderTree ignore (capabilityTable state) ]
-
-  let harmonyPanel =
-    Exhibit.panel
-      "Theme-token colour harmony & ramp gates"
-      "Series colours and heatmap ramps are literal hex validated at install by Fuaran.UI.ChartPalette, while axes, gridlines, and labels ink from currentColor."
-      [ renderTree ignore (harmonyTree ()) ]
-
-  Exhibit.shell
+  Exhibit.shellTree
     "chart-atlas"
     "The Chart Atlas"
     "Six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — driven by one shared clean-grid telemetry dataset with zero third-party charting libraries. Switch focus, stacking, declarative sort order, temporal ISO-date scales, legend edges, endpoint labels, and heatmap ramps while inspecting the compact canonical wire behind every figure."
-    [ controlsPanel
-      atlasPanel
-      matrixPanel
-      harmonyPanel
-      Exhibit.wireDrawer wireLabel (CJson.encodeNode wireTargetNode) ]
+    [ Exhibit.panelTree
+        "ca-controls-panel"
+        "Declarative chart controls"
+        "Every control below is a typed Fuaran.UI node updating the declarative ChartSpec fields; no charting library is imported or configured imperatively."
+        [ controlsTree state ]
+      Exhibit.panelTree
+        "ca-atlas-panel"
+        (match state.Focus with
+         | AtlasFocus.AllSix -> "All six pure-SVG ChartKinds over one shared dataset"
+         | AtlasFocus.Single kind -> sprintf "Focused view — %s chart" (kindLabel kind))
+        "Each chart binds the embedded Fuaran.Core.Table directly on the wire, lowers deterministically to a DrawingSpec, and renders as inline SVG."
+        [ atlasNode ]
+      Exhibit.panelTree
+        "ca-matrix-panel"
+        "Active ChartSpec channel matrix"
+        "How the current toggles map onto each ChartKind while satisfying every PreEmitValidate rule."
+        [ capabilityTable state ]
+      Exhibit.panelTree
+        "ca-harmony-panel"
+        "Theme-token colour harmony & ramp gates"
+        "Series colours and heatmap ramps are literal hex validated at install by Fuaran.UI.ChartPalette, while axes, gridlines, and labels ink from currentColor."
+        [ harmonyTree () ]
+      Exhibit.wireDrawerTree "ca-wire" wireLabel (CJson.encodeNode wireTargetNode) ]
     [ Exhibit.Claim.Verified
         "All six ChartKind variants (Bar, Line, Area, Scatter, Pie, Heatmap) lower through Fuaran.UI.Charts and render as inline SVG via Fuaran.UI.Renderer with zero third-party charting libraries and zero network egress."
       Exhibit.Claim.Verified
@@ -897,4 +885,9 @@ let private ChartAtlasView () : ReactElement =
       Exhibit.Claim.Limit
         "Cross-filtering clicks between charts are not wired in this atlas; declarative chart-to-chart selection filtering is demonstrated in Linked Brushing." ]
 
-let page: ReactElement = ChartAtlasView()
+let private componentSpec: Component<string, AtlasState, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain init update (fun _ -> Map.empty) (fun state -> TreeView.ofTree (pageView state))
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

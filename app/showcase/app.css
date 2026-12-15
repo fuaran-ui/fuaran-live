@@ -2029,25 +2029,6 @@ body.rcv {
   overflow-wrap: anywhere;
 }
 
-/* ── 3D Geometric Algebra & GeometricAlgebraOps exhibits ─────────────────── */
-.px-magnetic-bivector .fuaran-drawing-interactive,
-.px-method-of-images .fuaran-drawing-interactive,
-.px-wavefront-trilateration .fuaran-drawing-interactive {
-  max-width: 48rem;
-  margin-bottom: 0.9rem;
-  border: var(--ds-border);
-  border-radius: 6px;
-  background: var(--fuaran-color-elevated, #fff);
-  overflow: hidden;
-}
-.px-magnetic-bivector .fuaran-drawing-interactive svg.fuaran-drawing,
-.px-method-of-images .fuaran-drawing-interactive svg.fuaran-drawing,
-.px-wavefront-trilateration .fuaran-drawing-interactive svg.fuaran-drawing {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
 /* ── Bring Your Own Tokens (Phase 3093) ─────────────────────────────────────
    The stage carries the bridge's declarations as its own scoped theme, so the
    visitor's brand reaches the sample app and nothing around it. Its own
@@ -2067,50 +2048,6 @@ body.rcv {
 [data-fuaran-node-id='byot-css'] pre {
   max-height: 22rem;
   overflow: auto;
-}
-
-/* ── Seeded Reproducibility Lab ───────────────────────────────────────────── */
-.px-seeded-reproducibility svg.fuaran-drawing {
-  display: block;
-  width: 100%;
-  max-width: 52rem;
-  height: auto;
-  margin-bottom: 0.9rem;
-  border: var(--ds-border);
-  border-radius: 6px;
-  background: var(--fuaran-color-elevated, #fff);
-}
-
-/* ── The Solver & Units Bench ─────────────────────────────────────────────── */
-.px-solver-and-units-bench svg.fuaran-drawing {
-  display: block;
-  width: 100%;
-  max-width: 52rem;
-  height: auto;
-  margin-bottom: 0.75rem;
-}
-
-/* ── 3D Viewport & Handles ────────────────────────────────────────────────── */
-.px-viewport-3d .fuaran-drawing-interactive {
-  max-width: 48rem;
-  margin-bottom: 0.65rem;
-  border: var(--ds-border);
-  border-radius: 6px;
-  background: var(--fuaran-color-elevated, #fff);
-  overflow: hidden;
-}
-.px-viewport-3d .fuaran-drawing-interactive svg.fuaran-drawing {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-@media (min-width: 60rem) {
-  .px-viewport-3d [data-fuaran-node-id='vp3d-stages'] {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: 1rem;
-    align-items: start;
-  }
 }
 
 /* ── The Chart Atlas ──────────────────────────────────────────────────────── */

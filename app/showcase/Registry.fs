@@ -710,7 +710,8 @@ let pages: Page list =
       None
       false
       "Watch Root.bisect, Root.bracketedNewton and Minimise.goldenSection narrow brackets live on a pure Drawing with explicit StoppingRule attribution and typed refusals — beside DataFrame dimensional unit checking and exact base-10 Decimal arithmetic."
-      (legacy (fun () -> importValueDynamic SolverAndUnitsBench.page))
+      (child (ChildManifest.usingHost "solver-and-units-bench" []) (fun () ->
+        importValueDynamic SolverAndUnitsBench.childBody))
     page
       "git-for-pipelines"
       "Git for Pipelines"

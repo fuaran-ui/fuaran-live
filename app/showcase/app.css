@@ -2070,26 +2070,68 @@ body.rcv {
   height: auto;
 }
 
+/* ── The 3D and figure exhibits ───────────────────────────────────────────────
+   Each figure keeps a readable width and the page's own frame. */
+[data-fuaran-node-id='px-page-magnetic-bivector'] .fuaran-drawing-interactive,
+[data-fuaran-node-id='px-page-method-of-images'] .fuaran-drawing-interactive,
+[data-fuaran-node-id='px-page-wavefront-trilateration'] .fuaran-drawing-interactive,
+[data-fuaran-node-id='px-page-viewport-3d'] .fuaran-drawing-interactive {
+  max-width: 48rem;
+  margin-bottom: 0.9rem;
+  border: var(--ds-border);
+  border-radius: 6px;
+  background: var(--fuaran-color-elevated, #fff);
+  overflow: hidden;
+}
+[data-fuaran-node-id='px-page-seeded-reproducibility'] svg.fuaran-drawing,
+[data-fuaran-node-id='px-page-solver-and-units-bench'] svg.fuaran-drawing {
+  display: block;
+  width: 100%;
+  max-width: 52rem;
+  height: auto;
+  margin-bottom: 0.9rem;
+}
+[data-fuaran-node-id='px-page-seeded-reproducibility'] svg.fuaran-drawing {
+  border: var(--ds-border);
+  border-radius: 6px;
+  background: var(--fuaran-color-elevated, #fff);
+}
+/* The 3D viewport and its elevation profile sit side by side on a wide screen. */
+@media (min-width: 60rem) {
+  [data-fuaran-node-id='vp3d-stages'] > .fuaran-layout-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+}
+
 /* ── The Repair Bench ─────────────────────────────────────────────────────── */
-.px-repair-bench textarea {
+[data-fuaran-node-id='px-page-repair-bench'] textarea {
   font-family: var(--ds-font-mono);
   font-size: 0.82rem;
 }
-.px-repair-bench .fuaran-codeblock pre {
+[data-fuaran-node-id='px-page-repair-bench'] .fuaran-codeblock pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 16rem;
   overflow-y: auto;
 }
+[data-fuaran-node-id='px-page-repair-bench'] .fuaran-codeblock pre code {
+  white-space: inherit;
+}
 
 /* ── The Egress Firewall ──────────────────────────────────────────────────── */
-.px-egress-firewall .fuaran-table-wrapper,
-.px-egress-firewall .fuaran-grid-container {
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-table-wrapper,
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-grid-container {
   overflow-x: auto;
 }
-.px-egress-firewall .fuaran-codeblock pre {
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-codeblock pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-codeblock pre code {
+  white-space: inherit;
 }
 
 /* ── Colour Designer Studio ─────────────────────────────────────────────────

@@ -35,7 +35,9 @@ const PLACEHOLDER = '[fuaran:custom fuaran-live.model-tree]';
 async function harness() {
   const { createElement } = await import('react');
   const { renderToString } = await import('react-dom/server');
+  // @ts-expect-error untyped Fable output
   const MT: any = await import('../app/output/ModelTree.js');
+  // @ts-expect-error untyped Fable output
   const Ask: any = await import('../app/output/Ask.js');
   const Render: any = await import(resolve(pkg('Fuaran.UI.Renderer'), 'Render.fs.js'));
   const Runtime: any = await import(resolve(pkg('Fuaran.UI.Renderer'), 'Runtime.fs.js'));

@@ -553,6 +553,10 @@ body {
 [data-fuaran-node-id='fl-pair-entry-head'] > * {
   align-items: center;
 }
+[data-fuaran-node-id='fl-pair-entry-title'] {
+  font-size: 0.9rem;
+  margin-right: 0.2rem;
+}
 [data-fuaran-node-id='fl-pair-cancel'],
 [data-fuaran-node-id$='-copy'][data-fuaran-node-id^='fl-pair-'] {
   align-self: flex-start;
@@ -598,11 +602,25 @@ body {
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
 }
-/* The children's one-line notes: small print under the control they explain. */
+/* The children's one-line notes: small print under the control they explain.
+   The status figures and the notes keep the grey the page always drew them in
+   (the literal values the page's own rules used, so the type does not move). */
 [data-fuaran-node-id='fl-voice-note'],
 [data-fuaran-node-id='fl-livedrive-note'],
 [data-fuaran-node-id='fl-pair-note'] {
   font-size: 0.76rem;
+}
+[data-fuaran-node-id='fl-voice-note'],
+[data-fuaran-node-id='fl-livedrive-note'],
+[data-fuaran-node-id='fl-pair-note'],
+[data-fuaran-node-id^='fl-status-'].fuaran-emphasis-quiet {
+  color: #666;
+}
+.fl-dark [data-fuaran-node-id='fl-voice-note'],
+.fl-dark [data-fuaran-node-id='fl-livedrive-note'],
+.fl-dark [data-fuaran-node-id='fl-pair-note'],
+.fl-dark [data-fuaran-node-id^='fl-status-'].fuaran-emphasis-quiet {
+  color: #aaa;
 }
 [data-fuaran-node-id='fl-compare-intro'] {
   font-size: 0.85rem;
@@ -610,11 +628,21 @@ body {
 [data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'] {
   font-size: 0.8rem;
 }
+/* Valid reads green and invalid red, as the two lines always did. */
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'].fuaran-tone-success {
+  color: var(--fuaran-tone-success-fg);
+}
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'].fuaran-tone-critical {
+  color: var(--fuaran-tone-critical-fg);
+}
 [data-fuaran-node-id='fl-status'] > * {
   align-items: center;
 }
 [data-fuaran-node-id='fl-status-stop'] {
   margin-left: auto;
+}
+[data-fuaran-node-id='fl-status-live'] {
+  color: var(--fuaran-tone-brand-fg);
 }
 
 /* ── BYOK trust + spend panel (Phase 115) ── */
@@ -991,9 +1019,52 @@ body {
   padding-top: var(--fuaran-space-md, 0.75rem);
   border-top: 1px solid var(--fuaran-surface-rule);
 }
+[data-fuaran-node-id='fl-pb-intro'] {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+/* The kinds and the context groups are small pills, as they always were: the
+   chosen kind filled, a provided group outlined in the accent. */
+[data-fuaran-node-id^='fl-pb-kind-'] > .fuaran-button,
+[data-fuaran-node-id^='fl-pb-group-'] > .fuaran-button {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--fl-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.72rem;
+}
+/* A solid button paints its wrapper too; the pill alone is the mark. */
+[data-fuaran-node-id^='fl-pb-kind-'],
+[data-fuaran-node-id^='fl-pb-group-'] {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+[data-fuaran-node-id^='fl-pb-kind-'].fuaran-appearance-solid > .fuaran-button {
+  background: var(--fl-accent);
+  border-color: var(--fl-accent);
+  color: #fff;
+}
+[data-fuaran-node-id^='fl-pb-group-'].fuaran-appearance-solid > .fuaran-button {
+  background: transparent;
+  border-color: var(--fl-accent);
+  color: var(--fl-accent);
+}
+[data-fuaran-node-id='fl-pb-kinds'] > *,
+[data-fuaran-node-id='fl-pb-groups'] > * {
+  gap: 0.3rem;
+}
+[data-fuaran-node-id='fl-pb-count'] {
+  font-size: 0.7rem;
+  font-family: var(--ds-font-mono);
+  opacity: 0.7;
+}
 [data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region {
   position: relative;
-  padding: var(--fuaran-space-xs, 0.35rem) var(--fuaran-space-sm, 0.6rem);
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.4rem;
   cursor: pointer;
 }
 [data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region:hover {
@@ -1005,6 +1076,8 @@ body {
   min-height: 0;
   background: none;
   color: var(--fl-fg);
+  font: inherit;
+  font-size: 0.8rem;
   font-weight: 600;
   text-align: start;
 }
@@ -1023,7 +1096,8 @@ body {
   outline-offset: 1px;
 }
 [data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-summary'] {
-  font-size: 0.78rem;
+  font-size: 0.72rem;
+  opacity: 0.7;
 }
 
 /* ── the page's rows of small controls stay rows on a phone (Phase 2078) ──
@@ -1033,6 +1107,7 @@ body {
    node ids, so a model's tree keeps the renderer's behaviour. */
 @media (max-width: 640px) {
   [data-fuaran-node-id='fl-status'] > *,
+  [data-fuaran-node-id='fl-pair-entry-head'] > *,
   [data-fuaran-node-id='fl-pb-kinds'] > *,
   [data-fuaran-node-id='fl-pb-groups'] > *,
   [data-fuaran-node-id='fl-console-examples'] > *,
@@ -1166,6 +1241,104 @@ body {
   color: var(--fuaran-color-text-muted);
   font-size: 1.02rem;
   margin: 0.2rem 0 0;
+}
+/* The intro is a dashboard of its own, and a dashboard's section draws a
+   bordered, padded box; the intro never had one. */
+[data-fuaran-node-id='pg-hero-block'] > .fuaran-box-section {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* ── the page's own buttons, drawn as they always were (Phase 2078) ──
+   A page button is a renderer button, which brings its own weight, size,
+   padding and fill. The page kept two looks, and each node keeps its own:
+   the outlined control (`.fl-btn ghost` before), and the bare control the
+   browser drew for the mic, the present and the pair buttons. */
+[data-fuaran-node-id='fl-pair-join'] > .fuaran-button,
+[data-fuaran-node-id='fl-status-stop'] > .fuaran-button {
+  font: inherit;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--fl-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fl-fg);
+}
+[data-fuaran-node-id='fl-pair-start'] > .fuaran-button,
+[data-fuaran-node-id='fl-present'] > .fuaran-button,
+[data-fuaran-node-id='fl-mic'] > .fuaran-button {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--fuaran-color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fl-fg);
+  font-size: 13.3333px;
+  font-weight: 400;
+}
+[data-fuaran-node-id='fl-mic'] > .fuaran-button {
+  padding: 0.5rem 0.85rem;
+  font-size: 0.85rem;
+}
+[data-fuaran-node-id='fl-pair-start'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-present'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-mic'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-pair-join'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-status-stop'] > .fuaran-button:disabled {
+  background: transparent;
+  color: var(--fl-fg);
+  opacity: 0.5;
+}
+/* While live, the mic and the present button carry the critical tone, as
+   their `-live` classes drew them. */
+[data-fuaran-node-id='fl-present'].fuaran-tone-critical > .fuaran-button,
+[data-fuaran-node-id='fl-mic'].fuaran-tone-critical > .fuaran-button {
+  border-color: var(--fuaran-tone-critical-fg);
+  color: var(--fuaran-tone-critical-fg);
+  font-weight: 600;
+}
+
+/* The Source card's language tabs are small boxed tabs, as the Output box's
+   were: the chosen one in the brand tint. */
+[data-fl-source] .fuaran-layout-tabs {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+[data-fl-source] .fuaran-tabs-bar {
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+}
+[data-fl-source] .fuaran-tab {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #ddd;
+  border-radius: 6px 6px 0 0;
+  background: #f4f4f4;
+  color: var(--fl-fg);
+  font-size: 0.8rem;
+}
+[data-fl-source] .fuaran-tabs-panels {
+  padding: 0;
+}
+[data-fl-source] .fuaran-tabs-panel {
+  padding: 0.6rem 0 0;
+}
+[data-fl-source] .fuaran-tab::after {
+  display: none;
+}
+[data-fl-source] .fuaran-tab-active {
+  background: var(--fuaran-tone-brand-bg);
+  border-color: var(--fuaran-tone-brand-border);
+  font-weight: 600;
+}
+.fl-dark [data-fl-source] .fuaran-tab {
+  background: var(--fl-bg);
+  border-color: var(--fl-border);
+}
+.fl-dark [data-fl-source] .fuaran-tab-active {
+  background: var(--fl-surface);
 }
 
 /* ── connect row (provider + key + BYOK badge) – beneath the intro, above the

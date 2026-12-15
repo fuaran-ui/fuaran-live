@@ -27,46 +27,55 @@ module Fuaran.Live.ProjectionSync
 //     contains your node" are different facts and are reported differently.
 //     The wire JSON tab always resolves exactly — every node projects to wire.
 //
-//  The cursor arrives by SUBSCRIPTION (`Navigator.subscribeCursor`), not by
-//  prop: the Navigator owns the walk, this card only watches it. Everything
-//  else is derived from the session's canonical wire, so an applied op — from
-//  the property panel, a model re-emission, a replayed permalink — changes the
-//  wire, re-runs the projection and lands the highlight on the focused node's
-//  NEW span with no edit path of its own. A render that changes neither the
-//  wire nor the open tab (a prompt keystroke, a run's tick) reuses the last
-//  projection rather than re-deriving it (Phase 2047). Scrolling uses
-//  `block: 'nearest'`, so a highlight already visible does not move at all;
-//  scroll context survives the edit.
+//  The cursor arrives as a VALUE: the host holds the Navigator's id-path and
+//  passes it in, so this card is a pure `Node` view of (wire, open tab, path).
+//  Everything else is derived from the session's canonical wire, so an applied
+//  op — from the property panel, a model re-emission, a replayed permalink —
+//  changes the wire, re-runs the projection and lands the highlight on the
+//  focused node's NEW span with no edit path of its own. A render that changes
+//  neither the wire nor the open tab (a prompt keystroke, a run's tick) reuses
+//  the last projection rather than re-deriving it (Phase 2047). Keeping the
+//  highlight in view is DOM work, so it is the `revealHighlight` effect the
+//  host runs after paint, never part of the view. It scrolls only the code
+//  box (`block: 'nearest'` semantics), so a highlight already visible does not
+//  move at all; scroll context survives the edit.
 //
 //  History: until the 2026-07-30 workspace recomposition this module rendered
 //  three fixed language panes BESIDE the walk, inside the Navigator disclosure
 //  (`beside` / `SyncPane`). The Source card supersedes that — and the separate
 //  Inspector (wire JSON) and Output (source projection) boxes — with one tabbed
 //  pane in the right column, permanently visible next to the live preview.
+//  Phase 3185 made it a pure-Fuaran view: tabs, copy and highlight are nodes.
 // ============================================================================
 
 open Fable.Core
-open Feliz
+open Fuaran.UI
+open Fuaran.UI.Types
 
-/// The host's effect seam, bound to the browser implementation exactly as the
-/// Navigator binds it — the Copy button is the only effect this card performs.
-let private effects = Byok.browserEffectPorts
+// ─── messages and effects ────────────────────────────────────────────────────
 
-// ─── keeping the highlight in view ───────────────────────────────────────────
+/// What the card asks of its host: open another representation, or copy the
+/// open one. Both are the host's to perform; the card holds no state of its own.
+[<RequireQualifiedAccess>]
+type Msg =
+  | Select of Projection.Target
+  | Copy of string
 
-/// Bring the pane's highlight into view WITHIN its own `.fl-ps-code` scroll box
-/// only. Deliberately NOT `scrollIntoView`: that scrolls every scrollable
-/// ancestor including the viewport, so each cursor step in the Editor yanked
-/// the whole page toward the Source card (reported 2026-07-30). A highlight
-/// already on screen does not move — "re-derive the projections without losing
-/// scroll context" — and the page never moves at all. No smooth behaviour: an
-/// edit should land, not animate.
+// ─── keeping the highlight in view (an effect, run by the host after paint) ──
+
+/// Bring the pane's highlight into view WITHIN its own code box only.
+/// Deliberately NOT `scrollIntoView`: that scrolls every scrollable ancestor
+/// including the viewport, so each cursor step in the Editor yanked the whole
+/// page toward the Source card (reported 2026-07-30). A highlight already on
+/// screen does not move — "re-derive the projections without losing scroll
+/// context" — and the page never moves at all. No smooth behaviour: an edit
+/// should land, not animate.
 [<Emit("""(function(){
   try {
-    var hits = document.querySelectorAll('.fl-ps-hit');
+    var hits = document.querySelectorAll('[data-fl-ps-hit]');
     for (var i = 0; i < hits.length; i++) {
       var el = hits[i];
-      var sc = el.closest('.fl-ps-code');
+      var sc = el.closest('[data-fl-ps-code]');
       if (!sc) { continue; }
       var cr = sc.getBoundingClientRect();
       var er = el.getBoundingClientRect();
@@ -79,6 +88,10 @@ let private effects = Byok.browserEffectPorts
   } catch (e) { return 0; }
 })()""")>]
 let private scrollHitsIntoView () : int = jsNative
+
+/// The card's one DOM effect: keep the highlight in view. The host runs it
+/// after the frame that drew a new wire, tab or cursor path.
+let revealHighlight () : unit = scrollHitsIntoView () |> ignore
 
 // ─── the projection, once per (wire, target) ─────────────────────────────────
 
@@ -103,7 +116,10 @@ let private projectionOf (target: Projection.Target) (wire: string) : Projection
 
 // ─── one representation pane ─────────────────────────────────────────────────
 
-let private paneFor (target: Projection.Target) (label: string) (wire: string) (idPath: string list) : ReactElement =
+let private textAt (id: string) (attr: string) (value: string) (body: string) : Node<Msg> =
+  Fuaran.text id body |> Node.withExtraAttribute attr value
+
+let private paneFor (target: Projection.Target) (label: string) (wire: string) (idPath: string list) : Node<Msg> =
   let projected = projectionOf target wire
   let focused = List.tryLast idPath
   let span = Projection.spanForPath projected idPath
@@ -131,39 +147,47 @@ let private paneFor (target: Projection.Target) (label: string) (wire: string) (
       else
         sprintf "%s — enclosing #%s" lines s.NodeId
 
+  // The projection as three runs of text, the middle one the mapped construct.
+  // The code box keeps every run's whitespace (`white-space: pre`), so the
+  // runs read as the one projected text they were cut from.
   let code =
     match span with
-    | None -> [ Html.text projected.Text ]
+    | None -> [ Fuaran.text "fl-ps-all" projected.Text ]
     | Some s ->
-      [ Html.text (projected.Text.Substring(0, s.Start))
-        Html.mark
-          [ prop.className (
-              if exact then
-                "fl-ps-hit"
-              else
-                "fl-ps-hit fl-ps-hit-enclosing"
-            )
-            prop.text (projected.Text.Substring(s.Start, s.Length)) ]
-        Html.text (projected.Text.Substring(s.Start + s.Length)) ]
+      [ Fuaran.text "fl-ps-before" (projected.Text.Substring(0, s.Start))
+        textAt
+          "fl-ps-hit"
+          "data-fl-ps-hit"
+          (if exact then "exact" else "enclosing")
+          (projected.Text.Substring(s.Start, s.Length))
+        Fuaran.text "fl-ps-after" (projected.Text.Substring(s.Start + s.Length)) ]
 
-  Html.div
-    [ prop.key label
-      prop.className "fl-ps-pane"
-      prop.children
-        [ Html.div
-            [ prop.className "fl-ps-pane-head"
-              prop.children
-                [ Html.span [ prop.className "fl-ps-lang"; prop.text label ]
-                  Html.span [ prop.className "fl-ps-where"; prop.text status ]
-                  Html.button
-                    [ prop.className "fl-ps-copy"
-                      prop.title "Copy this representation to the clipboard"
-                      prop.text "Copy"
-                      prop.onClick (fun _ -> effects.WriteToClipboard projected.Text) ] ] ]
-          Html.pre
-            [ prop.className "fl-code fl-ps-code"
-              prop.custom ("data-fuaran-projection", Projection.languageTag target)
-              prop.children code ] ] ]
+  let head =
+    Fuaran.box
+      "fl-ps-pane-head"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Horizontal, false, Some 8)
+          Children =
+            [ textAt "fl-ps-lang" "data-fl-ps-lang" "true" label
+              textAt "fl-ps-where" "data-fl-ps-where" "true" status
+              Fuaran.tertiaryButton
+                "fl-ps-copy"
+                { Defaults.button with
+                    Label = TextSource.Literal "Copy"
+                    Tooltip = Some(TextSource.Literal "Copy this representation to the clipboard")
+                    OnClick = Action.dispatch (Msg.Copy projected.Text) } ] }
+    |> Node.withExtraAttribute "data-fl-ps-pane-head" "true"
+
+  Fuaran.box
+    "fl-ps-pane"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 4)
+        Children =
+          [ head
+            Fuaran.box "fl-ps-code" { Defaults.box with Children = code }
+            |> Node.withExtraAttribute "data-fl-ps-code" "true"
+            |> Node.withExtraAttribute "data-fuaran-projection" (Projection.languageTag target) ] }
+  |> Node.withExtraAttribute "data-fl-ps-pane" "true"
 
 // ─── the unified Source card ─────────────────────────────────────────────────
 
@@ -174,61 +198,39 @@ let private tabLabel (target: Projection.Target) (label: string) : string =
   | Projection.Target.Json -> "Wire JSON"
   | _ -> label
 
+let private emptyText =
+  "Build a UI – its canonical wire JSON plus illustrative builder source in all nine host languages appears here, and walking the tree in the Editor highlights the matching construct."
+
 /// The right column's "the tree, as text" card: the canonical wire JSON or one
 /// of the nine host-language projections, one tab at a time, cursor-synced to
-/// the Editor's walk. Supersedes the Inspector and Output boxes.
-[<ReactComponent>]
-let SourceCard (wire: string option) (active: Projection.Target) (onSelect: Projection.Target -> unit) : ReactElement =
-  let idPath, setIdPath = React.useState ([||]: string array)
+/// the Editor's walk through `idPath` (root first). Only the open tab's pane is
+/// built, so a closed tab projects nothing.
+let view (wire: string option) (active: Projection.Target) (idPath: string list) : Node<Msg> =
+  let targets = Projection.targets
+  let activeIndex = targets |> List.findIndex (fun (t, _) -> t = active)
 
-  // Subscribe once, and hand React the unsubscribe thunk as the effect's
-  // cleanup. The Navigator replays the current path on subscribe, so a card
-  // mounted part-way through a walk starts in step rather than blank. (The
-  // annotation picks the `unit -> (unit -> unit)` overload; `useEffectOnce` has
-  // four, and the return type is the only thing that separates them.)
-  let subscribe () : unit -> unit = Navigator.subscribeCursor setIdPath
-
-  React.useEffectOnce subscribe
-
-  // After every render — the projection has just been re-derived, so this is
-  // also the edit-sync path: a tree change re-renders, the spans move, and the
-  // highlight is brought back into view where it now sits.
-  React.useEffect (fun () -> scrollHitsIntoView () |> ignore)
-
-  let tabs =
-    Html.div
-      [ prop.className "fl-output-tabs"
-        prop.role "tablist"
-        prop.ariaLabel "Source representation"
-        prop.children
-          [ for t, label in Projection.targets do
-              let selected = t = active
-
-              Html.button
-                [ prop.key label
-                  prop.role "tab"
-                  prop.ariaSelected selected
-                  prop.className (
-                    if selected then
-                      "fl-output-tab fl-output-tab-active"
-                    else
-                      "fl-output-tab"
-                  )
-                  prop.text (tabLabel t label)
-                  prop.onClick (fun _ -> onSelect t) ] ] ]
-
-  let body =
+  let panel (index: int) (target: Projection.Target, label: string) : Node<Msg> =
     match wire with
-    | None ->
-      Html.div
-        [ prop.className "fl-empty fl-ps-empty"
-          prop.text
-            "Build a UI – its canonical wire JSON plus illustrative builder source in all nine host languages appears here, and walking the tree in the Editor highlights the matching construct." ]
-    | Some wire ->
-      let label =
-        Projection.targets
-        |> List.pick (fun (t, l) -> if t = active then Some(tabLabel t l) else None)
+    | Some wire when index = activeIndex -> paneFor target (tabLabel target label) wire idPath
+    | Some _ -> Fuaran.box ("fl-ps-closed-" + string index) Defaults.box
+    | None when index = activeIndex -> textAt "fl-ps-empty" "data-fl-ps-empty" "true" emptyText
+    | None -> Fuaran.box ("fl-ps-closed-" + string index) Defaults.box
 
-      paneFor active label wire (List.ofArray idPath)
-
-  Html.div [ prop.className "fl-source"; prop.children [ tabs; body ] ]
+  Fuaran.tabs
+    "fl-source"
+    { Defaults.tabs with
+        ActiveIndex = Binding.Static(Some activeIndex)
+        OnSelect = Some(fun i -> Action.dispatch (Msg.Select(fst targets.[i])))
+        TabHeaders =
+          Some
+            [ for t, label in targets ->
+                { Label = TextSource.Literal(tabLabel t label)
+                  Icon = None
+                  Disabled = None } ]
+        Children = targets |> List.mapi panel }
+  |> Node.withAccessibility (
+    Some
+      { Defaults.Accessibility.tabs.Value with
+          Label = Some(Binding.Static(Some "Source representation")) }
+  )
+  |> Node.withExtraAttribute "data-fl-source" "true"

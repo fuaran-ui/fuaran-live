@@ -11,7 +11,6 @@ module Fuaran.Live.Testing.SiteViewProbes
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.UI.Types
 open Fuaran.UI.Ops
 open Fuaran.UI.Ops.Types

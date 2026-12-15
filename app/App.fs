@@ -197,6 +197,9 @@ type Model =
     RunEpoch: int
     /// The selected tab of the source-projection Output box (Phase 329).
     OutputTab: Projection.Target
+    /// The Navigator tab's own state: its cursor and the state keyed to the
+    /// focused node (Phase 3185). The Source card highlights its id-path.
+    Nav: Navigator.Model
     /// Dual-host wire-parity reports (Phase 85 surfaced in-app): the latest
     /// `rendered` result from each host iframe. None until the host reports.
     ParityTs: HostReport option
@@ -220,6 +223,8 @@ type Model =
     /// assertion. `None` means no refinement is in play and no comparison is
     /// offered.
     RefineBaseline: Refine.Baseline option
+    /// The refine pane's own state: the drafted refinement (Phase 3185).
+    Refine: Refine.Model
     /// The left column's active surface (the 2026-07-30 workspace recomposition):
     /// Conversation (prompt the model) or Editor (the Navigator's walk + property
     /// / structural editing + the refine loop). Tabs, because the two are modal
@@ -236,6 +241,9 @@ type Model =
     /// session stays `Session` above — the single source of truth every pane
     /// renders. `None` until a page-set bundle is loaded.
     Site: SiteView.Site option
+    /// The site bar's own state: the pasted bundle and the move destination
+    /// (Phase 3185).
+    SiteUi: SiteView.Model
     /// Run mode: the emission RUNNING under the bounded program loop, rather
     /// than merely rendered. `None` is Inspect — the static render, and the
     /// default. Started fresh from the session tree each time Run is entered, so
@@ -283,11 +291,15 @@ type Msg =
   // semantics live in `SiteView.step`; this only folds its result and, when the
   // live session changed, propagates it exactly like a navigator edit.
   | SiteAction of SiteView.Action
+  // The site bar's own messages (Phase 3185).
+  | SiteUi of SiteView.Msg
   // "Refine from here" (Phase 715): re-prompt with the human-EDITED tree as the
   // emission context instead of the model's last emission. Distinct from `Send`
   // because it deliberately does not resume the accumulated conversation — the
   // stale emission is dropped rather than argued with.
   | RefineFromHere of string
+  // The refine pane's own messages (Phase 3185): the draft and its submit.
+  | RefinePane of Refine.Msg
   | AgentPanels of Panels.PanelStore
   | AgentDone of Agent.AgentRunResult
   | DemoSend
@@ -297,7 +309,10 @@ type Msg =
   // The askUser elicitation surface (Phase 465 §18 in the live loop).
   | AskOpened of envelopeWire: string
   | AskResolved of elicitationId: string * outcome: ElicitationOutcome
-  | SelectOutputTab of Projection.Target
+  // The Source card's own messages (Phase 3185): a tab choice or a copy.
+  | SourceCard of ProjectionSync.Msg
+  // The Navigator tab's own messages (Phase 3185).
+  | Nav of Navigator.Msg
   // The left column's Conversation | Editor tab (2026-07-30 recomposition).
   | SelectWorkspaceTab of WorkspaceTab
   // Client-only voice input (Phase 401).
@@ -478,6 +493,26 @@ let private copyEnhanceCmd: Cmd<Msg> =
         if not (isNull (box text)) then
           effects.WriteToClipboard text
     ))
+
+// ─── the navigator host seam (Phase 3185) ────────────────────────────────────
+//
+// The navigator's views are pure `Node` trees with MVU-shaped state: a model,
+// messages, a pure update and effects as values. This shell is their runtime.
+// It holds each model, wraps each message, runs each effect as a `Cmd` after
+// the frame that drew it, and draws each view through the one helper below,
+// the same renderer route the panel and intro trees take. Nothing else in the
+// shell renders a navigator view.
+
+/// Draw a navigator view inside this Feliz shell, its messages going to
+/// `dispatch`.
+let private drawNode (dispatch: 'Msg -> unit) (node: Node<'Msg>) : ReactElement =
+  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
+
+/// Run a navigator DOM effect after React's synchronous commit (a macrotask,
+/// for the reason `mathEnhanceCmd` gives below), so it sees the frame it
+/// follows.
+let private afterPaint (effect: unit -> unit) : Cmd<'Msg> =
+  Cmd.ofEffect (fun _ -> window.setTimeout (effect, 0) |> ignore)
 
 /// A KaTeX enhancement pass – upgrades the deterministic `Math` source fallback
 /// to rendered math (idempotent, guarded). A macrotask (`setTimeout 0`) defers
@@ -788,6 +823,7 @@ let private init () : Model * Cmd<Msg> =
     Elapsed = 0
     RunEpoch = 0
     OutputTab = Projection.Target.Json
+    Nav = Navigator.init
     ParityTs = None
     ParityFs = None
     ParityFixture = None
@@ -807,6 +843,7 @@ let private init () : Model * Cmd<Msg> =
          pairEmpty)
     Asks = Map.empty
     RefineBaseline = None
+    Refine = Refine.init
     // The showcase's Navigator cross-door (`#navigator`) lands straight on the
     // Editor surface; everyone else starts in the Conversation.
     WorkspaceTab =
@@ -816,6 +853,7 @@ let private init () : Model * Cmd<Msg> =
          WorkspaceTab.Conversation)
     ConvUnseen = false
     Site = None
+    SiteUi = SiteView.init
     Run = None
     Console = Console.empty
     Contribute = Contribute.empty },
@@ -837,7 +875,7 @@ let private init () : Model * Cmd<Msg> =
 
 // ─── update – the unified loop ───────────────────────────────────────────────
 
-let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
+let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   match msg with
   | SetPrompt p -> { model with Prompt = p }, Cmd.none
   // ── run mode ──────────────────────────────────────────────────────────────
@@ -1215,7 +1253,28 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       tickCmd epoch
     else
       model, Cmd.none
-  | SelectOutputTab t -> { model with OutputTab = t }, Cmd.none
+  | SourceCard(ProjectionSync.Msg.Select t) -> { model with OutputTab = t }, Cmd.none
+  | SourceCard(ProjectionSync.Msg.Copy text) -> model, Cmd.ofEffect (fun _ -> effects.WriteToClipboard text)
+  | Nav msg ->
+    let next, effects = Navigator.update model.Session msg model.Nav
+
+    let model, cmds =
+      effects
+      |> List.fold
+        (fun (m, cmds) effect ->
+          match effect with
+          | Navigator.Effect.Edited session ->
+            let m, cmd = update (NavigatorEdit session) m
+            m, cmd :: cmds
+          | Navigator.Effect.Site siteMsg ->
+            let m, cmd = update (SiteUi siteMsg) m
+            m, cmd :: cmds
+          | Navigator.Effect.DownloadLog ->
+            let session = m.Session
+            m, Cmd.ofEffect (fun _ -> Navigator.downloadLog session) :: cmds)
+        ({ model with Nav = next }, [])
+
+    model, Cmd.batch (List.rev cmds)
   | SelectWorkspaceTab t ->
     { model with
         WorkspaceTab = t
@@ -1363,6 +1422,22 @@ let private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   // The baseline is captured BEFORE the run starts, from the session the run is
   // about to be given, so the later comparison is against the exact bytes that
   // were sent.
+  | SiteUi msg ->
+    let next, action = SiteView.update msg model.SiteUi
+    let model = { model with SiteUi = next }
+
+    match action with
+    | Some action -> update (SiteAction action) model
+    | None -> model, Cmd.none
+  | RefinePane msg ->
+    let next, sent =
+      Refine.update model.KeyPresent model.AgentRunning model.Session.Tree.IsSome msg model.Refine
+
+    let model = { model with Refine = next }
+
+    match sent with
+    | Some prompt -> update (RefineFromHere prompt) model
+    | None -> model, Cmd.none
   | RefineFromHere prompt ->
     if model.AgentRunning || prompt.Trim() = "" || Option.isNone model.Session.Tree then
       model, Cmd.none
@@ -2589,13 +2664,13 @@ let private editorPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
   Html.div
     [ prop.id "navigator"
       prop.children
-        [ Refine.below
-            (Navigator.view model.Site model.Session (NavigatorEdit >> dispatch) (SiteAction >> dispatch))
-            model.Session
-            model.RefineBaseline
-            model.AgentRunning
-            model.KeyPresent
-            (RefineFromHere >> dispatch)
+        [ Html.div
+            [ prop.className "fl-nav-loop"
+              prop.children
+                [ Navigator.view model.Nav model.Site model.SiteUi model.Session
+                  |> drawNode (Nav >> dispatch)
+                  Refine.view model.Refine model.Session model.RefineBaseline model.AgentRunning model.KeyPresent
+                  |> drawNode (RefinePane >> dispatch) ] ]
           // Phase 718 — the other half of the cross-link. The showcase's
           // Navigator page is the same walk on a canned tree with no key,
           // which is the better first look.
@@ -2610,7 +2685,11 @@ let private editorPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
 /// one tab at a time, cursor-synced to the Editor's walk. Supersedes the
 /// Inspector and Output disclosures.
 let private sourcePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  ProjectionSync.SourceCard (Session.canonicalWire model.Session) model.OutputTab (SelectOutputTab >> dispatch)
+  ProjectionSync.view
+    (Session.canonicalWire model.Session)
+    model.OutputTab
+    (Navigator.cursorPath model.Nav model.Session)
+  |> drawNode (SourceCard >> dispatch)
 
 /// The Console pane: the shipped in-page introspection surface, driven from the
 /// page instead of from a DevTools global. It sits with the other developer
@@ -2751,15 +2830,18 @@ let probeEmptyModel () : Model =
     Elapsed = 0
     RunEpoch = 0
     OutputTab = Projection.Target.Json
+    Nav = Navigator.init
     ParityTs = None
     ParityFs = None
     ParityFixture = None
     Pair = pairEmpty
     Asks = Map.empty
     RefineBaseline = None
+    Refine = Refine.init
     WorkspaceTab = WorkspaceTab.Conversation
     ConvUnseen = false
     Site = None
+    SiteUi = SiteView.init
     Run = None
     Console = Console.empty
     Contribute = Contribute.empty }
@@ -2924,7 +3006,37 @@ let private hasMountRoot (_id: string) : bool = jsNative
 // narrows the window.
 Byok.scrubOnUnload (fun () -> keyStores |> Map.iter (fun _ store -> store.Clear()))
 
+/// The navigator's two after-paint effects. The Source card keeps its
+/// highlight in view after any frame that moved it (a new cursor path, a new
+/// open tab or a new tree). The Editor re-applies the preview outline after
+/// every frame it is shown in, because the preview re-creates its elements on
+/// a tree change and an outline is a class on one of them.
+let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
+  let next, cmd = update msg model
+
+  let moved =
+    Navigator.cursorPath next.Nav next.Session
+    <> Navigator.cursorPath model.Nav model.Session
+    || next.OutputTab <> model.OutputTab
+    || not (LanguagePrimitives.PhysicalEquality next.Session.Tree model.Session.Tree)
+
+  let reveal =
+    if moved then
+      [ afterPaint ProjectionSync.revealHighlight ]
+    else
+      []
+
+  let outline =
+    if next.WorkspaceTab = WorkspaceTab.Editor then
+      [ afterPaint (fun () -> Navigator.highlightFocus next.Nav next.Session) ]
+    else
+      []
+
+  match reveal @ outline with
+  | [] -> next, cmd
+  | effects -> next, Cmd.batch (cmd :: effects)
+
 if hasMountRoot "fuaran-live-fs-root" then
-  Program.mkProgram init update view
+  Program.mkProgram init updateRevealing view
   |> Program.withReactSynchronous "fuaran-live-fs-root"
   |> Program.run

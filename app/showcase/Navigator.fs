@@ -45,12 +45,11 @@ module Fuaran.Showcase.Navigator
 // ============================================================================
 
 open Fable.Core
-open Feliz
 open Fuaran.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
+open Fuaran.UI.MVU
 open Fuaran.UI.Ops.Types
 
 module Introspect = Fuaran.UI.Ops.Introspect
@@ -234,7 +233,98 @@ let private maxOps = List.length fullLog
 let private logAfter (n: int) : TreeOp<unit> list =
   fullLog |> List.truncate (max 0 (min maxOps n))
 
-// ─── highlight the focused node in the live preview ──────────────────────────
+// ─── the page's state ────────────────────────────────────────────────────────
+
+/// `Done` is how many guided steps have run (0 = nothing yet); free play begins
+/// once every step has. `LogPos` is how many ops of the log are applied, held
+/// SEPARATELY on purpose: the guided sequence's positions are not monotonic (it
+/// applies two ops then undoes one), so stepping the rail backwards would not
+/// undo the log. Free play scrubs `LogPos` directly.
+type private Model =
+  { Done: int
+    LogPos: int
+    Cursor: Cursor.NavCursor }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | RunStep
+  | Reset
+  | Walk of string
+  | Jump of string
+  | LogBack
+  | LogForward
+  | NoOp
+
+/// The one DOM effect: outline the focused node in the page's preview.
+[<RequireQualifiedAccess>]
+type private NavEffect = Outline of nodeId: string
+
+let private treeOf (model: Model) : Node<unit> = treeAfter (logAfter model.LogPos)
+
+let private liveOf (model: Model) : Node<unit> * Cursor.NavCursor =
+  let tree = treeOf model
+  tree, Cursor.reresolve tree (Some model.Cursor)
+
+let private focusOf (model: Model) : string =
+  let tree, live = liveOf model
+  Cursor.focusedId live |> Option.map Cursor.idText |> Option.defaultValue tree.Id
+
+/// Every step re-outlines: the cursor or the tree may have moved, and the
+/// preview's elements are what carry the ids.
+let private outlined (model: Model) : Model * Step<Msg, NavEffect> list =
+  model, [ Do(NavEffect.Outline(focusOf model)) ]
+
+let private initial: Model =
+  { Done = 0
+    LogPos = 0
+    Cursor = Cursor.atRoot baseTree }
+
+let private init (_flags: string) : Model * Step<Msg, NavEffect> list = outlined initial
+
+let private motion (name: string) : Node<unit> -> Cursor.NavCursor -> Cursor.NavCursor =
+  match name with
+  | "prev" -> Cursor.prev
+  | "parent" -> Cursor.parent
+  | "first-child" -> Cursor.firstChild
+  | _ -> Cursor.next
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, NavEffect> list =
+  let tree, live = liveOf model
+
+  match msg with
+  | Msg.RunStep when model.Done < stepCount ->
+    let s = steps[model.Done]
+
+    let next =
+      match s.Action with
+      | Move f -> f tree live
+      | _ -> Cursor.jumpToText tree live s.At
+
+    outlined
+      { Done = model.Done + 1
+        LogPos = s.LogAt
+        Cursor = next }
+  | Msg.RunStep -> model, []
+  | Msg.Reset -> outlined initial
+  | Msg.Walk name ->
+    outlined
+      { model with
+          Cursor = motion name tree live }
+  | Msg.Jump id ->
+    outlined
+      { model with
+          Cursor = Cursor.jumpToText tree live id }
+  | Msg.LogBack ->
+    outlined
+      { model with
+          LogPos = max 0 (model.LogPos - 1) }
+  | Msg.LogForward ->
+    outlined
+      { model with
+          LogPos = min maxOps (model.LogPos + 1) }
+  | Msg.NoOp -> model, []
+
+// ─── the outline in the live preview (an effect, after paint) ────────────────
 
 /// Outline the rendered element the cursor is on, via the `data-fuaran-node-id`
 /// attribute the renderer already emits. Scoped to this page's preview so the
@@ -242,7 +332,7 @@ let private logAfter (n: int) : TreeOp<unit> list =
 /// element is normal, not an error.
 [<Emit("""(function(id){
   try {
-    var scope = document.querySelector('.nv-preview');
+    var scope = document.querySelector('[data-nv-preview]');
     if (!scope) { return false; }
     var all = scope.querySelectorAll('[data-fuaran-node-id]');
     for (var i = 0; i < all.length; i++) { all[i].classList.remove('nv-focus'); }
@@ -257,224 +347,207 @@ let private logAfter (n: int) : TreeOp<unit> list =
 })($0)""")>]
 let private highlight (nodeId: string) : bool = jsNative
 
+// Two animation frames: the first lands after React commits the stage, the
+// second after the browser has laid it out.
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
+
+let private handle (eff: NavEffect) : Handled<Msg> =
+  match eff with
+  | NavEffect.Outline id ->
+    { Invocation =
+        { Kind = "navigator/outline"
+          Args = Some id
+          Destination = Local }
+      Perform = fun _ -> Signal(fun () -> afterPaint (fun () -> highlight id |> ignore)) }
+
 // ─── the three source projections ────────────────────────────────────────────
 
 /// The three the feature is FOR — "walk the tree, watch the source in three
 /// languages". The Rosetta page projects all nine; three is the number that
 /// still reads as code beside a walk rather than as a wall.
 let private shownTargets =
-  [ Projection.Target.TypeScript, "TypeScript"
-    Projection.Target.Python, "Python"
-    Projection.Target.FSharp, "F#" ]
+  [ Projection.Target.TypeScript, "TypeScript", "ts"
+    Projection.Target.Python, "Python", "py"
+    Projection.Target.FSharp, "F#", "fs" ]
 
-let private projectionPane (target: Projection.Target) (label: string) (wire: string) (idPath: string list) =
+let private text (id: string) (attr: string) (body: string) : Node<Msg> =
+  Fuaran.text id body |> Node.withExtraAttribute attr "true"
+
+/// One projection pane: the projected text as three runs, the middle one the
+/// construct the cursor's node maps to.
+let private projectionPane
+  (target: Projection.Target)
+  (label: string)
+  (key: string)
+  (wire: string)
+  (idPath: string list)
+  : Node<Msg> =
   let projected = Projection.projectSpans target wire
+  let pid (part: string) = "nvp-proj-" + key + "-" + part
 
-  let head, hit, tail =
+  let code =
     match Projection.spanForPath projected idPath with
     | Some span ->
-      projected.Text.Substring(0, span.Start),
-      projected.Text.Substring(span.Start, span.Length),
-      projected.Text.Substring(span.Start + span.Length)
-    | None -> projected.Text, "", ""
+      [ Fuaran.text (pid "head") (projected.Text.Substring(0, span.Start))
+        text (pid "hit") "data-nv-proj-hit" (projected.Text.Substring(span.Start, span.Length))
+        Fuaran.text (pid "tail") (projected.Text.Substring(span.Start + span.Length)) ]
+    | None -> [ Fuaran.text (pid "all") projected.Text ]
 
-  Html.div
-    [ prop.className "nv-proj"
-      prop.children
-        [ Html.div [ prop.className "nv-proj-lang"; prop.text label ]
-          Html.pre
-            [ prop.className "nv-proj-code"
-              prop.children
-                [ Html.text head
-                  if hit <> "" then
-                    Html.mark [ prop.className "nv-proj-hit"; prop.text hit ]
-                  Html.text tail ] ] ] ]
+  Fuaran.box
+    (pid "pane")
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 4)
+        Children =
+          [ text (pid "lang") "data-nv-proj-lang" label
+            Fuaran.box (pid "code") { Defaults.box with Children = code }
+            |> Node.withExtraAttribute "data-nv-proj-code" "true" ] }
 
 // ─── the page ────────────────────────────────────────────────────────────────
 
-let private renderTree (n: Node<unit>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty ignore n |> Rendered.toReact
+let private button (id: string) (label: string) (enabled: bool) (msg: Msg) : Node<Msg> =
+  Fuaran.secondaryButton
+    id
+    { Defaults.button with
+        Label = TextSource.Literal label
+        Disabled = (if enabled then None else Some(Binding.Static(Some true)))
+        OnClick = Action.dispatch msg }
 
-[<ReactComponent>]
-let private NavigatorView () : ReactElement =
-  // `done_` is how many guided steps have run (0 = nothing yet); free play
-  // begins once every step has. `logPos` is how many ops of the log are applied,
-  // and it is held SEPARATELY on purpose: the guided sequence's positions are
-  // not monotonic (it applies two ops then undoes one), so stepping the rail
-  // backwards would not undo the log. Free play scrubs `logPos` directly.
-  let done_, setDone = React.useState 0
-  let logPos, setLogPos = React.useState 0
-  let cursor, setCursor = React.useState (Cursor.atRoot baseTree)
+let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 8)
+        Children = children }
 
-  let ops = logAfter logPos
-  let tree = treeAfter ops
-  let live = Cursor.reresolve tree (Some cursor)
+let private column (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Children = children }
 
-  let focus =
-    Cursor.focusedId live |> Option.map Cursor.idText |> Option.defaultValue tree.Id
+/// `StepAction` carries a function in `Move`, so it has no structural equality —
+/// ask by pattern, not by `=`.
+let private isProject (s: Step) =
+  match s.Action with
+  | Project -> true
+  | _ -> false
 
+/// What the current (or last-run) step emitted.
+let private emittedPanel (lastStep: Step option) : Node<Msg> =
+  let body =
+    match lastStep with
+    | None ->
+      text "nvp-emit-none" "data-nv-emit-none" "Nothing yet — run the first step. The cursor starts on the root."
+    | Some s ->
+      match s.Action with
+      | Move _ ->
+        text
+          "nvp-emit-none"
+          "data-nv-emit-none"
+          "No op. A walk changes where you are looking, not what is there — the cursor is a projection over the tree, so there is nothing to emit and this panel says so rather than inventing something."
+      | Undo ->
+        text
+          "nvp-emit-none"
+          "data-nv-emit-none"
+          "No op. Undo replays the log from the base tree to the earlier position; the dropped op is simply not applied. The log is the truth, so undo needs no inverse."
+      | Project -> text "nvp-emit-none" "data-nv-emit-none" "No op. Projecting reads the tree; it never writes to it."
+      | Emit op ->
+        Fuaran.codeBlockSpec
+          "nvp-emit-code"
+          { Defaults.codeBlock with
+              Language = "json"
+              Code = CJson.encodeOp op }
+
+  Exhibit.panelTree "nvp-emit" "What you did, as data" "" [ body ]
+
+/// The guided rail: each step, marked done, now, or to come.
+let private rail (model: Model) : Node<Msg> =
+  column
+    "nvp-rail"
+    [ for i in 0 .. stepCount - 1 ->
+        let s = steps[i]
+
+        let state =
+          if i < model.Done then "done"
+          elif i = model.Done then "now"
+          else "todo"
+
+        Fuaran.box
+          (sprintf "nvp-step-%d" i)
+          { Defaults.box with
+              Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 2)
+              Children =
+                [ text (sprintf "nvp-step-title-%d" i) "data-nv-step-title" (sprintf "%d. %s" (i + 1) s.Title)
+                  Fuaran.text (sprintf "nvp-step-say-%d" i) s.Say ] }
+        |> Node.withExtraAttribute "data-nv-step" state ]
+
+let private view (model: Model) : TreeView<Msg> =
+  let tree, live = liveOf model
+  let ops = logAfter model.LogPos
+  let focus = focusOf model
   let idx, total = Cursor.position tree live
-  let freePlay = done_ >= stepCount
-
-  // Keep the in-place outline on the node the cursor is on. Re-run whenever the
-  // cursor or the tree moves — the rendered DOM is what carries the ids.
-  React.useEffect ((fun () -> highlight focus |> ignore), [| box focus; box (List.length ops) |])
-
-  let move (f: Node<unit> -> Cursor.NavCursor -> Cursor.NavCursor) : unit = setCursor (f tree live)
-
-  let runStep () : unit =
-    if done_ < stepCount then
-      let s = steps[done_]
-
-      let next =
-        match s.Action with
-        | Move f -> f tree live
-        | _ -> Cursor.jumpToText tree live s.At
-
-      setCursor next
-      setLogPos s.LogAt
-      setDone (done_ + 1)
-
-  let reset () : unit =
-    setDone 0
-    setLogPos 0
-    setCursor (Cursor.atRoot baseTree)
-
-  // ── what the current (or last-run) step emitted ──
-  let lastStep = if done_ = 0 then None else Some steps[done_ - 1]
-
-  let emittedPanel =
-    let body =
-      match lastStep with
-      | None ->
-        Html.p
-          [ prop.className "nv-emit-none"
-            prop.text "Nothing yet — run the first step. The cursor starts on the root." ]
-      | Some s ->
-        match s.Action with
-        | Move _ ->
-          Html.p
-            [ prop.className "nv-emit-none"
-              prop.text
-                "No op. A walk changes where you are looking, not what is there — the cursor is a projection over the tree, so there is nothing to emit and this panel says so rather than inventing something." ]
-        | Undo ->
-          Html.p
-            [ prop.className "nv-emit-none"
-              prop.text
-                "No op. Undo replays the log from the base tree to the earlier position; the dropped op is simply not applied. The log is the truth, so undo needs no inverse." ]
-        | Project ->
-          Html.p
-            [ prop.className "nv-emit-none"
-              prop.text "No op. Projecting reads the tree; it never writes to it." ]
-        | Emit op ->
-          Html.pre
-            [ prop.className "nv-emit-code"
-              prop.children [ Html.code [ prop.text (CJson.encodeOp op) ] ] ]
-
-    Html.div
-      [ prop.className "nv-emit"
-        prop.children
-          [ Html.div [ prop.className "nv-emit-head"; prop.text "What you did, as data" ]
-            body ] ]
-
-  // ── the guided rail ──
-  let rail =
-    Html.ol
-      [ prop.className "nv-rail"
-        prop.children
-          [ for i in 0 .. stepCount - 1 ->
-              let s = steps[i]
-
-              let state =
-                if i < done_ then "nv-step nv-step-done"
-                elif i = done_ then "nv-step nv-step-now"
-                else "nv-step"
-
-              Html.li
-                [ prop.className state
-                  prop.children
-                    [ Html.div [ prop.className "nv-step-title"; prop.text (sprintf "%d. %s" (i + 1) s.Title) ]
-                      Html.p [ prop.className "nv-step-say"; prop.text s.Say ] ] ] ] ]
+  let freePlay = model.Done >= stepCount
+  let lastStep = if model.Done = 0 then None else Some steps[model.Done - 1]
 
   let controls =
-    Html.div
-      [ prop.className "nv-controls"
-        prop.children
-          [ if not freePlay then
-              Html.button
-                [ prop.className "nv-btn nv-btn-primary"
-                  prop.onClick (fun _ -> runStep ())
-                  prop.text (sprintf "Run step %d — %s" (done_ + 1) steps[done_].Title) ]
-            else
-              Html.span [ prop.className "nv-freeplay"; prop.text "Free play — the tree is yours." ]
-            Html.button
-              [ prop.className "nv-btn"
-                prop.onClick (fun _ -> reset ())
-                prop.text "Start over" ] ] ]
+    row
+      "nvp-controls"
+      [ if not freePlay then
+          Fuaran.primaryButton
+            "nvp-run"
+            { Defaults.button with
+                Label = TextSource.Literal(sprintf "Run step %d — %s" (model.Done + 1) steps[model.Done].Title)
+                OnClick = Action.dispatch Msg.RunStep }
+        else
+          text "nvp-freeplay" "data-nv-freeplay" "Free play — the tree is yours."
+        button "nvp-reset" "Start over" true Msg.Reset ]
 
-  // ── free-play controls: the walk, the two edits, undo ──
+  // Free play: the walk, the two edits, undo.
   let freeControls =
-    Html.div
-      [ prop.className "nv-free"
-        prop.children
-          [ Html.div
-              [ prop.className "nv-free-group"
-                prop.children
-                  [ Html.span [ prop.className "nv-free-label"; prop.text "Walk" ]
-                    Html.button
-                      [ prop.className "nv-btn"
-                        prop.onClick (fun _ -> move Cursor.prev)
-                        prop.text "◀ prev" ]
-                    Html.button
-                      [ prop.className "nv-btn"
-                        prop.onClick (fun _ -> move Cursor.next)
-                        prop.text "next ▶" ]
-                    Html.button
-                      [ prop.className "nv-btn"
-                        prop.onClick (fun _ -> move Cursor.parent)
-                        prop.text "▲ parent" ]
-                    Html.button
-                      [ prop.className "nv-btn"
-                        prop.onClick (fun _ -> move Cursor.firstChild)
-                        prop.text "▼ first child" ] ] ]
-            Html.div
-              [ prop.className "nv-free-group"
-                prop.children
-                  [ Html.span [ prop.className "nv-free-label"; prop.text "Log" ]
-                    Html.button
-                      [ prop.className "nv-btn"
-                        prop.disabled (logPos <= 0)
-                        prop.onClick (fun _ -> setLogPos (max 0 (logPos - 1)))
-                        prop.text "← undo" ]
-                    Html.button
-                      [ prop.className "nv-btn"
-                        prop.disabled (logPos >= maxOps)
-                        prop.onClick (fun _ -> setLogPos (min maxOps (logPos + 1)))
-                        prop.text "redo →" ]
-                    Html.span
-                      [ prop.className "nv-free-count"
-                        prop.text (
-                          sprintf "%d op%s applied" (List.length ops) (if List.length ops = 1 then "" else "s")
-                        ) ] ] ] ] ]
+    column
+      "nvp-free"
+      [ row
+          "nvp-free-walk"
+          [ text "nvp-free-walk-label" "data-nv-free-label" "Walk"
+            button "nvp-prev" "◀ prev" true (Msg.Walk "prev")
+            button "nvp-next" "next ▶" true (Msg.Walk "next")
+            button "nvp-parent" "▲ parent" true (Msg.Walk "parent")
+            button "nvp-first-child" "▼ first child" true (Msg.Walk "first-child") ]
+        row
+          "nvp-free-log"
+          [ text "nvp-free-log-label" "data-nv-free-label" "Log"
+            button "nvp-undo" "← undo" (model.LogPos > 0) Msg.LogBack
+            button "nvp-redo" "redo →" (model.LogPos < maxOps) Msg.LogForward
+            text
+              "nvp-free-count"
+              "data-nv-free-count"
+              (sprintf "%d op%s applied" (List.length ops) (if List.length ops = 1 then "" else "s")) ] ]
 
-  // ── breadcrumb + position readout ──
+  // The breadcrumb + position readout.
   let breadcrumb =
-    Html.div
-      [ prop.className "nv-crumbs"
-        // Concatenated rather than a comprehension with a trailing element: an
-        // `Html.span` sitting after a `for … ->` in the same list literal parses
-        // without complaint and renders nothing (caught in the browser, not by
-        // the compiler).
-        prop.children (
-          [ for id in live.Path ->
-              let text = Cursor.idText id
+    row
+      "nvp-crumbs"
+      ([ for id in live.Path ->
+           let label = Cursor.idText id
 
-              Html.button
-                [ prop.className (if text = focus then "nv-crumb nv-crumb-on" else "nv-crumb")
-                  prop.onClick (fun _ -> setCursor (Cursor.jumpTo tree live id))
-                  prop.text text ] ]
-          @ [ Html.span [ prop.className "nv-pos"; prop.text (sprintf "node %d of %d" idx total) ] ]
-        ) ]
+           (if label = focus then
+              Fuaran.primaryButton
+            else
+              Fuaran.tertiaryButton)
+             ("nvp-crumb-" + label)
+             { Defaults.button with
+                 Label = TextSource.Literal label
+                 OnClick = Action.dispatch (Msg.Jump label) } ]
+       @ [ text "nvp-pos" "data-nv-pos" (sprintf "node %d of %d" idx total) ])
+
+  let preview =
+    Fuaran.box
+      "nvp-preview"
+      { Defaults.box with
+          Children = [ tree |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+    |> Node.withExtraAttribute "data-nv-preview" "true"
 
   let nodePanel =
     let json =
@@ -482,92 +555,83 @@ let private NavigatorView () : ReactElement =
       |> Option.map CJson.encodeNode
       |> Option.defaultValue "{}"
 
-    Html.div
-      [ prop.className "nv-node"
-        prop.children
-          [ Html.div [ prop.className "nv-node-head"; prop.text "The focused node, as wire JSON" ]
-            Html.pre
-              [ prop.className "nv-node-code"
-                prop.children [ Html.code [ prop.text json ] ] ] ] ]
+    Exhibit.panelTree
+      "nvp-node"
+      "The focused node, as wire JSON"
+      ""
+      [ Fuaran.codeBlockSpec
+          "nvp-node-code"
+          { Defaults.codeBlock with
+              Language = "json"
+              Code = json } ]
 
   let projections =
     let wire = CJson.encodeNode tree
 
-    Html.div
-      [ prop.className "nv-projs"
-        prop.children
-          [ Html.div
-              [ prop.className "nv-projs-head"
-                prop.text "The same tree as source, in three host languages — following the cursor" ]
-            Html.div
-              [ prop.className "nv-projs-row"
-                prop.children [ for t, label in shownTargets -> projectionPane t label wire (Cursor.pathText live) ] ] ] ]
-
-  // `StepAction` carries a function in `Move`, so it has no structural equality —
-  // ask by pattern, not by `=`.
-  let isProject (s: Step) =
-    match s.Action with
-    | Project -> true
-    | _ -> false
+    Exhibit.panelTree
+      "nvp-projs"
+      "The same tree as source, in three host languages — following the cursor"
+      ""
+      [ Fuaran.box
+          "nvp-projs-row"
+          { Defaults.box with
+              Layout = BoxLayout.Grid(3, Some "repeat(3, minmax(0, 1fr))", Some 12)
+              Children = [ for t, label, key in shownTargets -> projectionPane t label key wire (Cursor.pathText live) ] }
+        |> Node.withExtraAttribute "data-nv-projs-row" "true" ]
 
   let showProjections = freePlay || (lastStep |> Option.exists isProject)
 
   let handoff =
-    Html.div
-      [ prop.className "nv-handoff"
-        prop.children
-          [ Html.h2 [ prop.text "Now do it to an app you just made" ]
-            Html.p
-              [ prop.text
-                  "This tree was canned so the page needs no key. The playground's Navigator is the same walk over an app a model just emitted for you — and it adds what genuinely needs a live session: a property panel DERIVED from the schema (every field of every kind, validator-gated on commit), a structural palette that inserts, moves and removes nodes, an accessibility walk, and re-prompting from wherever the cursor is." ]
-            Html.a
-              [ prop.className "nv-door"
-                prop.href (Pillars.playgroundOrigin + "#navigator")
-                prop.text "Open the Navigator in the playground →" ] ] ]
+    Exhibit.panelTree
+      "nvp-handoff"
+      "Now do it to an app you just made"
+      "This tree was canned so the page needs no key. The playground's Navigator is the same walk over an app a model just emitted for you — and it adds what genuinely needs a live session: a property panel DERIVED from the schema (every field of every kind, validator-gated on commit), a structural palette that inserts, moves and removes nodes, an accessibility walk, and re-prompting from wherever the cursor is."
+      [ Fuaran.link "nvp-door" (Pillars.playgroundOrigin + "#navigator") "Open the Navigator in the playground →" ]
 
-  let honesty =
-    Exhibit.honesty
-      "What is real here"
-      [ Html.li
-          [ prop.text
-              "The cursor, the two edits, undo and the projections all run the shipped substrate compiled into this page: the traversal surface for the walk, the apply engine for every edit, the canonical encoder for every byte shown, and the source projector for the three panes." ]
-        Html.li
-          [ prop.text
-              "Nothing here edits a tree by hand. Both edits are UpdateProp ops addressed by id; the values are coerced by each field's own spec, not by this page." ]
-        Html.li
-          [ prop.text
-              "Undo replays the log from the base tree rather than applying an inverse — which is why it cannot drift from the log it is scrubbing." ]
-        Html.li
-          [ prop.text
-              "The tree is canned and the edit set is fixed at two, because this page takes no key and calls nothing. The schema-derived property panel over every field, the structural insert/move/remove palette and the accessibility walk are the playground's, and are not reproduced here." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "Walking a structure a machine can read, and changing it by naming ids rather than pointing at pixels, is the "
-                Html.a [ prop.href "#/pillar/machine"; prop.text "machine-can-see-the-UI" ]
-                Html.text " story at its most direct." ] ] ]
+  let stage =
+    Fuaran.box
+      "nvp-stage"
+      { Defaults.box with
+          Layout = BoxLayout.Grid(2, Some "minmax(0, 3fr) minmax(0, 2fr)", Some 16)
+          Children =
+            [ column
+                "nvp-left"
+                [ breadcrumb
+                  preview
+                  if freePlay then
+                    freeControls ]
+              column "nvp-right" [ emittedPanel lastStep; nodePanel ] ] }
+    |> Node.withExtraAttribute "data-nv-stage" "true"
 
-  Exhibit.frame
-    "nv"
+  Exhibit.frameTree
+    "navigator"
     "The Navigator"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-navigator"
       "Edit a running app through its own wire format. Walk it with a cursor, retitle a button, resize a heading, undo — and watch each action turn into the operation it actually is, in canonical bytes. No key, no server: the tree is right here.")
-    [ rail
+    [ rail model
       controls
-      Html.div
-        [ prop.className "nv-stage"
-          prop.children
-            [ Html.div
-                [ prop.className "nv-left"
-                  prop.children
-                    [ breadcrumb
-                      Html.div [ prop.className "nv-preview"; prop.children [ renderTree tree ] ]
-                      if freePlay then
-                        freeControls ] ]
-              Html.div [ prop.className "nv-right"; prop.children [ emittedPanel; nodePanel ] ] ] ]
+      stage
       if showProjections then
         projections
       handoff ]
-    honesty
+    (Exhibit.honestyMarkdownTree
+      "px-honesty-navigator"
+      "What is real here"
+      [ "The cursor, the two edits, undo and the projections all run the shipped substrate compiled into this page: the traversal surface for the walk, the apply engine for every edit, the canonical encoder for every byte shown, and the source projector for the three panes."
+        "Nothing here edits a tree by hand. Both edits are UpdateProp ops addressed by id; the values are coerced by each field's own spec, not by this page."
+        "Undo replays the log from the base tree rather than applying an inverse — which is why it cannot drift from the log it is scrubbing."
+        "The tree is canned and the edit set is fixed at two, because this page takes no key and calls nothing. The schema-derived property panel over every field, the structural insert/move/remove palette and the accessibility walk are the playground's, and are not reproduced here."
+        "Walking a structure a machine can read, and changing it by naming ids rather than pointing at pixels, is the [machine-can-see-the-UI](#/pillar/machine) story at its most direct." ])
+  |> TreeView.ofTree
 
-let page: ReactElement = NavigatorView()
+let private componentSpec: Component<string, Model, Msg, NavEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

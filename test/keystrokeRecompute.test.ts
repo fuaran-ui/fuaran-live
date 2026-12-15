@@ -5,9 +5,9 @@
 // three surfaces that used to re-derive their content on every one of those
 // renders, exactly as the page composes them:
 //
-//   • the Source card (`ProjectionSync.SourceCard`, fed the session's wire),
+//   • the Source card (`ProjectionSync.view`, fed the session's wire),
 //   • the refine loop beneath the Editor, after a refinement came back, so its
-//     comparison readout is showing (`Refine.below`),
+//     comparison readout is showing (`Refine.view`),
 //   • the host-fidelity preview inside its collapsed "More tools" disclosure
 //     (`Disclosure.ToolDetails`, as the page builds it).
 //
@@ -45,7 +45,9 @@ const fableModules = resolve(out, 'fable_modules');
 
 /** The versioned package folder Fable emitted for `id` (e.g. `<id>.0.93.0`). */
 const pkg = (id: string): string => {
-  const hit = readdirSync(fableModules).find((d) => d.startsWith(id + '.'));
+  const hit = readdirSync(fableModules).find(
+    (d) => d.startsWith(id + '.') && /\d/.test(d.charAt(id.length + 1)),
+  );
   if (!hit) {
     throw new Error(`no Fable output folder for ${id} under ${fableModules}`);
   }
@@ -107,6 +109,14 @@ async function harness() {
   const D: any = await import('../app/output/Disclosure.js');
   // @ts-expect-error untyped Fable output
   const P: any = await import('../app/output/Projection.js');
+  // The Source card and the refine pane are pure Fuaran views (Phase 3185);
+  // the page draws them through the renderer, so this harness does too.
+  const Render: any = await import(resolve(pkg('Fuaran.UI.Renderer'), 'Render.fs.js'));
+  const Sources: any = await import(
+    resolve(pkg('Fuaran.UI.Renderer.Core'), 'BindingResolver.fs.js')
+  );
+  const FsList: any = await import(resolve(pkg('fable-library-js'), 'List.js'));
+  const draw = (node: unknown) => Render.renderWithSources(Sources.empty, () => {}, node);
 
   const ingest = (s: unknown, json: string) => {
     const r = SP.ingestResult(s, fence(json));
@@ -132,12 +142,8 @@ async function harness() {
       createElement(
         'div',
         null,
-        createElement(PS.SourceCard, {
-          wire: Sess.canonicalWire(s),
-          active,
-          onSelect: () => {},
-        }),
-        R.below(createElement('span'), s, baseline, false, true, () => {}),
+        draw(PS.view(Sess.canonicalWire(s), active, FsList.empty())),
+        draw(R.view(R.init, s, baseline, false, true)),
         createElement(D.ToolDetails, {
           title: 'Host fidelity',
           openByDefault: toolOpen,

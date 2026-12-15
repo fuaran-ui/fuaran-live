@@ -167,6 +167,9 @@ let private agentReadableManifest: ChildManifest =
       pageKind "agent-readable/read-page" Shape.Call false [ "read" ]
       pageKind "agent-readable/registration" Shape.Stream false [ "registered" ] ]
 
+let private navigatorManifest: ChildManifest =
+  pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
+
 /// Evaluation is a shell destination, not a gallery page, so its manifest is
 /// registered beside the gallery's (`childManifests`) rather than in `pages`.
 let private evaluationManifest: ChildManifest =
@@ -421,7 +424,7 @@ let pages: Page list =
       None
       false
       "Edit a running app through its own wire format: walk it with a cursor, retitle a button, resize a heading, undo — and watch each action turn into the operation it actually is, in canonical bytes."
-      (legacy (fun () -> importValueDynamic Navigator.page))
+      (child navigatorManifest (fun () -> importValueDynamic Navigator.childBody))
     page
       "agent-readable"
       "The Agent-Readable Page"

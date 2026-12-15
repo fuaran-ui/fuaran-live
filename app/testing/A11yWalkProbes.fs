@@ -10,7 +10,6 @@ module Fuaran.Live.Testing.A11yWalkProbes
 // ============================================================================
 
 open Fable.Core
-open Feliz
 open Fuaran.UI.Types
 
 module Introspect = Fuaran.UI.Ops.Introspect

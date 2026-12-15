@@ -172,7 +172,8 @@ let totalSteps (m: CurveMethod) : Transform list =
         [],
         [ { Name = "kg"
             Fn = AggFn.Sum
-            Of = "kg" } ]
+            Of = "kg"
+            Weight = None } ]
       ) ]
 
 /// The chart's pipeline: the curve read at every sampled hour.

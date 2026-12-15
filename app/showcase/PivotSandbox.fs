@@ -98,10 +98,12 @@ let palette: Step list =
             [ "region" ],
             [ { Name = "revenue"
                 Fn = AggFn.Sum
-                Of = "revenue" }
+                Of = "revenue"
+                Weight = None }
               { Name = "units"
                 Fn = AggFn.Sum
-                Of = "units" } ]
+                Of = "units"
+                Weight = None } ]
           ) ] }
     { Id = "pivot"
       Label = "Pivot: quarters across, revenue summed"

@@ -26,24 +26,25 @@
 //  would have pinned a name that merely looked right, and nothing in this repo
 //  would have objected. See the `## Dependencies` section of `CLAUDE.md`.
 //
-//  REGISTRY EVIDENCE (re-checked 2026-12-14, Phase 3183, against the public flat-container
+//  REGISTRY EVIDENCE (re-checked 2026-12-15, Phase 3186, against the public flat-container
 //  index; recorded here rather than fetched by the test, which stays offline
 //  and deterministic). Every id+version below was served:
-//    Fuaran.UI 0.118.0 · Fuaran.UI.Renderer 0.118.0 · Fuaran.UI.Ops 0.118.0
-//    Fuaran.UI.Renderer.Feliz 0.118.0 · Fuaran.UI.MVU 0.118.0
-//    Fuaran.UI.OpStream.Abstractions 0.118.0 · Fuaran.UI.OpStream.Replay 0.118.0
-//    Fuaran.UI.ServerDriven 0.118.0 · Fuaran.UI.Program 0.118.0
-//    Fuaran.UI.AiWire 0.118.0 (one version with the family since Phase 2079)
+//    Fuaran.UI 0.119.0 · Fuaran.UI.Renderer 0.119.0 · Fuaran.UI.Ops 0.119.0
+//    Fuaran.UI.Renderer.Feliz 0.119.0 · Fuaran.UI.MVU 0.119.0
+//    Fuaran.UI.OpStream.Abstractions 0.119.0 · Fuaran.UI.OpStream.Replay 0.119.0
+//    Fuaran.UI.ServerDriven 0.119.0 · Fuaran.UI.Program 0.119.0
+//    Fuaran.UI.AiWire 0.119.0 (one version with the family since Phase 2079)
 //    Fuaran.UI.StyleObserver.Abstractions · Fuaran.UI.LayoutObserver.Abstractions
-//    · Fuaran.UI.OpStream.Dag.Merge 0.118.0 (each still carries its fable/
+//    · Fuaran.UI.OpStream.Dag.Merge 0.119.0 (each still carries its fable/
 //    sources: the showcase's Fable compile reads them from the restore)
-//    Fuaran.UI.Fragments 0.118.0 · Fuaran.UI.ThemeManifest 0.118.0
-//    Fuaran.UI.Drawing3D 0.118.0 · Fuaran.UI.ColourDesigner 0.118.0
+//    Fuaran.UI.Fragments 0.119.0 · Fuaran.UI.ThemeManifest 0.119.0
+//    Fuaran.UI.Drawing3D 0.119.0 · Fuaran.UI.ColourDesigner 0.119.0
 //    Fuaran.MVU 0.4.0 · Fuaran.MVU.React 0.4.0 · Fuaran.MVU.Browser 0.4.0
-//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.47.1 (floor declared by 0.118.0)
-//    Fuaran.Program.Runtime 0.20.0 (floor declared by Fuaran.UI.Program 0.118.0)
-//    Fuaran.Compute.* 0.50.1 (DataFrame/Elementary/Distributions/Solvers/
-//    PipelineTree/GeometricAlgebra/GeometricAlgebraOps)
+//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.47.1 (floor declared by 0.119.0)
+//    Fuaran.Program.Runtime 0.20.0 (floor declared by Fuaran.UI.Program 0.119.0)
+//    Fuaran.Compute.* 0.52.0 (DataFrame/Elementary/Distributions/Solvers/
+//    PipelineTree/GeometricAlgebra/GeometricAlgebraOps; 0.52.0 is the compute
+//    version 0.119.0 declares)
 //  The program loop's UI adapter is a member of the UI family since Phase 2016:
 //  it ships from the language tier as `Fuaran.UI.Program` (it was
 //  `Fuaran.Program.UI`, published by the program domain up to 0.7.1), so it is
@@ -148,7 +149,7 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   'Fuaran.Program.Runtime',
   // The pinned Compute packages (public, nuget.org): DataFrame, Elementary,
   // Distributions, Solvers, PipelineTree, and GeometricAlgebra / Ops,
-  // compiled from their fable/ sources at FuaranComputeVersion (0.50.1).
+  // compiled from their fable/ sources at FuaranComputeVersion (0.52.0).
   'Fuaran.Compute.DataFrame',
   'Fuaran.Compute.Elementary',
   'Fuaran.Compute.Distributions',

@@ -88,7 +88,13 @@ let private inRegion (region: string) : Transform =
   Filter(Binary(Eq, Col "region", Lit(Cell.Str region)))
 
 let private total (name: string) (fn: AggFn) (column: string) : Transform =
-  GroupBy([], [ { Name = name; Fn = fn; Of = column } ])
+  GroupBy(
+    [],
+    [ { Name = name
+        Fn = fn
+        Of = column
+        Weight = None } ]
+  )
 
 let private gbp: CellFormat = CellFormat.Currency("GBP", Some 2, None)
 let private whole: CellFormat = CellFormat.Number(Some 0, None)
@@ -143,7 +149,8 @@ let figures: Figure list =
           [ "region" ],
           [ { Name = "revenue"
               Fn = AggFn.Sum
-              Of = "revenue" } ]
+              Of = "revenue"
+              Weight = None } ]
         )
         Sort [ Slot.Lit "revenue", Desc ]
         Limit(Slot.Lit 1, Slot.Lit 0)

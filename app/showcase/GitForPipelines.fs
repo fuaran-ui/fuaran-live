@@ -82,10 +82,12 @@ let regionGroupByStep: Transform =
     [ "region" ],
     [ { Name = "total_net"
         Fn = AggFn.Sum
-        Of = "net_revenue" }
+        Of = "net_revenue"
+        Weight = None }
       { Name = "order_count"
         Fn = AggFn.Count
-        Of = "order" } ]
+        Of = "order"
+        Weight = None } ]
   )
 
 let sortTotalNetDescStep: Transform = Sort [ Slot.Lit "total_net", Desc ]

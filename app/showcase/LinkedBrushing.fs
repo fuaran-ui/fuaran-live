@@ -97,10 +97,12 @@ let private totalsBy (keys: string list) : Transform =
     keys,
     [ { Name = "revenue"
         Fn = AggFn.Sum
-        Of = "revenue" }
+        Of = "revenue"
+        Weight = None }
       { Name = "units"
         Fn = AggFn.Sum
-        Of = "units" } ]
+        Of = "units"
+        Weight = None } ]
   )
 
 /// The source every view declares: the inline table, its pipeline, its params.

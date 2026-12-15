@@ -473,6 +473,16 @@ the contract compiled against did not move at the switch.
   `FuaranMvuVersion`). The `0.118.0` nuspecs floor `Fuaran.Core.*` at
   `0.47.1`, while `Fuaran.Program.Runtime` (`0.20.0`) and `Fuaran.Compute.*`
   (`0.50.1`) hold steady.
+- **v0.119.0** (2026-12-15, Phase 3186) — taken for two fixes the showcase
+  needs: an inline-document `Embed` renders under a Trusted Types CSP (so the
+  sealed frames on Degradation, Every Screen, Send and Relay mount), and chart
+  end labels and edge-crossing 3D labels are placed where a reader looks
+  (`fuaran#3194`, `fuaran#3195`; the text metrics move from
+  `Fuaran.UI.Charts.TextMetrics` to `Fuaran.UI.TextMetrics`, which nothing here
+  called). The `0.119.0` nuspecs keep `Fuaran.Core.*` at `0.47.1` and
+  `Fuaran.Program.Runtime` at `0.20.0`, and raise `Fuaran.Compute.*` to
+  `0.52.0`, whose `Agg` gains `Weight: string option`: every aggregate built
+  here names no weight and says so with `Weight = None`.
 
 ## The package pins — the same release, by package
 
@@ -659,6 +669,17 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   playground workflow `ref:`s, `scripts/fable-app.mjs`, `test/tierOutput.ts`,
   and the registry-evidence block in `test/restoreGraphPublic.test.ts` move in
   lockstep.
+- **0.118.0 → 0.119.0** (Phase 3186) — moves `FuaranUIVersion` to `0.119.0`
+  and `FuaranComputeVersion` to `0.52.0`, the compute version the `0.119.0`
+  nuspecs declare (point 2); the `FuaranCoreVersion` floor (`0.47.1`) and
+  `FuaranProgramVersion` (`0.20.0`) are what those nuspecs declare, so neither
+  moves. The four playground workflow `ref:`s, `scripts/fable-app.mjs`,
+  `test/tierOutput.ts` and the registry-evidence block move in lockstep, and
+  `test/permalinkGallery.test.ts` needed nothing (point 5). Every `Agg` record
+  literal gains `Weight = None`. A compile straight after the raise can read the
+  playground's cached project options and report the OLD compute types; restore
+  `app/FuaranLive.fsproj`, or compile once with `--noCache`, before reading its
+  errors.
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

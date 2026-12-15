@@ -99,10 +99,12 @@ let pipelineOf (b: ChartBinding) : Transform list =
         [ "region" ],
         [ { Name = "revenue"
             Fn = AggFn.Sum
-            Of = "revenue" }
+            Of = "revenue"
+            Weight = None }
           { Name = "units"
             Fn = AggFn.Sum
-            Of = "units" } ]
+            Of = "units"
+            Weight = None } ]
       )
     if b.Margin then
       Derive("margin", Binary(Mul, Col "revenue", Lit(Cell.Float 0.3))) ]

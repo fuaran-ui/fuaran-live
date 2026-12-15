@@ -121,6 +121,7 @@
     <Compile Include="testing\DataInTheInterfaceProbes.fs" />
     <Compile Include="testing\UndoGridProbes.fs" />
     <Compile Include="testing\GeometryProbes.fs" />
+    <Compile Include="testing\DrawnLabels.fs" />
     <Compile Include="testing\MagneticBivectorProbes.fs" />
     <Compile Include="testing\MethodOfImagesProbes.fs" />
     <Compile Include="testing\WavefrontTrilaterationProbes.fs" />

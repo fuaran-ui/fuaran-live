@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped Fable output
 import * as P from '../app/showcase/output/testing/MethodOfImagesProbes.js';
 
+import { insideViewBox, labelNamed, overlappingPairs, readDrawn } from './drawnLabels.js';
+
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('Method of Images – Kelvin spherical inversion s X̂ s⁻¹ in Cl(4,1)', () => {
@@ -45,6 +47,21 @@ describe('Method of Images – GeometricAlgebraOps compaction and NotInvertible(
     expect(Number(compLen)).toBe(5); // 4 seed Adds + 1 merged Translate
     expect(refusal).toContain('NotInvertible(Remove)');
     expect(chainStatus).toBe('ok');
+  });
+});
+
+describe('Method of Images – the labels a reader sees at the opening state', () => {
+  // Boxes: anchor, font size and the language tier's TextMetrics advance estimate (test/drawnLabels.ts).
+  it('draws the `e₃` caption inside the drawing, and every label inside it, none over another', () => {
+    const drawn = readDrawn(P.miOpeningLabels() as string[]);
+    const e3 = labelNamed(drawn, 'e₃');
+    expect(e3.y).toBeCloseTo(3.36, 3);
+    expect(insideViewBox(e3, drawn.viewBox)).toBe(true);
+
+    for (const label of drawn.labels) {
+      expect(insideViewBox(label, drawn.viewBox), `"${label.text}" crosses the edge`).toBe(true);
+    }
+    expect(overlappingPairs(drawn.labels)).toEqual([]);
   });
 });
 

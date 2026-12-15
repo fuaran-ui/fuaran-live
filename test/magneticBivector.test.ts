@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped Fable output
 import * as P from '../app/showcase/output/testing/MagneticBivectorProbes.js';
 
+import { insideViewBox, labelNamed, overlappingPairs, readDrawn } from './drawnLabels.js';
+
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('Magnetic Bivector – Lorentz contraction and mirror parity invariants', () => {
@@ -65,6 +67,39 @@ describe('Magnetic Bivector – GeometricAlgebraOps helical Screw compaction and
     expect(midCursor).toBe(7); // stepped back 2
     expect(seedDist).toBeLessThan(1e-12);
     expect(tipDist).toBeLessThan(1e-12);
+  });
+});
+
+describe('Magnetic Bivector – the labels a reader sees', () => {
+  // Boxes: anchor, font size and the language tier's TextMetrics advance estimate (test/drawnLabels.ts).
+  const labelsAfter = (steps: number) => readDrawn(P.mbLabelsAfterSteps(steps) as string[]);
+
+  it('at the opening state, where the images lie on the originals, draws no label over another', () => {
+    const drawn = labelsAfter(0);
+    expect(overlappingPairs(drawn.labels)).toEqual([]);
+    for (const label of drawn.labels) {
+      expect(insideViewBox(label, drawn.viewBox), `"${label.text}" crosses the edge`).toBe(true);
+    }
+    // `q′` would sit on `q`: it moves one line down. `F′` would sit on `F = q(v⌋B)` and has no free line
+    // beside it: it is withheld. `v′` points away from `v` and stays at its own place.
+    const q = labelNamed(drawn, 'q');
+    const qImage = labelNamed(drawn, 'q′');
+    expect(qImage.top).toBeGreaterThanOrEqual(q.bottom);
+    expect(drawn.labels.map((l) => l.text)).not.toContain('F′');
+    labelNamed(drawn, 'F = q(v⌋B)');
+    labelNamed(drawn, 'v′');
+  });
+
+  it('once the images separate, draws every primed label again, none over another', () => {
+    // Four steps of the helix (120°) carry the particle well out of the wall mirror.
+    const drawn = labelsAfter(4);
+    expect(overlappingPairs(drawn.labels)).toEqual([]);
+    for (const text of ['q', 'v', 'F = q(v⌋B)', 'q′', 'v′', 'F′']) {
+      labelNamed(drawn, text);
+    }
+    for (const label of drawn.labels) {
+      expect(insideViewBox(label, drawn.viewBox), `"${label.text}" crosses the edge`).toBe(true);
+    }
   });
 });
 

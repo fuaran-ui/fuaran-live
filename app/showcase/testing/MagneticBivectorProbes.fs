@@ -125,3 +125,12 @@ let mbWalkStream () : float array =
 /// Canonical wire JSON of the 3D Drawing node.
 let mbFigureWire () : string =
   CJson.encodeNode (M.figure defaultCamera M.initialConfig (M.initialSession ()))
+
+/// The labels the figure draws after `steps` presses of "Step helix" from the
+/// opening state (0 is the opening state itself), at the default camera, as
+/// `DrawnLabels.rows`: the viewBox, then one box per label.
+let mbLabelsAfterSteps (steps: int) : string array =
+  let s0 = M.initialSession ()
+  let axis = M.fieldBivector M.initialConfig.TiltRad |> bivectorNormal |> vUnit
+  let s1 = appendOps (M.stepHelixOps M.initialConfig axis steps) s0
+  M.figure defaultCamera M.initialConfig s1 |> DrawnLabels.nodeRows

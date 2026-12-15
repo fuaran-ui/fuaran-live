@@ -56,3 +56,8 @@ let wtStreamLifecycle () : string array =
 /// Canonical wire JSON of the 3D Drawing node.
 let wtFigureWire () : string =
   CJson.encodeNode (WT.figure defaultCamera true (WT.initialSession ()))
+
+/// The labels the figure draws at the page's opening state, as
+/// `DrawnLabels.rows`: the viewBox, then one box per label.
+let wtOpeningLabels () : string array =
+  WT.figure defaultCamera true (WT.initialSession ()) |> DrawnLabels.nodeRows

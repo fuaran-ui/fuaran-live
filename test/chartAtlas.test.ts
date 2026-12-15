@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped Fable output
 import * as P from '../app/showcase/output/testing/ChartAtlasProbes.js';
 
+import { insideViewBox, readDrawn } from './drawnLabels.js';
+
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 type ChartWireKind = {
@@ -179,6 +181,66 @@ describe('The Chart Atlas – pre-emit validation, SVG lowering, heatmap cells, 
   it('passes ChartPalette and heatmap ramp harmony gates with zero findings', () => {
     const findings = Array.from(P.caPaletteHarmonyFindings() as string[]);
     expect(findings).toEqual([]);
+  });
+});
+
+describe('The Chart Atlas – the data labels a reader sees', () => {
+  // A data label is what the lowering writes at the data-label font size and reads as a number; the
+  // annotation's words ("Target") share the size and are not one. Boxes: test/drawnLabels.ts.
+  const dataLabels = (
+    kind: string,
+    stacked: boolean,
+    temporal: boolean,
+    labels: 'ends' | 'off',
+  ) => {
+    const drawn = readDrawn(P.caDrawnLabels(kind, stacked, temporal, labels) as string[]);
+    const size = P.caDataLabelFontSize() as number;
+    const values = drawn.labels.filter(
+      (l) => l.fontSize === size && l.text.trim() !== '' && Number.isFinite(Number(l.text)),
+    );
+    for (const l of values) {
+      expect(insideViewBox(l, drawn.viewBox), `${kind} label ${l.text} crosses the edge`).toBe(
+        true,
+      );
+    }
+    return values.map((l) => l.text);
+  };
+
+  it('writes the stacked bar six totals, the tallest (389) among them', () => {
+    for (const temporal of [false, true]) {
+      expect(dataLabels('bar', true, temporal, 'ends')).toEqual([
+        '285',
+        '275',
+        '346',
+        '340',
+        '354',
+        '389',
+      ]);
+    }
+  });
+
+  it('writes three end labels on the line and the area chart, on the category and the temporal axis', () => {
+    for (const temporal of [false, true]) {
+      expect(dataLabels('line', false, temporal, 'ends')).toEqual(['126', '192', '71']);
+      expect(dataLabels('area', false, temporal, 'ends')).toEqual(['126', '192', '71']);
+      expect(dataLabels('area', true, temporal, 'ends')).toEqual(['126', '318', '389']);
+    }
+  });
+
+  it('writes every one of the grouped bar 18 cap labels or none of them, never a part', () => {
+    for (const temporal of [false, true]) {
+      expect([0, 18]).toContain(dataLabels('bar', false, temporal, 'ends').length);
+    }
+  });
+
+  it('draws no data label at all with labels off', () => {
+    for (const kind of ['bar', 'line', 'area', 'scatter', 'pie', 'heatmap']) {
+      for (const stacked of [true, false]) {
+        for (const temporal of [false, true]) {
+          expect(dataLabels(kind, stacked, temporal, 'off'), `${kind}`).toEqual([]);
+        }
+      }
+    }
   });
 });
 

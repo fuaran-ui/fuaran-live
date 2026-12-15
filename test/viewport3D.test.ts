@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped Fable output
 import * as P from '../app/showcase/output/testing/Viewport3DProbes.js';
 
+import { insideViewBox, labelNamed, overlappingPairs, readDrawn } from './drawnLabels.js';
+
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('3D Viewport & Handles – parametric structural portal frame & 2D handle reshaping', () => {
@@ -175,6 +177,24 @@ describe('3D Viewport & Handles – canonical wire for 3D Manipulation and 2D Ha
     expect(bay?.xStateKey).toBe('vp3d.profile.bayX');
     expect(bay?.yStateKey).toBeUndefined();
     expect(bay?.xBounds).toEqual({ min: 26, max: 74 });
+  });
+});
+
+describe('3D Viewport & Handles – the labels a reader sees at the opening view', () => {
+  // Boxes: anchor, font size and the language tier's TextMetrics advance estimate (test/drawnLabels.ts).
+  it('draws `Ridge 4.10 m` end-anchored inside the drawing, and every label inside it, none over another', () => {
+    const drawn = readDrawn(P.vp3dOpeningLabels() as string[]);
+    expect(drawn.viewBox).toEqual({ minX: 0, minY: 0, width: 100, height: 68 });
+
+    const ridge = labelNamed(drawn, 'Ridge 4.10 m');
+    expect(ridge.anchor).toBe('end');
+    expect(ridge.x).toBeCloseTo(79.416, 3);
+    expect(insideViewBox(ridge, drawn.viewBox)).toBe(true);
+
+    for (const label of drawn.labels) {
+      expect(insideViewBox(label, drawn.viewBox), `"${label.text}" crosses the edge`).toBe(true);
+    }
+    expect(overlappingPairs(drawn.labels)).toEqual([]);
   });
 });
 

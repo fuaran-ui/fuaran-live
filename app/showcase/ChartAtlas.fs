@@ -9,8 +9,11 @@ module Fuaran.Showcase.ChartAtlas
 //  canonical `DrawingSpec` and renders as inline SVG with zero third-party
 //  charting libraries and zero network egress. Interactive toggles update the
 //  declarative `ChartSpec` values (stacking, row sort order, temporal vs
-//  category/numeric X scale, legend placement, endpoint data labels, and
-//  sequential vs diverging heatmap scale).
+//  category/numeric X scale, legend placement, data labels, and sequential vs
+//  diverging heatmap scale). With labels on, a stacked bar writes each stack's
+//  total at its cap, a grouped bar every cap value or (when the widest will not
+//  fit its slot) none, a line or an area each series' last value beside its end
+//  point, and a heatmap each cell's value.
 // ============================================================================
 
 open Fuaran.Core
@@ -848,7 +851,7 @@ let private pageView (state: AtlasState) : Node<Msg> =
   Exhibit.shellTree
     "chart-atlas"
     "The Chart Atlas"
-    "Six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — driven by one shared clean-grid telemetry dataset with zero third-party charting libraries. Switch focus, stacking, declarative sort order, temporal ISO-date scales, legend edges, endpoint labels, and heatmap ramps while inspecting the compact canonical wire behind every figure."
+    "Six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — driven by one shared clean-grid telemetry dataset with zero third-party charting libraries. Switch focus, stacking, declarative sort order, temporal ISO-date scales, legend edges, data labels (a stacked bar's totals, a line's or an area's end values, a heatmap's cells), and heatmap ramps while inspecting the compact canonical wire behind every figure."
     [ Exhibit.panelTree
         "ca-controls-panel"
         "Declarative chart controls"

@@ -27,9 +27,14 @@
 // uncaught exception is the signal that a page broke, and it fails hard;
 // console errors are printed per route for a reader.
 //
-// A route that is red for a reason outside the change in hand is marked
+// A route that is red for a reason outside the change in hand would be marked
 // `test.fail()` with a comment naming the page — never skipped — so the gate
-// reds again the moment it starts passing and the marker goes stale.
+// reds again the moment it starts passing and the marker goes stale. None is.
+//
+// THE SEALED FRAMES ARE CHECKED FROM OUTSIDE (Phase 3186). Two pages draw a
+// document in the renderer's inline-document `Embed`, which is always
+// `sandbox=""`: the page itself cannot read the frame back, so what the page
+// states about it is checked here, from the browser's side of the seal.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -51,17 +56,6 @@ const shellRoutes = ['#/', '#/evaluation', '#/contact'];
 const pillarRoutes = pillarSlugs.map((s) => `#/pillar/${s}`);
 const demoRoutes = demoIds.map((id) => `#/demo/${id}`);
 const routes = [...shellRoutes, ...pillarRoutes, ...demoRoutes];
-
-/** Routes red today for a reason outside Phase 3184, each naming its page. */
-const knownFailures: Record<string, string> = {
-  // The Degradation exhibit (legacy bridge page): throws "This document
-  // requires 'TrustedHTML' assignment" from an Element.setAttribute call under
-  // the showcase's Trusted Types policy, and never mounts.
-  '#/demo/degradation': 'degradation',
-  // The Every Screen exhibit (legacy bridge page): the same Trusted Types
-  // setAttribute exception.
-  '#/demo/every-screen': 'every-screen',
-};
 
 test('the derived route list matches the running gallery', async ({ page }) => {
   expect(demoIds.length, 'registry pages parsed from Registry.fs').toBeGreaterThan(40);
@@ -124,7 +118,6 @@ async function mount(page: Page, route: string): Promise<string[]> {
 
 for (const route of routes) {
   test(`mounts ${route}`, async ({ page }) => {
-    if (knownFailures[route]) test.fail();
     const problems = await mount(page, route);
     console.log(
       `${problems.length === 0 ? 'ok  ' : 'FAIL'} ${route}${problems.length ? ' — ' + problems.join('; ') : ''}`,
@@ -132,3 +125,45 @@ for (const route of routes) {
     expect(problems, `${route} failed to mount`).toEqual([]);
   });
 }
+
+test('every-screen: each frame lays out the column count its caption states', async ({ page }) => {
+  await page.goto('/index.html#/demo/every-screen');
+  for (const width of [375, 768, 1280]) {
+    const caption = page.locator(`[data-fuaran-node-id='rw-cols-${width}']`);
+    await expect(caption).toContainText(/\d+ columns?/, { timeout: 20_000 });
+    const stated = Number(/(\d+) columns?/.exec(await caption.innerText())?.[1]);
+    const screen = page.locator(`[data-fuaran-node-id='rw-screen-${width}']`);
+    await screen.scrollIntoViewIfNeeded();
+    const grid = page
+      .frameLocator(`[data-fuaran-node-id='rw-screen-${width}'] iframe`)
+      .locator('.fuaran-layout-grid');
+    await expect(grid).toHaveCount(1, { timeout: 20_000 });
+    const laidOut = await grid.evaluate(
+      (g) => getComputedStyle(g).gridTemplateColumns.trim().split(/\s+/).length,
+    );
+    expect(
+      laidOut,
+      `the ${width}px frame's grid against its caption "${await caption.innerText()}"`,
+    ).toBe(stated);
+  }
+});
+
+test("degradation: rung 2's sealed frame draws the equation, the code and the open dialog", async ({
+  page,
+}) => {
+  await page.goto('/index.html#/demo/degradation');
+  const host = page.locator("[data-fuaran-node-id='dl-rung-2'] iframe");
+  await expect(host).toHaveAttribute('sandbox', '', { timeout: 20_000 });
+  const frame = page.frameLocator("[data-fuaran-node-id='dl-rung-2'] iframe");
+  await expect(frame.locator('msup').first()).toBeVisible({ timeout: 20_000 });
+  await expect(frame.locator('.fuaran-codeblock')).toHaveCount(3);
+  await expect(frame.locator('.fuaran-modal-dialog')).toBeVisible();
+  await expect(frame.locator('script')).toHaveCount(0);
+  // The renderer's own no-JS tier, not the page's client math layer: native
+  // MathML with the formal statement's operators as real <mo> elements.
+  await expect(frame.locator('.katex')).toHaveCount(0);
+  for (const op of ['∀', '⇒', '≤']) {
+    await expect(frame.locator('mo', { hasText: op })).toHaveCount(1);
+  }
+  await expect(frame.locator('.dl-kw')).toHaveCount(0);
+});

@@ -21,13 +21,14 @@ export type DrawnLabel = {
 export type Drawn = { viewBox: ViewBox; labels: DrawnLabel[] };
 
 export function readDrawn(rows: string[]): Drawn {
-  const all = Array.from(rows);
-  if (all.length === 0 || !all[0].startsWith('viewBox\t')) {
-    throw new Error(`not a drawing: ${all[0] ?? '(no rows)'}`);
+  const [head, ...rest] = Array.from(rows);
+  if (head === undefined || !head.startsWith('viewBox\t')) {
+    throw new Error(`not a drawing: ${head ?? '(no rows)'}`);
   }
-  const [, minX, minY, width, height] = all[0].split('\t').map(Number);
-  const labels = all.slice(1).map((row) => {
-    const [text, x, y, anchor, fontSize, rotation, left, top, right, bottom] = row.split('\t');
+  const [minX = NaN, minY = NaN, width = NaN, height = NaN] = head.split('\t').slice(1).map(Number);
+  const labels = rest.map((row): DrawnLabel => {
+    const [text = '', x, y, anchor = 'start', fontSize, rotation, left, top, right, bottom] =
+      row.split('\t');
     return {
       text,
       x: Number(x),
@@ -46,11 +47,11 @@ export function readDrawn(rows: string[]): Drawn {
 
 /** The one label whose text is `text`; fails when there is none or more than one. */
 export function labelNamed(drawn: Drawn, text: string): DrawnLabel {
-  const found = drawn.labels.filter((l) => l.text === text);
-  if (found.length !== 1) {
-    throw new Error(`expected one label "${text}", found ${found.length}`);
+  const [found, ...others] = drawn.labels.filter((l) => l.text === text);
+  if (found === undefined || others.length > 0) {
+    throw new Error(`expected one label "${text}", found ${others.length + (found ? 1 : 0)}`);
   }
-  return found[0];
+  return found;
 }
 
 /** Whether a label's whole box lies inside the drawing. */
@@ -65,15 +66,10 @@ export function insideViewBox(label: DrawnLabel, vb: ViewBox): boolean {
 
 /** Every pair of labels whose boxes overlap, as `"a" / "b"` strings (empty = none overlap). */
 export function overlappingPairs(labels: DrawnLabel[]): string[] {
-  const pairs: string[] = [];
-  for (let i = 0; i < labels.length; i++) {
-    for (let j = i + 1; j < labels.length; j++) {
-      const a = labels[i];
-      const b = labels[j];
-      if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) {
-        pairs.push(`"${a.text}" / "${b.text}"`);
-      }
-    }
-  }
-  return pairs;
+  return labels.flatMap((a, i) =>
+    labels
+      .slice(i + 1)
+      .filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+      .map((b) => `"${a.text}" / "${b.text}"`),
+  );
 }

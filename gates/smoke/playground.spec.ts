@@ -40,14 +40,12 @@ function watch(page: Page): string[] {
   return errors;
 }
 
-async function noOverflow(page: Page, where: string, findingPx = 0): Promise<void> {
+async function noOverflow(page: Page, where: string): Promise<void> {
   const { scroll, inner } = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
     inner: window.innerWidth,
   }));
-  expect(scroll, `the page is no wider than the window (${where})`).toBeLessThanOrEqual(
-    inner + findingPx,
-  );
+  expect(scroll, `the page is no wider than the window (${where})`).toBeLessThanOrEqual(inner);
 }
 
 /** The theme toggle, whichever way it currently points. */
@@ -292,9 +290,7 @@ test('the Editor walks the tree, applies one edit and undoes it', async ({ page 
   await page.getByRole('button', { name: '↶ Undo' }).click();
   await expect(preview(page).getByRole('region')).toContainText('Pick a mode');
   await expect(page.getByRole('button', { name: '↷ Redo' })).toBeEnabled();
-  // FINDING (2078 round A): at 390 px the Editor's tree walk lays out 16 px wider
-  // than the window. Allowed at exactly today's width; a fix sets it to 0.
-  await noOverflow(page, 'editor', info.project.name === '390' ? 16 : 0);
+  await noOverflow(page, 'editor');
   expect(errors).toEqual([]);
 });
 

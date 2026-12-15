@@ -1697,3 +1697,9 @@ body {
 [data-fuaran-node-id='fl-console-log'] .fuaran-kind-text[data-fuaran-node-id$='-detail'] {
   overflow-wrap: anywhere;
 }
+
+/* The Navigator tab: a read-only row shows its value as one unbroken run of JSON,
+   which must wrap inside the card instead of widening the page. */
+[data-fuaran-node-id^='fl-nav-ro-'] {
+  overflow-wrap: anywhere;
+}

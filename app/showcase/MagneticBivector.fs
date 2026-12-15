@@ -264,7 +264,7 @@ let figure (cam: CameraState) (cfg: SceneConfig) (session: OpSession) : Node<obj
       if cfg.ShowReflection then
         let refAxis = bivectorNormal bRef |> vUnit
         yield! bivectorDiskPrimitives refBivCentre refAxis 1.15 -1.0 "#a855f7" "var(--fuaran-chart-series-5)"
-      yield! pointPrimitives pos 1.45 "var(--fuaran-chart-series-6)" (Some "var(--fuaran-chart-series-2)") (Some "q")
+      yield! pointPrimitives pos 1.45 "var(--fuaran-chart-series-2)" (Some "var(--fuaran-chart-series-2)") (Some "q")
       yield! arrowPrimitives pos (vScale 0.72 vel) "var(--fuaran-chart-series-7)" 0.65 0.95 (Some "v")
       yield! arrowPrimitives pos (vScale 0.72 forceVec) "var(--fuaran-chart-series-8)" 0.75 0.98 (Some "F = q(v⌋B)")
       if cfg.ShowReflection then

@@ -141,7 +141,8 @@ module PatternBankEngine =
           [ "region" ],
           [ { Name = "revenue"
               Fn = Sum
-              Of = "revenue" } ]
+              Of = "revenue"
+              Weight = None } ]
         ) ]
 
     Fuaran.UI.Types.Binding.Transform(Fuaran.UI.Types.TransformSource.Data(DataSource.Embedded table), pipeline, None)

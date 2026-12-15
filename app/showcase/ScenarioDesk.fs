@@ -189,7 +189,8 @@ let private totalPipeline: Result<Transform list, string> =
       [],
       [ { Name = "takings"
           Fn = AggFn.Sum
-          Of = "takings" } ]
+          Of = "takings"
+          Weight = None } ]
     ) ]
   |> FnDef.expand
   |> Result.mapError (sprintf "the total does not expand: %A")

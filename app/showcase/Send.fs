@@ -22,8 +22,9 @@ module Fuaran.Showcase.Send
 //  The wire JSON in the drawer is identical across all three tabs – the whole
 //  point: zero forks, one artefact.
 //
-//  The email projection is a pure string over the tree, shown as its source
-//  (`Exhibit.inlineDocumentTree`) so no raw HTML enters this page's own DOM. The document tab's view-source is the markup the
+//  The email projection is a pure string over the tree, drawn in the renderer's
+//  sealed inline-document frame (`Exhibit.inlineDocumentTree`) so no raw HTML
+//  enters this page's own DOM. The document tab's view-source is the markup the
 //  renderer actually produced: a command reads it back after paint and the
 //  string lives in the model.
 //
@@ -389,7 +390,7 @@ let private documentPane (docSource: string option) : Node<Msg> =
 
 let private honestyNotes: string list =
   [ "All three tabs are projections of the same wire tree – the JSON in the drawer is byte-identical across them. Because the app is data, \"render\" is a choice of target, not a rebuild."
-    "The email tab is a real render target: a walk over the tree emitting table-based, inline-styled, no-JS HTML for the Display subset. Tabs degrade to stacked sections (every pane visible under its label – a per-kind policy the typed tree makes possible); other interactive kinds project to open-live links. HTML email is the most hostile target there is, and it falls out of the same artefact – reusable as scheduled report digests, not just a demo. It is shown here as the bytes the mail client receives."
+    "The email tab is a real render target: a walk over the tree emitting table-based, inline-styled, no-JS HTML for the Display subset. Tabs degrade to stacked sections (every pane visible under its label – a per-kind policy the typed tree makes possible); other interactive kinds project to open-live links. HTML email is the most hostile target there is, and it falls out of the same artefact – reusable as scheduled report digests, not just a demo. It is drawn here as the mail client receives it, in a sealed frame that runs no script."
     "Honest limits: the document tab shows the render shape a crawler and the server renderer both produce (class + aria are parity-locked by the conformance corpus), but genuine server-side SSR and islands hydration – the \"hydration x-ray\" – need the SSR host and are declared here, not run in this static page."
     "The \"Refresh data\" button on display is held: the exemplar is an artefact, not a live dashboard, and its navigation would steer this whole site."
     "The dashboard that arrives in your Monday email and the one you click into are the same bytes – the [one-wire-many-worlds](#/pillar/wire) thesis, at the projection layer." ]

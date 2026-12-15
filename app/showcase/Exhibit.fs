@@ -6,94 +6,23 @@ module Fuaran.Showcase.Exhibit
 //  Provides pure Fuaran.UI Node<'msg> builders (`frameTree`, `shellTree`,
 //  `panelTree`, `wireDrawerTree`, `ledeTree`, `honestyTree`, `claimsTree`,
 //  `pointsTree`) using BoxRole.Section / BoxRole.Group (never BoxRole.Main,
-//  which the outer shell owns once per route), plus temporary Feliz-free
-//  ReactElement compatibility wrappers for showcase exhibits still awaiting
-//  individual conversion to Fuaran.MVU.
+//  which the outer shell owns once per route).
 // ============================================================================
 
 open System
-open System.Collections.Generic
-open Fable.React
-open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 
-[<Literal>]
-let private LegacyModuleId = "exhibit"
-
-[<Literal>]
-let private LegacyComponentId = "legacy"
-
-let private legacyElements = Dictionary<string, ReactElement>()
-
-let private keyHash (s: string) : string =
-  sprintf "%08x" (uint32 (s.GetHashCode()))
-
-let private legacySlot (slotKey: string) (el: ReactElement) : Node<'msg> =
-  legacyElements[slotKey] <- el
-  Fuaran.custom slotKey LegacyModuleId LegacyComponentId (Map [ "key", JStr slotKey ]) None []
-
-/// Register the temporary legacy-ReactElement Custom bridge on a BrowserRuntime
-/// so compatibility wrappers (`panel`, `frame`, `honesty`) render
-/// inside pure Fuaran trees without Feliz in this module.
-let registerLegacyBridgeOn (br: BrowserRuntime.BrowserRuntime) : unit =
-#if FABLE_COMPILER
-  br.RegisterCustomRenderer(
-    LegacyModuleId,
-    LegacyComponentId,
-    fun props ->
-      match Map.tryFind "key" props with
-      | Some(JStr k) ->
-        match legacyElements.TryGetValue k with
-        | true, el -> unbox<RenderedElement> el
-        | _ -> unbox<RenderedElement> null
-      | _ -> unbox<RenderedElement> null
-  )
-#else
-  ignore br
-#endif
-
-/// The dispatch runtime the exhibit compatibility wrappers render under.
-/// Permissive because showcase exhibit trees are authored in-repo; also
-/// carries the legacy-ReactElement Custom bridge for unconverted pages.
+/// A permissive dispatch runtime for rendering an in-repo authored tree outside
+/// the shell (the undo grid's test probe drives the renderer's own commit
+/// through it).
 let runtime: Runtime.IFuaranRuntime =
 #if FABLE_COMPILER
-  let br = BrowserRuntime.BrowserRuntime(None, true)
-  registerLegacyBridgeOn br
-  br :> Runtime.IFuaranRuntime
+  BrowserRuntime.BrowserRuntime(None, true) :> Runtime.IFuaranRuntime
 #else
   BrowserRuntime.createPermissive ()
 #endif
-
-/// Render a tree that binds no state — the ordinary leg.
-let renderStatic (n: Node<'msg>) : ReactElement =
-  Render.render
-    { Render.RenderContext.create BindingResolver.empty ignore n with
-        Runtime = runtime }
-    n
-  |> unbox<ReactElement>
-
-/// Render a tree against the live `StateStore`, under a caller-supplied egress
-/// policy.
-let renderLiveWith (egress: Sanitize.EgressPolicy) (node: Node<obj>) : ReactElement =
-  Render.render
-    { Render.RenderContext.create
-        { BindingResolver.empty with
-            State = StateStore.snapshot () }
-        ignore
-        node with
-        Runtime = runtime
-        Policy =
-          { RenderPolicy.defaults with
-              Egress = egress } }
-    node
-  |> unbox<ReactElement>
-
-/// The common case: a hand-authored tree whose destinations are this origin's
-/// own assets.
-let renderLive (node: Node<obj>) : ReactElement =
-  renderLiveWith Sanitize.denyNonLocalEgress node
 
 // ─── Page-declared egress ────────────────────────────────────────────────────
 //
@@ -217,12 +146,12 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
 /// on over that page (`Registry.pageDerivationTrace`).
 let derivationRowLimit: int = 12
 
-/// A self-contained HTML document a page projects (an email digest), shown as
-/// the bytes its recipient receives. The renderer's inline-document `Embed`
-/// would isolate and draw it, but under this site's Trusted Types policy the
-/// renderer's plain-string `srcdoc` is refused and the whole page unmounts, so
-/// the document is shown as source until the renderer mints it through its
-/// policy. Its one place, so both pages move back to the `Embed` together.
+/// A self-contained HTML document a page projects (an email digest), drawn as
+/// its recipient sees it in the renderer's inline-document `Embed`: a sealed
+/// frame (`sandbox=""`, no scripts, an opaque origin) whose document the
+/// renderer has stripped of scripts, frames, forms and event attributes. The
+/// frame's height is set on its node id in `app.css` (`<id>-frame`), so the
+/// document reads without a scroll inside a scroll.
 let inlineDocumentTree (id: string) (title: string) (html: string) : Node<'msg> =
   Fuaran.box
     id
@@ -231,7 +160,7 @@ let inlineDocumentTree (id: string) (title: string) (html: string) : Node<'msg> 
         Role = BoxRole.Group
         Children =
           [ Fuaran.markdown (id + "-note") title |> Node.withRole StyleRole.Caption
-            Fuaran.codeBlock (id + "-source") "html" (html.Replace("><", ">\n<")) ] }
+            Fuaran.embedHtml (id + "-frame") html title ] }
 
 /// Pure `Fuaran.UI` exhibit frame (`BoxRole.Section`, never `BoxRole.Main`).
 let frameTree
@@ -271,70 +200,3 @@ let shellTree
   (claims: Claim list)
   : Node<'msg> =
   frameTree slug title (ledeTree ("px-lede-" + slug) ledeText) body (claimsTree ("px-honesty-" + slug) claims)
-
-// ─── Temporary Feliz-free compatibility wrappers for unconverted pages ────────
-
-/// Rendered wire drawer compatibility wrapper.
-let wireDrawer (label: string) (json: string) : ReactElement =
-  wireDrawerTree ("px-wire-" + keyHash label) label json |> renderStatic
-
-/// Rendered panel compatibility wrapper.
-let panel (title: string) (note: string) (children: ReactElement list) : ReactElement =
-  let prefix = "p:" + keyHash title
-
-  let childNodes =
-    children |> List.mapi (fun i el -> legacySlot (sprintf "%s:%d" prefix i) el)
-
-  panelTree ("px-panel-" + keyHash title) title note childNodes |> renderStatic
-
-/// Rendered plain-text lede compatibility wrapper.
-let lede (text: string) : ReactElement =
-  ledeTree ("px-lede-" + keyHash text) text |> renderStatic
-
-/// Rendered honesty section compatibility wrapper for prose notes.
-let honesty (heading: string) (notes: ReactElement list) : ReactElement =
-  let prefix = "h:" + keyHash heading
-
-  let noteNodes =
-    notes |> List.mapi (fun i el -> legacySlot (sprintf "%s:%d" prefix i) el)
-
-  Fuaran.box
-    ("px-honesty-" + keyHash heading)
-    { Defaults.box<unit> with
-        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
-        Role = BoxRole.Section
-        Heading = Some(TextSource.Literal heading)
-        Children = noteNodes }
-  |> Node.withSurface SurfaceRole.Sunken
-  |> Node.withAppearance Appearance.Subtle
-  |> renderStatic
-
-/// Rendered frame compatibility wrapper.
-let frame
-  (slug: string)
-  (title: string)
-  (ledeEl: ReactElement)
-  (body: ReactElement list)
-  (honestyEl: ReactElement)
-  : ReactElement =
-  let ledeNode = legacySlot (sprintf "f:%s:lede" slug) ledeEl
-
-  let bodyNodes =
-    body |> List.mapi (fun i el -> legacySlot (sprintf "f:%s:b:%d" slug i) el)
-
-  let honestyNode = legacySlot (sprintf "f:%s:honesty" slug) honestyEl
-  frameTree slug title ledeNode bodyNodes honestyNode |> renderStatic
-
-/// Rendered shell compatibility wrapper with typed `Claim`s.
-let shell
-  (slug: string)
-  (title: string)
-  (ledeText: string)
-  (body: ReactElement list)
-  (claims: Claim list)
-  : ReactElement =
-  let bodyNodes =
-    body |> List.mapi (fun i el -> legacySlot (sprintf "s:%s:b:%d" slug i) el)
-
-  frameTree slug title (ledeTree ("px-lede-" + slug) ledeText) bodyNodes (claimsTree ("px-honesty-" + slug) claims)
-  |> renderStatic

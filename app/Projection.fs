@@ -7727,6 +7727,11 @@ let private fsTransformStep (v: JsonValue) : string =
         + fsAggFn (strOf "fn" a)
         + "; Of = "
         + fsStr (strOf "of" a)
+        // Compute 0.51.0: the weight column, written on the wire only when set.
+        + "; Weight = "
+        + (match optStr "weight" a with
+           | Some w -> "Some " + fsStr w
+           | None -> "None")
         + " }")
       |> String.concat "; "
 

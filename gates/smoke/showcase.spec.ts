@@ -27,9 +27,14 @@
 // uncaught exception is the signal that a page broke, and it fails hard;
 // console errors are printed per route for a reader.
 //
-// A route that is red for a reason outside the change in hand is marked
+// A route that is red for a reason outside the change in hand would be marked
 // `test.fail()` with a comment naming the page — never skipped — so the gate
-// reds again the moment it starts passing and the marker goes stale.
+// reds again the moment it starts passing and the marker goes stale. None is.
+//
+// THE SEALED FRAMES ARE CHECKED FROM OUTSIDE (Phase 3186). Two pages draw a
+// document in the renderer's inline-document `Embed`, which is always
+// `sandbox=""`: the page itself cannot read the frame back, so what the page
+// states about it is checked here, from the browser's side of the seal.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -51,17 +56,6 @@ const shellRoutes = ['#/', '#/evaluation', '#/contact'];
 const pillarRoutes = pillarSlugs.map((s) => `#/pillar/${s}`);
 const demoRoutes = demoIds.map((id) => `#/demo/${id}`);
 const routes = [...shellRoutes, ...pillarRoutes, ...demoRoutes];
-
-/** Routes red today for a reason outside Phase 3184, each naming its page. */
-const knownFailures: Record<string, string> = {
-  // The Degradation exhibit (legacy bridge page): throws "This document
-  // requires 'TrustedHTML' assignment" from an Element.setAttribute call under
-  // the showcase's Trusted Types policy, and never mounts.
-  '#/demo/degradation': 'degradation',
-  // The Every Screen exhibit (legacy bridge page): the same Trusted Types
-  // setAttribute exception.
-  '#/demo/every-screen': 'every-screen',
-};
 
 test('the derived route list matches the running gallery', async ({ page }) => {
   expect(demoIds.length, 'registry pages parsed from Registry.fs').toBeGreaterThan(40);
@@ -124,11 +118,91 @@ async function mount(page: Page, route: string): Promise<string[]> {
 
 for (const route of routes) {
   test(`mounts ${route}`, async ({ page }) => {
-    if (knownFailures[route]) test.fail();
     const problems = await mount(page, route);
     console.log(
       `${problems.length === 0 ? 'ok  ' : 'FAIL'} ${route}${problems.length ? ' — ' + problems.join('; ') : ''}`,
     );
     expect(problems, `${route} failed to mount`).toEqual([]);
+  });
+}
+
+test('every-screen: each frame lays out the column count its caption states', async ({ page }) => {
+  await page.goto('/index.html#/demo/every-screen');
+  for (const width of [375, 768, 1280]) {
+    const caption = page.locator(`[data-fuaran-node-id='rw-cols-${width}']`);
+    await expect(caption).toContainText(/\d+ columns?/, { timeout: 20_000 });
+    const stated = Number(/(\d+) columns?/.exec(await caption.innerText())?.[1]);
+    const screen = page.locator(`[data-fuaran-node-id='rw-screen-${width}']`);
+    await screen.scrollIntoViewIfNeeded();
+    const grid = page
+      .frameLocator(`[data-fuaran-node-id='rw-screen-${width}'] iframe`)
+      .locator('.fuaran-layout-grid');
+    await expect(grid).toHaveCount(1, { timeout: 20_000 });
+    const laidOut = await grid.evaluate(
+      (g) => getComputedStyle(g).gridTemplateColumns.trim().split(/\s+/).length,
+    );
+    expect(
+      laidOut,
+      `the ${width}px frame's grid against its caption "${await caption.innerText()}"`,
+    ).toBe(stated);
+  }
+});
+
+test("degradation: rung 2's sealed frame draws the equation, the code and the open dialog", async ({
+  page,
+}) => {
+  await page.goto('/index.html#/demo/degradation');
+  const host = page.locator("[data-fuaran-node-id='dl-rung-2'] iframe");
+  await expect(host).toHaveAttribute('sandbox', '', { timeout: 20_000 });
+  const frame = page.frameLocator("[data-fuaran-node-id='dl-rung-2'] iframe");
+  await expect(frame.locator('msup').first()).toBeVisible({ timeout: 20_000 });
+  await expect(frame.locator('.fuaran-codeblock')).toHaveCount(3);
+  await expect(frame.locator('.fuaran-modal-dialog')).toBeVisible();
+  await expect(frame.locator('script')).toHaveCount(0);
+  // The renderer's own no-JS tier, not the page's client math layer: native
+  // MathML with the formal statement's operators as real <mo> elements.
+  await expect(frame.locator('.katex')).toHaveCount(0);
+  for (const op of ['∀', '⇒', '≤']) {
+    await expect(frame.locator('mo', { hasText: op })).toHaveCount(1);
+  }
+  await expect(frame.locator('.dl-kw')).toHaveCount(0);
+});
+
+// A sealed document has its own root element, and the stylesheets choose the
+// light or the dark values by the theme marker on it. Without the marker the
+// frame mixes the two, and its text can land on a background of its own colour.
+for (const [route, frameSelector, textSelector] of [
+  ['#/demo/every-screen', "[data-fuaran-node-id='rw-screen-375'] iframe", '.fuaran-metric-value'],
+  ['#/demo/degradation', "[data-fuaran-node-id='dl-rung-2'] iframe", '.fuaran-modal-dialog *'],
+]) {
+  test(`${route}: the sealed frame is readable in the dark theme`, async ({ page }) => {
+    await page.goto('/index.html#/');
+    await page.getByRole('button', { name: /dark theme/i }).click();
+    await page.evaluate((hash) => (location.hash = hash), route);
+    const frame = page.frameLocator(frameSelector);
+    await expect(frame.locator('html')).toHaveAttribute('data-theme', 'dark', { timeout: 20_000 });
+    const worst = await frame.locator(textSelector).evaluateAll((elements) => {
+      const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+      const luminance = ([r, g, b]: number[]) => {
+        const f = (v: number) =>
+          v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const background = (el: Element | null): number[] => {
+        for (let e = el; e; e = e.parentElement) {
+          const c = rgba(getComputedStyle(e).backgroundColor);
+          if (c.length === 3 || c[3] === 1) return c;
+        }
+        return [255, 255, 255];
+      };
+      const ratios = elements
+        .filter((e) => (e.textContent ?? '').trim() !== '' && e.children.length === 0)
+        .map((e) => {
+          const [a, b] = [luminance(rgba(getComputedStyle(e).color)), luminance(background(e))];
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        });
+      return ratios.length === 0 ? 0 : Math.min(...ratios);
+    });
+    expect(worst, 'the lowest text contrast in the frame').toBeGreaterThanOrEqual(4.5);
   });
 }

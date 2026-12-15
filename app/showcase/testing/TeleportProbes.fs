@@ -10,7 +10,6 @@ module Fuaran.Showcase.Testing.TeleportProbes
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types

@@ -118,14 +118,17 @@ let private buildPipeline (derive: bool) (filter: bool) (group: bool) : Transfor
       let aggs: Agg list =
         [ { Name = "revenue"
             Fn = Sum
-            Of = "revenue" }
+            Of = "revenue"
+            Weight = None }
           { Name = "units"
             Fn = Sum
-            Of = "units" } ]
+            Of = "units"
+            Weight = None } ]
         @ (if derive then
              [ { Name = "margin"
                  Fn = Mean
-                 Of = "margin" } ]
+                 Of = "margin"
+                 Weight = None } ]
            else
              [])
 

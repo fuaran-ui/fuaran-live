@@ -9,32 +9,33 @@ module Fuaran.Showcase.Degradation
 //
 //   • Rung 1 – full fidelity: the shipped renderer's deterministic output PLUS a
 //     client-only rich layer (dependency-free syntax highlighting – the exact
-//     post-hydration enhancement the CodeBlock fidelity contract declares).
-//   • Rung 2 – JavaScript OFF: the same rendered markup dropped into a genuinely
-//     script-disabled sandboxed iframe (`sandbox` with no `allow-scripts`). No
-//     enhancement can run, yet the equation, the code structure, the OPEN modal
-//     (no-portal contract), and the scroll clipping all still render. The page
-//     reads the iframe back to prove zero scripts and zero highlight spans reached
-//     it – and everything else did.
+//     post-hydration enhancement the CodeBlock fidelity contract declares – and a
+//     dialog the reader opens and dismisses, its open state held in the model).
+//   • Rung 2 – JavaScript OFF: the clean source render's markup handed to the
+//     renderer's inline-document `Embed`, which is ALWAYS sealed (`sandbox=""`):
+//     no script can run in it, and its origin is opaque, so the page cannot read
+//     it back either. The equation, the code structure, the OPEN modal (no-portal
+//     contract) and the scroll clipping all still render. What the page reports
+//     is counted on the source render whose markup IS the frame's document,
+//     before it is handed over.
 //
 //  A per-node fidelity legend names each fidelity-sensitive kind's three declared
 //  tiers (source / fallback / rich). The wire drawer shows the canonical source –
 //  the parity-clean data every host renders.
 //
 //  Honest scope: rungs 1 and 2 are real renders of the shipped fidelity contract;
-//  the script-disabled iframe is genuinely script-disabled. The cross-host
-//  byte-diff (F#/TS/Python) and the live CI-gate artifact are enforced in CI, not
-//  client-side – the panel here states the contract and points at the gate rather
-//  than faking a green (or red) run.
+//  the frame is genuinely sealed. The cross-host byte-diff (F#/TS/Python) and the
+//  live CI-gate artifact are enforced in CI, not client-side – the page states
+//  the contract and points at the gate rather than faking a green (or red) run.
 // ============================================================================
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
 open Fuaran.UI.OpStream.Abstractions
+open Fuaran.MVU
+open Fuaran.UI.MVU
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
@@ -50,39 +51,42 @@ let private pyCode = "def hypotenuse(a, b):\n    return (a * a + b * b) ** 0.5"
 let private fstCode =
   "(* a lemma the solver discharges *)\nval square_nonneg : x:int -> Lemma (x * x >= 0)\nlet square_nonneg x = ()"
 
-let private scrollCard (i: int) : Node<unit> =
-  Fuaran.card
-    (sprintf "dl-sc-%d" i)
-    { Defaults.card with
-        Heading = Some(TextSource.Literal(sprintf "Frame %d" i))
-        Children = [ Fuaran.markdown (sprintf "dl-sc-%d-v" i) (sprintf "row %d of the scroll region" i) ] }
+/// The exhibit, its node ids under `p` (`dl-` on rung 1 and the wire, `dl-src-`
+/// for the source copy: two renders of one tree in a page need different ids).
+/// `modalOpen` and `onDismiss` are the dialog's controlled state.
+let private exhibit (p: string) (modalOpen: bool) (onDismiss: Action<'msg> option) : Node<'msg> =
+  let scrollCard (i: int) : Node<'msg> =
+    Fuaran.card
+      (sprintf "%ssc-%d" p i)
+      { Defaults.card with
+          Heading = Some(TextSource.Literal(sprintf "Frame %d" i))
+          Children = [ Fuaran.markdown (sprintf "%ssc-%d-v" p i) (sprintf "row %d of the scroll region" i) ] }
 
-let private exhibit: Node<unit> =
   Fuaran.box
-    "dl-root"
+    (p + "root")
     { Defaults.box with
         Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
         Role = BoxRole.Section
         Children =
           [ Fuaran.heading
-              "dl-h"
+              (p + "h")
               { Defaults.heading with
                   Level = 3
                   Text = TextSource.Literal "Sample card – a bit of everything" }
             Fuaran.markdown
-              "dl-md"
+              (p + "md")
               "This card is **sample content** – a deliberate mix of the pieces that normally lean on JavaScript: a typeset equation, syntax-highlighted code in three languages, a modal dialog, and a clipped scroll region. It's here to be stress-tested, not read. Turn scripts off and watch each one survive."
             // In-subset — renders as native MathML: real superscripts with zero
             // JavaScript on the script-disabled rung (Phase 658).
-            Fuaran.math "dl-eq" "a^2 + b^2 = c^2"
+            Fuaran.math (p + "eq") "a^2 + b^2 = c^2"
             // In-subset since Phase 1853 — a formal statement (quantifier, membership,
             // implication, comparison) also typesets as native MathML with zero JavaScript.
-            Fuaran.math "dl-eq3" "\\forall x.\\ x \\in S \\Rightarrow f(x) \\le c"
+            Fuaran.math (p + "eq3") "\\forall x.\\ x \\in S \\Rightarrow f(x) \\le c"
             // Out-of-subset (`\int`) — deterministically falls back to the
             // raw LaTeX source span, so the source tier stays visible on the page.
-            Fuaran.math "dl-eq2" "\\int_0^1 x^2 \\, dx"
+            Fuaran.math (p + "eq2") "\\int_0^1 x^2 \\, dx"
             Fuaran.codeBlockSpec
-              "dl-fs"
+              (p + "fs")
               { Defaults.codeBlock with
                   Language = "fsharp"
                   Code = fsCode
@@ -92,16 +96,16 @@ let private exhibit: Node<unit> =
             // Phase 1854 — the deterministic highlighting tier: F* (and the F# block
             // above) render class-only `tok-*` spans with zero JavaScript.
             Fuaran.codeBlockSpec
-              "dl-fst"
+              (p + "fst")
               { Defaults.codeBlock with
                   Language = "fstar"
                   Code = fstCode
                   LineNumbers = true
                   Copyable = true }
             // No grammar for Python — it keeps the plain escaped text on every rung
-            // below the rich layer, which is the probe's control.
+            // below the rich layer, which is the count's control.
             Fuaran.codeBlockSpec
-              "dl-py"
+              (p + "py")
               { Defaults.codeBlock with
                   Language = "python"
                   Code = pyCode
@@ -109,62 +113,51 @@ let private exhibit: Node<unit> =
                   HighlightLines = [ 2 ]
                   Copyable = true }
             Fuaran.modal
-              "dl-modal"
+              (p + "modal")
               { Defaults.modal with
-                  Open = Binding.Static(Some true)
+                  Open = Binding.Static(Some modalOpen)
+                  OnDismiss = onDismiss
                   Heading = Some(TextSource.Literal "Note")
                   Dismissable = true
                   Children =
-                    [ Fuaran.markdown "dl-modal-b" "A sample dialog – it renders open with scripts on **or** off." ] }
+                    [ Fuaran.markdown (p + "modal-b") "A sample dialog – it renders open with scripts on **or** off." ] }
             Fuaran.scrollArea
-              "dl-scroll"
+              (p + "scroll")
               { Defaults.scrollArea with
                   Orientation = ScrollOrientation.Vertical
                   MaxHeight = Some 132
                   Children = [ for i in 1..8 -> scrollCard i ] } ] }
 
-let private exhibitJson = CJson.encodeNode exhibit
+/// The canonical wire: the tree as authored, dialog open.
+let private exhibitJson: string =
+  CJson.encodeNode (exhibit "dl-" true None: Node<unit>)
 
 // ─── The fidelity legend – the declared three tiers per node kind ────────────
 
-type private TierRow =
-  { Kind: string
-    Source: string
-    Fallback: string
-    Rich: string }
+let private legend: (string * string * string * string) list =
+  [ "Math",
+    "the LaTeX string on the wire",
+    "native MathML in-subset (real superscripts, quantifiers and relations, no JS), else escaped source – deterministic, parity-pinned",
+    "KaTeX typeset (client-only)"
+    "CodeBlock",
+    "the code text + line/highlight semantics",
+    "F* / F# tokenised into class-only tok-* spans (no JS), other languages plain – structured <pre> with line numbers + highlight rows",
+    "richer highlighting for other languages + copy button (client-only)"
+    "Markdown", "the GFM markdown text", "one deterministic GFM render, conformance-gated", "– (already deterministic)"
+    "Modal",
+    "open flag + heading + children",
+    "inline render, no portal – displays open with JS off",
+    "dismiss on × / backdrop (client-only)"
+    "ScrollArea",
+    "orientation + max-height + children",
+    "CSS overflow clip – byte-identical across hosts",
+    "– (pure CSS)" ]
 
-let private legend: TierRow list =
-  [ { Kind = "Math"
-      Source = "the LaTeX string on the wire"
-      Fallback =
-        "native MathML in-subset (real superscripts, quantifiers and relations, no JS), else escaped source – deterministic, parity-pinned"
-      Rich = "KaTeX typeset (client-only)" }
-    { Kind = "CodeBlock"
-      Source = "the code text + line/highlight semantics"
-      Fallback =
-        "F* / F# tokenised into class-only tok-* spans (no JS), other languages plain – structured <pre> with line numbers + highlight rows"
-      Rich = "richer highlighting for other languages + copy button (client-only)" }
-    { Kind = "Markdown"
-      Source = "the GFM markdown text"
-      Fallback = "one deterministic GFM render, conformance-gated"
-      Rich = "– (already deterministic)" }
-    { Kind = "Modal"
-      Source = "open flag + heading + children"
-      Fallback = "inline render, no portal – displays open with JS off"
-      Rich = "dismiss on × / backdrop (client-only)" }
-    { Kind = "ScrollArea"
-      Source = "orientation + max-height + children"
-      Fallback = "CSS overflow clip – byte-identical across hosts"
-      Rich = "– (pure CSS)" } ]
+// ─── Model, messages, effects ────────────────────────────────────────────────
 
-// ─── DOM helpers (the rich layer + the script-disabled iframe source) ────────
-
-let private highlightRich: unit -> int = import "highlightRich" "./degradation.ts"
-let private collectCss: unit -> string = import "collectCss" "./degradation.ts"
-let private sourceHtml: unit -> string = import "sourceHtml" "./degradation.ts"
-let private probeIframe: unit -> obj = import "probeIframe" "./degradation.ts"
-
-type private Probe =
+/// What the frame's document holds, counted on the source render before it is
+/// handed over.
+type private Counts =
   { Math: int
     Msup: int
     Code: int
@@ -178,234 +171,263 @@ type private Probe =
     PlainTok: int
     PlainBlock: int }
 
-/// True when a click landed on the modal's dismiss button (×) or on the backdrop
-/// itself – the demo's own runtime for the "dismiss (client-only)" rich tier,
-/// since the exhibit renders through a no-op message sink.
-[<Emit("(function(t){ try { if (!t) return false; if (t.closest && t.closest('.fuaran-modal-dismiss')) return true; if (t.classList && t.classList.contains('fuaran-modal-overlay')) return true; return false; } catch(e){ return false; } })($0)")>]
-let private isDismissClick (target: obj) : bool = jsNative
+type private Model =
+  {
+    ModalOpen: bool
+    /// The source render is drawn only once its capture is armed, so the
+    /// capture sees the renderer's own output before any client layer runs.
+    SourceShown: bool
+    Document: string option
+    Counts: Counts option
+    /// Rung-1 blocks the rich layer has enhanced.
+    Enhanced: int
+  }
 
-// ─── The page ────────────────────────────────────────────────────────────────
+[<RequireQualifiedAccess>]
+type private Msg =
+  | OpenDialog
+  | CloseDialog
+  | SourceArmed
+  | SourceRead of doc: string * counts: Counts
+  | Enhanced of int
 
-[<ReactComponent>]
-let private DegradationView () : ReactElement =
-  let srcDoc, setSrcDoc = React.useState ""
-  let showWire, setShowWire = React.useState false
-  let probe, setProbe = React.useState (None: Probe option)
-  // Rung 1 is interactive like a real app: the dialog starts CLOSED, an "Open the
-  // dialog" button opens it, and × / backdrop close it. Toggled by a class, not a
-  // re-render, so the imperative highlight/copy layer survives. Rung 2 (the iframe,
-  // no JS) renders the same markup with the dialog OPEN – the "renders without JS" proof.
-  let modalOpen, setModalOpen = React.useState false
+[<RequireQualifiedAccess>]
+type private DlEffect =
+  /// Arm the capture of the source render, before it is drawn.
+  | ArmSource
+  /// Build the frame's document from the painted source render and count it.
+  | ReadSource
+  /// Apply the client-only highlighting to rung 1 once it has painted.
+  | RichLayer
 
-  let readProbe () : unit =
-    let p = probeIframe ()
+let private applyRichLayer: (int -> unit) -> unit =
+  import "applyRichLayer" "./degradation.ts"
 
-    setProbe (
-      Some
-        { Math = p?math
-          Msup = p?msup
-          Code = p?code
-          Modal = p?modal
-          Scroll = p?scroll
-          Scripts = p?scripts
-          HighlightSpans = p?highlightSpans
-          Formal = p?formal
-          TokKw = p?tokKw
-          Highlighted = p?highlighted
-          PlainTok = p?plainTok
-          PlainBlock = p?plainBlock }
-    )
+let private armSourceCapture: (bool -> unit) -> unit =
+  import "armSourceCapture" "./degradation.ts"
 
-  // After the exhibit renders, apply the rich layer to rung 1 and build the
-  // script-disabled iframe from the clean source markup + the real CSS.
-  React.useEffect (
-    (fun () ->
-      highlightRich () |> ignore
-      let css = collectCss ()
-      let body = sourceHtml ()
+let private readSourceDocument: (obj -> unit) -> unit =
+  import "readSourceDocument" "./degradation.ts"
 
-      let doc =
-        "<!doctype html><html><head><meta charset=\"utf-8\"><style>"
-        + css
-        + "\nbody{margin:0;padding:12px;background:#fff}</style></head><body>"
-        + body
-        + "</body></html>"
+let private countsOf (r: obj) : Counts =
+  { Math = r?math
+    Msup = r?msup
+    Code = r?code
+    Modal = r?modal
+    Scroll = r?scroll
+    Scripts = r?scripts
+    HighlightSpans = r?highlightSpans
+    Formal = r?formal
+    TokKw = r?tokKw
+    Highlighted = r?highlighted
+    PlainTok = r?plainTok
+    PlainBlock = r?plainBlock }
 
-      setSrcDoc doc),
-    [||]
-  )
+let private handle (eff: DlEffect) : Handled<Msg> =
+  match eff with
+  | DlEffect.ArmSource ->
+    { Invocation =
+        { Kind = "degradation/arm-source"
+          Args = None
+          Destination = Local }
+      Perform = fun _ -> Reply(fun deliver -> armSourceCapture (fun _ -> deliver "armed" Msg.SourceArmed)) }
+  | DlEffect.ReadSource ->
+    { Invocation =
+        { Kind = "degradation/read-source"
+          Args = None
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            readSourceDocument (fun r -> deliver "read" (Msg.SourceRead(unbox<string> r?doc, countsOf r)))) }
+  | DlEffect.RichLayer ->
+    { Invocation =
+        { Kind = "degradation/rich-layer"
+          Args = None
+          Destination = Local }
+      Perform = fun _ -> Reply(fun deliver -> applyRichLayer (Msg.Enhanced >> deliver "applied")) }
 
-  let rung (n: int) (title: string) (sub: string) (body: ReactElement) : ReactElement =
-    Html.div
-      [ prop.className "dl-rung"
-        prop.children
-          [ Html.div
-              [ prop.className "dl-rung-head"
-                prop.children
-                  [ Html.span [ prop.className "dl-rung-num"; prop.text (string n) ]
-                    Html.div
-                      [ prop.className "dl-rung-titles"
-                        prop.children
-                          [ Html.span [ prop.className "dl-rung-title"; prop.text title ]
-                            Html.span [ prop.className "dl-rung-sub"; prop.text sub ] ] ] ] ]
-            body ] ]
+let private init (_flags: string) : Model * Step<Msg, DlEffect> list =
+  { ModalOpen = false
+    SourceShown = false
+    Document = None
+    Counts = None
+    Enhanced = 0 },
+  [ Do DlEffect.ArmSource; Do DlEffect.RichLayer ]
 
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, DlEffect> list =
+  match msg with
+  // The dialog re-renders rung 1; the rich layer is idempotent, so it is
+  // re-applied to whatever block the render replaced.
+  | Msg.OpenDialog -> { model with ModalOpen = true }, [ Do DlEffect.RichLayer ]
+  | Msg.CloseDialog -> { model with ModalOpen = false }, [ Do DlEffect.RichLayer ]
+  | Msg.SourceArmed -> { model with SourceShown = true }, [ Do DlEffect.ReadSource ]
+  | Msg.SourceRead(doc, counts) ->
+    { model with
+        Document = (if doc = "" then None else Some doc)
+        Counts = Some counts },
+    []
+  | Msg.Enhanced n -> { model with Enhanced = n }, []
+
+// ─── The view ────────────────────────────────────────────────────────────────
+
+let private caption (id: string) (text: string) : Node<Msg> =
+  Fuaran.text id text |> Node.withRole StyleRole.Caption
+
+/// One row of the count table: the check, what it expects, what was counted,
+/// and whether the count meets it.
+let private check (label: string) (expected: string) (value: string) (ok: bool) : TextSource list =
+  [ TextSource.Literal label
+    TextSource.Literal expected
+    TextSource.Literal value
+    TextSource.Literal(if ok then "✓" else "✗ not met") ]
+
+let private countRows (c: Counts) : TextSource list list =
+  [ check "scripts in the document" "0" (string c.Scripts) (c.Scripts = 0)
+    check "equations" "present" (string c.Math) (c.Math > 0)
+    check "MathML superscripts ⟨msup⟩" "> 0" (string c.Msup) (c.Msup > 0)
+    check "formal statement ⟨mo⟩ ∀ ⇒ ≤" "3 of 3" (sprintf "%d of 3" c.Formal) (c.Formal = 3)
+    check "code blocks" "present" (string c.Code) (c.Code > 0)
+    check
+      "highlighted with no JS: ⟨tok-kw⟩, F*·F# blocks"
+      "> 0, 2 of 2"
+      (sprintf "%d, %d of 2" c.TokKw c.Highlighted)
+      (c.TokKw > 0 && c.Highlighted = 2)
+    check
+      "unknown language stays plain: token spans, plain blocks"
+      "0, 1"
+      (sprintf "%d, %d" c.PlainTok c.PlainBlock)
+      (c.PlainTok = 0 && c.PlainBlock = 1)
+    check "open dialog" "present" (string c.Modal) (c.Modal > 0)
+    check "scroll region" "present" (string c.Scroll) (c.Scroll > 0)
+    check "rich-layer highlight spans" "0" (string c.HighlightSpans) (c.HighlightSpans = 0) ]
+
+let private rung (n: int) (title: string) (sub: string) (children: Node<Msg> list) : Node<Msg> =
+  Exhibit.panelTree (sprintf "dl-rung-%d" n) (sprintf "%d · %s" n title) sub children
+
+let private view (model: Model) : TreeView<Msg> =
   let rung1 =
     rung
       1
       "Full fidelity"
-      "the shipped render + a client-only rich layer (highlighting, copy, an interactive dialog)"
-      (Html.div
-        [ prop.className (
-            if modalOpen then
-              "dl-rung1 dl-stage"
-            else
-              "dl-rung1 dl-stage dl-modal-closed"
-          )
-          prop.onClick (fun e ->
-            if isDismissClick e.target then
-              setModalOpen false)
-          prop.children
-            [ (if modalOpen then
-                 Html.none
-               else
-                 Html.button
-                   [ prop.className "dl-reopen"
-                     prop.text "Open the dialog"
-                     prop.onClick (fun _ -> setModalOpen true) ])
-              Exhibit.renderStatic exhibit ] ])
+      "The shipped render + a client-only rich layer: highlighting, copy, an interactive dialog."
+      [ if not model.ModalOpen then
+          Fuaran.secondaryButton
+            "dl-reopen"
+            { Defaults.button with
+                Label = TextSource.Literal "Open the dialog"
+                OnClick = Action.dispatch Msg.OpenDialog }
+        Fuaran.box
+          "dl-rung1-stage"
+          { Defaults.box with
+              Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+              Role = BoxRole.Group
+              Children = [ exhibit "dl-" model.ModalOpen (Some(Action.dispatch Msg.CloseDialog)) ] }
+        if model.Enhanced > 0 then
+          caption
+            "dl-enhanced"
+            (sprintf
+              "The rich layer highlighted %d block%s here; the F* and F# blocks arrived highlighted already."
+              model.Enhanced
+              (if model.Enhanced = 1 then "" else "s")) ]
 
-  // The clean source render – off-screen; its markup feeds the iframe.
-  let sourceRender =
-    Html.div [ prop.className "dl-source"; prop.children [ Exhibit.renderStatic exhibit ] ]
+  let frame =
+    match model.Document with
+    | Some doc -> Fuaran.embedHtml "dl-frame" doc "Rung 2 – the exhibit in a sealed frame, scripts disabled"
+    | None -> caption "dl-frame-wait" "Building the frame's document from the source render…"
+
+  let counts =
+    match model.Counts with
+    | Some c ->
+      [ caption
+          "dl-counts-note"
+          "The frame is sealed, so the page cannot read it back. These counts are of the document it was given: the source render whose markup is that document, counted before it was handed over."
+        Fuaran.table
+          "dl-counts"
+          { Defaults.table<Msg> with
+              Headers =
+                [ TextSource.Literal "Check"
+                  TextSource.Literal "Expected"
+                  TextSource.Literal "Counted"
+                  TextSource.Literal "" ]
+              Rows = countRows c } ]
+    | None -> []
 
   let rung2 =
     rung
       2
       "JavaScript OFF"
-      "the same markup in a genuinely script-disabled sandboxed iframe"
-      (Html.div
-        [ prop.className "dl-rung2 dl-stage"
-          prop.children
-            [ Html.iframe
-                [ prop.className "dl-frame"
-                  // `allow-same-origin` WITHOUT `allow-scripts` – scripts are
-                  // genuinely disabled (JS off); same-origin only so the page
-                  // can read the frame back to prove the fallback rendered.
-                  // Adding `allow-scripts` is the one thing that would let JS
-                  // run, and it is deliberately absent.
-                  prop.custom ("sandbox", "allow-same-origin")
-                  prop.custom ("srcDoc", srcDoc)
-                  prop.onLoad (fun _ -> readProbe ())
-                  prop.title "Rung 2 – the exhibit with scripts disabled" ]
-              (match probe with
-               | Some p ->
-                 Html.div
-                   [ prop.className "dl-probe"
-                     prop.children
-                       [ Html.span
-                           [ prop.className (if p.Scripts = 0 then "dl-probe-ok" else "dl-probe-bad")
-                             prop.text (sprintf "%d scripts ran" p.Scripts) ]
-                         Html.span [ prop.className "dl-probe-item"; prop.text (sprintf "equation ✓ (%d)" p.Math) ]
-                         Html.span
-                           [ prop.className (if p.Msup > 0 then "dl-probe-item" else "dl-probe-bad")
-                             prop.text (sprintf "MathML superscripts ✓ (%d ⟨msup⟩)" p.Msup) ]
-                         Html.span
-                           [ prop.className (if p.Formal = 3 then "dl-probe-item" else "dl-probe-bad")
-                             prop.text (sprintf "formal statement ✓ (%d/3 of ⟨mo⟩ ∀ ⇒ ≤)" p.Formal) ]
-                         Html.span [ prop.className "dl-probe-item"; prop.text (sprintf "code ✓ (%d)" p.Code) ]
-                         Html.span
-                           [ prop.className (
-                               if p.TokKw > 0 && p.Highlighted = 2 then
-                                 "dl-probe-item"
-                               else
-                                 "dl-probe-bad"
-                             )
-                             prop.text (
-                               sprintf "highlighted with no JS ✓ (%d ⟨tok-kw⟩, %d/2 F*·F# blocks)" p.TokKw p.Highlighted
-                             ) ]
-                         Html.span
-                           [ prop.className (
-                               if p.PlainTok = 0 && p.PlainBlock = 1 then
-                                 "dl-probe-item"
-                               else
-                                 "dl-probe-bad"
-                             )
-                             prop.text (sprintf "unknown language stays plain ✓ (%d token spans)" p.PlainTok) ]
-                         Html.span [ prop.className "dl-probe-item"; prop.text (sprintf "modal ✓ (%d)" p.Modal) ]
-                         Html.span [ prop.className "dl-probe-item"; prop.text (sprintf "scroll ✓ (%d)" p.Scroll) ]
-                         Html.span
-                           [ prop.className "dl-probe-item"
-                             prop.text (sprintf "%d rich spans" p.HighlightSpans) ] ] ]
-               | None -> Html.none) ] ])
+      "The same markup in a sealed inline-document frame: no scripts can run, and its origin is opaque."
+      (frame :: counts)
 
-  let ladder = Html.div [ prop.className "dl-ladder"; prop.children [ rung1; rung2 ] ]
+  // The clean source render – off-screen; its markup is the frame's document.
+  // It is captured the moment the renderer draws it, before the page's client
+  // math layer (KaTeX) replaces its native MathML: the frame gets the no-JS tier.
+  let source =
+    Fuaran.box
+      "dl-source"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+          Role = BoxRole.Group
+          Children = [ exhibit "dl-src-" true None ] }
+    |> Node.withExtraAttribute "aria-hidden" "true"
+
+  let ladder =
+    Fuaran.gridLayoutTemplated
+      "dl-ladder"
+      "repeat(auto-fit, minmax(min(100%, 24rem), 1fr))"
+      { Defaults.gridLayout<Msg> with
+          Children = [ rung1; rung2 ] }
 
   let legendPanel =
-    Html.div
-      [ prop.className "dl-legend"
-        prop.children
-          [ Html.h3
-              [ prop.className "dl-legend-title"
-                prop.text "The fidelity contract, per node kind" ]
-            Html.div
-              [ prop.className "dl-legend-grid"
-                prop.children
-                  [ Html.div [ prop.className "dl-legend-h"; prop.text "kind" ]
-                    Html.div [ prop.className "dl-legend-h"; prop.text "source (wire)" ]
-                    Html.div [ prop.className "dl-legend-h"; prop.text "fallback (parity-pinned)" ]
-                    Html.div [ prop.className "dl-legend-h"; prop.text "rich (client-only)" ]
-                    for r in legend do
-                      Html.div [ prop.className "dl-legend-kind"; prop.text r.Kind ]
-                      Html.div [ prop.className "dl-legend-cell dl-tier-source"; prop.text r.Source ]
-                      Html.div [ prop.className "dl-legend-cell dl-tier-fallback"; prop.text r.Fallback ]
-                      Html.div [ prop.className "dl-legend-cell dl-tier-rich"; prop.text r.Rich ] ] ] ] ]
+    Exhibit.panelTree
+      "dl-legend"
+      "The fidelity contract, per node kind"
+      ""
+      [ Fuaran.table
+          "dl-legend-table"
+          { Defaults.table<Msg> with
+              Headers =
+                [ TextSource.Literal "Kind"
+                  TextSource.Literal "Source (wire)"
+                  TextSource.Literal "Fallback (parity-pinned)"
+                  TextSource.Literal "Rich (client-only)" ]
+              Rows =
+                legend
+                |> List.map (fun (k, s, f, r) ->
+                  [ TextSource.Literal k
+                    TextSource.Literal s
+                    TextSource.Literal f
+                    TextSource.Literal r ]) } ]
 
-  let wireDrawer =
-    Html.div
-      [ prop.className "dl-wire"
-        prop.children
-          [ Html.button
-              [ prop.className "dl-wire-toggle"
-                prop.text (
-                  if showWire then
-                    "Hide the wire source"
-                  else
-                    "Show the wire source – the bytes every host renders"
-                )
-                prop.onClick (fun _ -> setShowWire (not showWire)) ]
-            (if showWire then
-               Html.pre
-                 [ prop.className "wire-json"
-                   prop.children [ Html.code [ prop.text exhibitJson ] ] ]
-             else
-               Html.none) ] ]
+  let honestyNotes =
+    [ "Both rungs render the same tree through the shipped renderer. The fidelity contract puts everything deterministic on the wire, so the base render needs no JavaScript – the rich layer (highlighting, the copy button, opening and dismissing the dialog) is declared client-only, layered on top. That's why rung 1 lets you drive the dialog and rung 2 cannot."
+      "Rung 2 is the renderer's inline-document frame, and it is always sealed: `sandbox=\"\"` grants nothing, so no script can run in it and its origin is opaque. The renderer also strips scripts, frames, forms, links, meta and every event attribute from the document before it is framed. The equation still typesets with REAL superscripts – native MathML, laid out by the browser with zero JavaScript (an out-of-subset equation stays as its readable LaTeX source) – and the code structure, the dialog in its open state (no portal), and the scroll clipping all still render. The F* and F# blocks are highlighted all the same: their keywords, comments and operators arrive as deterministic class-only token spans the renderer emitted, while the Python block beside them, which has no grammar, stays plain."
+      "Because the frame is sealed, the page cannot read it back. The counts beside it are of the document it was given: the clean source render whose markup is that document, counted before it is handed over – zero scripts and zero rich-layer highlight spans, ⟨tok-kw⟩ spans in the F* and F# blocks and none in the Python block, genuine ⟨msup⟩ elements, and the formal statement's ∀, ⇒ and ≤ as real ⟨mo⟩ operators."
+      "The wire source is the parity-clean data every conformant host renders. The byte-for-byte cross-host agreement (F#, TypeScript, Python) and the break-the-contract red build are enforced by the conformance gate in CI – a real gate you can run, not a claim this page can prove client-side."
+      "No SPA can even state this contract, because nothing else separates what the artefact says from how a host renders it. Same [one-wire-many-worlds](#/pillar/wire) thesis, at the render layer." ]
 
-  let honesty =
-    Exhibit.honesty
-      "Descent with dignity – really"
-      [ Html.li
-          [ prop.text
-              "Both rungs render the same tree through the shipped renderer. The fidelity contract puts everything deterministic on the wire, so the base render needs no JavaScript – the rich layer (highlighting, the copy button, opening and dismissing the dialog) is declared client-only, layered on top. That's why rung 1 lets you drive the dialog and rung 2 cannot." ]
-        Html.li
-          [ prop.text
-              "Rung 2 is genuinely script-disabled: the same markup is placed in a sandboxed iframe with no allow-scripts, so nothing can run. The equation still typesets with REAL superscripts – native MathML, laid out by the browser with zero JavaScript (an out-of-subset equation stays as its readable LaTeX source) – and the code structure, the dialog in its open state (no portal), and the scroll clipping all still render. The F* and F# blocks are highlighted all the same: their keywords, comments and operators arrive as deterministic class-only token spans the renderer emitted, while the Python block beside them, which has no grammar, stays plain. The page reads the iframe back to confirm zero scripts and zero rich-layer highlight spans reached it, that the F* and F# blocks carry ⟨tok-kw⟩ spans and the Python block none, that genuine ⟨msup⟩ elements are present, that the formal statement's ∀, ⇒ and ≤ arrive as real ⟨mo⟩ operators, and everything else did too." ]
-        Html.li
-          [ prop.text
-              "The wire source is the parity-clean data every conformant host renders. The byte-for-byte cross-host agreement (F#, TypeScript, Python) and the break-the-contract red build are enforced by the conformance gate in CI – a real gate you can run, not a claim this page can prove client-side." ]
-        Html.li
-          [ prop.children
-              [ Html.text
-                  "No SPA can even state this contract, because nothing else separates what the artefact says from how a host renders it. Same "
-                Html.a [ prop.href "#/pillar/wire"; prop.text "one-wire-many-worlds" ]
-                Html.text " thesis, at the render layer." ] ] ]
-
-  Exhibit.frame
+  Exhibit.frameTree
     "dl"
     "The Degradation Ladder"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "px-lede-dl"
       "Turn JavaScript off. The equation still renders, the code still reads, the open dialog still shows – the app degrades like a photograph, not like a crash.")
-    [ ladder; sourceRender; legendPanel; wireDrawer ]
-    honesty
+    [ ladder
+      if model.SourceShown then
+        source
+      legendPanel
+      Exhibit.wireDrawerTree "dl-wire" "Show the wire source – the bytes every host renders" exhibitJson ]
+    (Exhibit.honestyMarkdownTree "px-honesty-dl" "Descent with dignity – really" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = DegradationView()
+let private componentSpec: Component<string, Model, Msg, DlEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

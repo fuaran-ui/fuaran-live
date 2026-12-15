@@ -280,11 +280,13 @@ let private byProduct: Fuaran.Compute.Transform list =
       [ "product" ],
       [ ({ Name = "revenue"
            Fn = Fuaran.Core.Sum
-           Of = "revenue" }
+           Of = "revenue"
+           Weight = None }
         : Fuaran.Compute.Agg)
         ({ Name = "units"
            Fn = Fuaran.Core.Sum
-           Of = "units" }
+           Of = "units"
+           Weight = None }
         : Fuaran.Compute.Agg) ]
     )
     // `Sort`'s COLUMN is a `Slot<string>` (Core 0.23.0), so a host can bind
@@ -301,7 +303,8 @@ let private totalRevenue: Fuaran.Compute.Transform list =
       [],
       [ ({ Name = "revenue"
            Fn = Fuaran.Core.Sum
-           Of = "revenue" }
+           Of = "revenue"
+           Weight = None }
         : Fuaran.Compute.Agg) ]
     ) ]
 

@@ -23,8 +23,8 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <DefineConstants Condition="'$(Configuration)' != 'Release'">FABLE_COMPILER;DEBUG</DefineConstants>
     <DefineConstants Condition="'$(Configuration)' == 'Release'">FABLE_COMPILER</DefineConstants>
-    <!-- Feliz 3.x + Fable.Elmish are pre-F#-10-nullness libraries; the renderer
-         and the fuaran samples disable nullness for the same reason. -->
+    <!-- The React interop beneath the renderer predates F# 10 nullness; the
+         renderer and the fuaran samples disable nullness for the same reason. -->
     <Nullable>disable</Nullable>
     <WarningLevel>0</WarningLevel>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
@@ -154,11 +154,6 @@
     <PackageReference Include="Fuaran.UI.Renderer" Version="$(FuaranUIVersion)" />
     <!-- Pure-Fuaran MVU adapter (TreeView, Children, Live.treesWith). -->
     <PackageReference Include="Fuaran.UI.MVU" Version="$(FuaranUIVersion)" />
-    <!-- Feliz interop for the renderer (Phase 2903): since 0.110.0 (Phase 2514)
-         the renderer returns its own opaque RenderedElement, and this package's
-         Rendered.toReact turns it into a Feliz ReactElement at the boundary
-         where a Feliz child is needed. Identity at runtime. -->
-    <PackageReference Include="Fuaran.UI.Renderer.Feliz" Version="$(FuaranUIVersion)" />
     <!-- Rosetta's F# host: the canonical encoder + the Fable-safe SHA-256. -->
     <PackageReference Include="Fuaran.UI.OpStream.Abstractions" Version="$(FuaranUIVersion)" />
     <!-- Infinite Skins' contrast auditor (the manifest-free WCAG derivation). -->
@@ -226,9 +221,6 @@
     <PackageReference Include="Fuaran.MVU" Version="$(FuaranMvuVersion)" />
     <PackageReference Include="Fuaran.MVU.React" Version="$(FuaranMvuVersion)" />
     <PackageReference Include="Fuaran.MVU.Browser" Version="$(FuaranMvuVersion)" />
-    <PackageReference Include="Fable.Elmish" Version="$(FableElmishVersion)" />
-    <PackageReference Include="Fable.Elmish.React" Version="$(FableElmishReactVersion)" />
-    <PackageReference Include="Feliz" Version="$(FelizVersion)" />
   </ItemGroup>
 
 </Project>

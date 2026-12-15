@@ -25,7 +25,6 @@ module Fuaran.Showcase.MagneticBivector
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Drawing3D
@@ -246,25 +245,25 @@ let figure (cam: CameraState) (cfg: SceneConfig) (session: OpSession) : Node<obj
   let primitives: Primitive3D list =
     [ yield! axesPrimitives 2.6
       if cfg.ShowReflection then
-        yield planePatchPrimitive (0.0, 0.0, 0.0) mNorm 2.7 "#7f8fa6" "#4a6583" 0.13 4
+        yield planePatchPrimitive (0.0, 0.0, 0.0) mNorm 2.7 "#7f8fa6" "var(--fuaran-surface-muted-ink)" 0.13 4
       match readLine "axis" st with
-      | Some l -> yield! cgaLinePrimitives l 2.8 "#3c6fb8" 0.35 0.55
+      | Some l -> yield! cgaLinePrimitives l 2.8 "var(--fuaran-chart-series-1)" 0.35 0.55
       | None -> ()
       match readCircle "orbit" st with
-      | Some c -> yield! cgaCirclePrimitives c 40 "#2b5fa8" 0.48 0.85
+      | Some c -> yield! cgaCirclePrimitives c 40 "var(--fuaran-chart-series-1)" 0.48 0.85
       | None -> ()
-      yield curvePrimitive helixPts "#2f9e5b" 0.52 0.88
-      yield! bivectorDiskPrimitives bivCentre axisDir 1.15 -1.0 "#3b82f6" "#1d4ed8"
+      yield curvePrimitive helixPts "var(--fuaran-chart-series-4)" 0.52 0.88
+      yield! bivectorDiskPrimitives bivCentre axisDir 1.15 -1.0 "#3b82f6" "var(--fuaran-chart-series-1)"
       if cfg.ShowReflection then
         let refAxis = bivectorNormal bRef |> vUnit
-        yield! bivectorDiskPrimitives refBivCentre refAxis 1.15 -1.0 "#a855f7" "#7e22ce"
-      yield! pointPrimitives pos 1.45 "#e11d48" (Some "#f59e0b") (Some "q")
-      yield! arrowPrimitives pos (vScale 0.72 vel) "#0d9488" 0.65 0.95 (Some "v")
-      yield! arrowPrimitives pos (vScale 0.72 forceVec) "#dc2626" 0.75 0.98 (Some "F = q(v⌋B)")
+        yield! bivectorDiskPrimitives refBivCentre refAxis 1.15 -1.0 "#a855f7" "var(--fuaran-chart-series-5)"
+      yield! pointPrimitives pos 1.45 "var(--fuaran-chart-series-6)" (Some "var(--fuaran-chart-series-2)") (Some "q")
+      yield! arrowPrimitives pos (vScale 0.72 vel) "var(--fuaran-chart-series-7)" 0.65 0.95 (Some "v")
+      yield! arrowPrimitives pos (vScale 0.72 forceVec) "var(--fuaran-chart-series-8)" 0.75 0.98 (Some "F = q(v⌋B)")
       if cfg.ShowReflection then
-        yield! pointPrimitives refPos 1.15 "#9333ea" None (Some "q′")
-        yield! arrowPrimitives refPos (vScale 0.65 vRef) "#0f766e" 0.48 0.72 (Some "v′")
-        yield! arrowPrimitives refPos (vScale 0.65 fRef) "#b91c1c" 0.52 0.75 (Some "F′") ]
+        yield! pointPrimitives refPos 1.15 "var(--fuaran-chart-series-5)" None (Some "q′")
+        yield! arrowPrimitives refPos (vScale 0.65 vRef) "var(--fuaran-chart-series-7)" 0.48 0.72 (Some "v′")
+        yield! arrowPrimitives refPos (vScale 0.65 fRef) "var(--fuaran-chart-series-8)" 0.52 0.75 (Some "F′") ]
 
   let desc =
     sprintf
@@ -282,7 +281,13 @@ let figure (cam: CameraState) (cfg: SceneConfig) (session: OpSession) : Node<obj
     desc
     primitives
 
-// ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
+// ─── the page: a pure Fuaran MVU component ───────────────────────────────────
+
+type private Model =
+  { ScopeId: string
+    Cam: CameraState
+    Cfg: SceneConfig
+    Session: OpSession }
 
 [<RequireQualifiedAccess>]
 type private Msg =
@@ -295,21 +300,13 @@ type private Msg =
   | FlipCharge
   | ToggleReflection
   | Stream of StreamMsg
+  | CameraMoved of CameraState
+  | NoOp
 
-[<ReactComponent>]
-let private MagneticBivectorView () : ReactElement =
-  let cam = useCameraState cameraPrefix
-  let cfg, setCfg = React.useState initialConfig
-  let session, setSession = React.useState initialSession
-
-  let rebuild (nextCfg: SceneConfig) =
-    setCfg nextCfg
-    setSession (initSession (seedOps nextCfg.TiltRad nextCfg.Mirror))
-
-  let st = viewedState session
-
+/// The field axis at the viewed cursor, and at the stream's tip.
+let private axesOf (cfg: SceneConfig) (session: OpSession) : V3 * V3 =
   let axisDir =
-    match readLine "axis" st with
+    match readLine "axis" (viewedState session) with
     | Some l -> Line.direction l |> vUnit
     | None -> fieldBivector cfg.TiltRad |> bivectorNormal |> vUnit
 
@@ -318,6 +315,76 @@ let private MagneticBivectorView () : ReactElement =
     | Some l -> Line.direction l |> vUnit
     | None -> axisDir
 
+  axisDir, tipAxisDir
+
+let private rebuild (cfg: SceneConfig) (model: Model) : Model =
+  { model with
+      Cfg = cfg
+      Session = initSession (seedOps cfg.TiltRad cfg.Mirror) }
+
+let private updateModel (msg: Msg) (model: Model) : Model =
+  let cfg = model.Cfg
+  let session = model.Session
+
+  match msg with
+  | Msg.StepHelix count ->
+    let _, tipAxisDir = axesOf cfg session
+    let stepAngle = -Math.PI / 6.0 * cfg.ChargeSign
+    let stepPitch = cfg.Drift * 0.22
+
+    let ops =
+      [ for _ in 1..count -> GeometricOp.Screw("particle", (0.0, 0.0, 0.0), tipAxisDir, stepAngle, stepPitch) ]
+
+    { model with
+        Session = appendOps ops session }
+  | Msg.ReflectApparatus ->
+    let mn = mirrorNormal cfg.Mirror
+
+    { model with
+        Session =
+          appendOps
+            [ GeometricOp.Reflect("particle", mn, 0.0)
+              GeometricOp.Reflect("orbit", mn, 0.0) ]
+            session }
+  | Msg.TiltApparatus ->
+    let delta = 0.40
+
+    { model with
+        Cfg =
+          { cfg with
+              TiltRad = cfg.TiltRad + delta }
+        Session =
+          appendOps
+            [ GeometricOp.Rotate("particle", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
+              GeometricOp.Rotate("orbit", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
+              GeometricOp.Rotate("axis", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta) ]
+            session }
+  | Msg.InvertLast ->
+    { model with
+        Session = invertLastOp session }
+  | Msg.Reset -> rebuild initialConfig model
+  | Msg.SetMirror m -> rebuild { cfg with Mirror = m } model
+  | Msg.FlipCharge ->
+    { model with
+        Cfg =
+          { cfg with
+              ChargeSign = -cfg.ChargeSign } }
+  | Msg.ToggleReflection ->
+    { model with
+        Cfg =
+          { cfg with
+              ShowReflection = not cfg.ShowReflection } }
+  | Msg.Stream sm ->
+    { model with
+        Session = applyStreamMsg sm session }
+  | Msg.CameraMoved cam -> { model with Cam = cam }
+  | Msg.NoOp -> model
+
+let private view (model: Model) : Node<Msg> =
+  let cfg = model.Cfg
+  let session = model.Session
+  let axisDir, _ = axesOf cfg session
+  let st = viewedState session
   let b = bivectorFromAxis axisDir
   let pos = readPoint "particle" st (cyclotronRadius, 0.0, 0.0)
   let vel = particleVelocity pos axisDir cfg.ChargeSign cfg.Drift
@@ -329,53 +396,7 @@ let private MagneticBivectorView () : ReactElement =
   let fRef = lorentzForce cfg.ChargeSign vRef bRef
   let parityErr, orthoErr, planarErr = checkInvariants cfg.ChargeSign vMv b nMv
 
-  let stepAngle = -Math.PI / 6.0 * cfg.ChargeSign
-  let stepPitch = cfg.Drift * 0.22
-
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.StepHelix count ->
-      let ops =
-        [ for _ in 1..count -> GeometricOp.Screw("particle", (0.0, 0.0, 0.0), tipAxisDir, stepAngle, stepPitch) ]
-
-      setSession (appendOps ops session)
-    | Msg.ReflectApparatus ->
-      let mn = mirrorNormal cfg.Mirror
-
-      setSession (
-        appendOps
-          [ GeometricOp.Reflect("particle", mn, 0.0)
-            GeometricOp.Reflect("orbit", mn, 0.0) ]
-          session
-      )
-    | Msg.TiltApparatus ->
-      let delta = 0.40
-
-      setCfg
-        { cfg with
-            TiltRad = cfg.TiltRad + delta }
-
-      setSession (
-        appendOps
-          [ GeometricOp.Rotate("particle", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
-            GeometricOp.Rotate("orbit", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta)
-            GeometricOp.Rotate("axis", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), delta) ]
-          session
-      )
-    | Msg.InvertLast -> setSession (invertLastOp session)
-    | Msg.Reset -> rebuild initialConfig
-    | Msg.SetMirror m -> rebuild { cfg with Mirror = m }
-    | Msg.FlipCharge ->
-      setCfg
-        { cfg with
-            ChargeSign = -cfg.ChargeSign }
-    | Msg.ToggleReflection ->
-      setCfg
-        { cfg with
-            ShowReflection = not cfg.ShowReflection }
-    | Msg.Stream sm -> setSession (applyStreamMsg sm session)
-
-  let node = figure cam cfg session
+  let node = figure model.Cam cfg session
   let sameSign = vDot (bivectorNormal b) (bivectorNormal bRef) > 0.0
 
   let controlsAndVerdictTree: Node<Msg> =
@@ -441,11 +462,12 @@ let private MagneticBivectorView () : ReactElement =
                parityErr) ])
 
   let stagePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "mb-stage-panel"
       "A magnetic field is a plane, not an arrow"
       "Blue disk: the magnetic bivector B (circulation arrows show its orientation). Red arrow: the Lorentz force F = q(v ⌋ B) computed by one left contraction. Green helix: the exact Motor trajectory. Purple disk: the mirror image B′ = +n B n."
-      [ interactiveStage "mb-orbit-hint" node
-        renderTree dispatch controlsAndVerdictTree ]
+      [ stageTree "mb-orbit-hint" (Node.mapMsg (fun _ -> Msg.NoOp) node)
+        controlsAndVerdictTree ]
 
   let b12, b13, b23 = mvToBiv b
   let br12, br13, br23 = mvToBiv bRef
@@ -467,30 +489,31 @@ let private MagneticBivectorView () : ReactElement =
       "F′ = q(v′⌋B′)", "e₃", frz ]
     |> List.map (fun (qName, blade, v) -> [ qName; sprintf "`%s`" blade; v.ToString("G5"); sprintf "`%s`" (bitsOf v) ])
 
-  let bladeTableTree: Node<obj> =
-    uiTable "mb-blades-table" [ "Quantity"; "Blade"; "Value"; "IEEE 754 bits" ] bladeRows
-
   let bladeTable =
-    Exhibit.panel
+    Exhibit.panelTree
+      "mb-blades-panel"
       "The multivector blades and their bits"
       "Every vector and bivector above lives in Cl(4,1) with pinned IEEE 754 arithmetic. Compare B against its mirror image B′ = +n B n and F against F′ = q(v′ ⌋ B′)."
-      [ renderTree ignore bladeTableTree ]
+      [ uiTable "mb-blades-table" [ "Quantity"; "Blade"; "Value"; "IEEE 754 bits" ] bladeRows ]
 
   let opsPanel =
-    streamPanel
+    streamPanelTree
       "mb"
       "Helical motion on the hash-chained op stream"
       "Use the traverse controls under the diagram to walk backwards and forwards through the SHA-256 OpStream; inspect the recorded ops and GeometricOps.compact collapse below."
       session
 
-  Exhibit.shell
+  Exhibit.shellTree
     "magnetic-bivector"
     "The Magnetic Bivector"
     "In 3D geometric algebra, a magnetic field B is not an axial arrow with a right-hand-rule exception — it is a grade-2 bivector, an oriented plane of circulation. The Lorentz force is one left contraction (v ⌋ B), the particle's helical path is a conformal Motor, mirror parity needs no 'pseudovector' special case, and every motion rides a hash-chained GeometricAlgebraOps stream you can walk forwards and backwards."
     [ stagePanel
       bladeTable
       opsPanel
-      Exhibit.wireDrawer "The 3D figure, as the Drawing node the renderer drew" (CJson.encodeNode node) ]
+      Exhibit.wireDrawerTree
+        "mb-figure-wire"
+        "The 3D figure, as the Drawing node the renderer drew"
+        (CJson.encodeNode node) ]
     [ Exhibit.Claim.Verified
         "The magnetic field B, velocity v, Lorentz force F = q(v ⌋ B), mirror reflections (-n v n and +n B n), helical Motor interpolation, and Rotor camera all run in your browser from Fuaran.Compute.GeometricAlgebra."
       Exhibit.Claim.Verified
@@ -500,4 +523,30 @@ let private MagneticBivectorView () : ReactElement =
       Exhibit.Claim.Verified
         "3D perspective projection, near-plane clipping, directional shading, painter's depth sorting, and interactive orbit/pan/zoom/reset all run declaratively through Fuaran.UI.Drawing3D and DrawingSpec.Manipulation (Action.SetState) with the CGA Rotor supplied as Camera3D.Orient." ]
 
-let page: ReactElement = MagneticBivectorView()
+open Fuaran.MVU
+open Fuaran.UI.MVU
+
+[<RequireQualifiedAccess>]
+type private Resource = Camera of scopeId: string
+
+let private pageId = "magnetic-bivector"
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, Resource, TreeView<Msg>> =
+  { Init =
+      fun scopeId ->
+        { ScopeId = scopeId
+          Cam = defaultCamera
+          Cfg = initialConfig
+          Session = initialSession () },
+        []
+    Update = fun _ msg model -> updateModel msg model, []
+    Resources = fun model -> Map [ ResourceKey [ "camera"; model.ScopeId ], Resource.Camera model.ScopeId ]
+    View = view >> TreeView.ofTree }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase
+    (fun _ -> invalidOp "magnetic-bivector declares no commands")
+    (fun _ (Resource.Camera scopeId) -> startCamera pageId scopeId cameraPrefix Msg.CameraMoved)
+    componentSpec
+  |> ChildBody.mapView (TreeView.map box)

@@ -16,21 +16,15 @@ module Fuaran.Showcase.SolverAndUnitsBench
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.Core
 open Fuaran.Compute
 open Fuaran.Compute.Solvers
 open Fuaran.UI
 open Fuaran.UI.Types
-open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
 // ─── pure Fuaran.UI helpers ──────────────────────────────────────────────────
-
-let private renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
 
 let private uiButton
   (id: string)
@@ -658,24 +652,40 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
   // Plot frame & zero reference line
   let frameShapes: Shape list =
     [ yield
-        Shape.Rectangle(padL, padT, plotW, plotH, Some 1.0, drawStyle (Some "#f8fafc") (Some "#cbd5e1") (Some 0.3) None)
+        Shape.Rectangle(
+          padL,
+          padT,
+          plotW,
+          plotH,
+          Some 1.0,
+          drawStyle (Some "var(--fuaran-tone-subdued-bg)") (Some "var(--fuaran-surface-rule)") (Some 0.3) None
+        )
       if yMin <= 0.0 && yMax >= 0.0 then
         let y0 = toSvgY 0.0
 
         yield
-          Shape.Line(padL, round2 y0, padL + plotW, round2 y0, drawStyle None (Some "#94a3b8") (Some 0.35) (Some 0.85))
+          Shape.Line(
+            padL,
+            round2 y0,
+            padL + plotW,
+            round2 y0,
+            drawStyle None (Some "var(--fuaran-chart-neutral)") (Some 0.35) (Some 0.85)
+          )
 
-        yield drawLabel (padL - 1.2) (y0 + 0.9) "0" "#64748b" 2.5 TextAnchor.End
-      yield drawLabel (padL - 1.2) (padT + 2.2) (sprintf "%.1f" yMax) "#64748b" 2.3 TextAnchor.End
-      yield drawLabel (padL - 1.2) (padT + plotH) (sprintf "%.1f" yMin) "#64748b" 2.3 TextAnchor.End
-      yield drawLabel padL (vbH - 3.2) (sprintf "%.2f" xMin) "#64748b" 2.4 TextAnchor.Start
-      yield drawLabel (padL + plotW) (vbH - 3.2) (sprintf "%.2f" xMax) "#64748b" 2.4 TextAnchor.End
+        yield drawLabel (padL - 1.2) (y0 + 0.9) "0" "var(--fuaran-surface-muted-ink)" 2.5 TextAnchor.End
+      yield
+        drawLabel (padL - 1.2) (padT + 2.2) (sprintf "%.1f" yMax) "var(--fuaran-surface-muted-ink)" 2.3 TextAnchor.End
+      yield
+        drawLabel (padL - 1.2) (padT + plotH) (sprintf "%.1f" yMin) "var(--fuaran-surface-muted-ink)" 2.3 TextAnchor.End
+      yield drawLabel padL (vbH - 3.2) (sprintf "%.2f" xMin) "var(--fuaran-surface-muted-ink)" 2.4 TextAnchor.Start
+      yield
+        drawLabel (padL + plotW) (vbH - 3.2) (sprintf "%.2f" xMax) "var(--fuaran-surface-muted-ink)" 2.4 TextAnchor.End
       yield
         drawLabel
           (padL + plotW * 0.5)
           (vbH - 3.2)
           ("x · " + formatObjective run.Config.Method run.Config.Poly)
-          "#334155"
+          "var(--fuaran-surface-secondary-ink)"
           2.5
           TextAnchor.Middle ]
 
@@ -688,8 +698,8 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
 
       let fill, stroke =
         match run.Outcome with
-        | Error SolverError.BracketInvalid -> "#fee2e2", "#dc2626"
-        | _ -> "#dbeafe", "#60a5fa"
+        | Error SolverError.BracketInvalid -> "var(--fuaran-tone-critical-bg)", "var(--fuaran-tone-critical-border)"
+        | _ -> "var(--fuaran-tone-info-bg)", "var(--fuaran-tone-info-border)"
 
       [ Shape.Rectangle(
           round2 sxLo,
@@ -713,9 +723,9 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
       let bandW = max 0.35 (sxHi - sxLo)
       let isLast = idx = visibleSteps.Length - 1
       let frac = float (idx + 1) / float shownCount
-      let fill = if isLast then "#2563eb" else "#3b82f6"
+      let fill = "var(--fuaran-chart-series-1)"
       let opacity = if isLast then 0.28 else 0.08 + 0.10 * frac
-      let stroke = if isLast then Some "#1d4ed8" else None
+      let stroke = if isLast then Some "var(--fuaran-chart-series-1)" else None
 
       Shape.Rectangle(
         round2 sxLo,
@@ -735,10 +745,33 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
       let sxP = clampX (toSvgX step.Probe)
       let syP = clampY (toSvgY step.ProbeValue)
 
-      [ Shape.Line(round2 sxLo, padT, round2 sxLo, padT + plotH, drawStyle None (Some "#1d4ed8") (Some 0.4) (Some 0.85))
-        Shape.Line(round2 sxHi, padT, round2 sxHi, padT + plotH, drawStyle None (Some "#1d4ed8") (Some 0.4) (Some 0.85))
-        Shape.Line(round2 sxP, padT, round2 sxP, padT + plotH, drawStyle None (Some "#0f766e") (Some 0.35) (Some 0.7))
-        Shape.Circle(round2 sxP, round2 syP, 1.25, drawStyle (Some "#0d9488") (Some "#ffffff") (Some 0.35) None) ]
+      [ Shape.Line(
+          round2 sxLo,
+          padT,
+          round2 sxLo,
+          padT + plotH,
+          drawStyle None (Some "var(--fuaran-chart-series-1)") (Some 0.4) (Some 0.85)
+        )
+        Shape.Line(
+          round2 sxHi,
+          padT,
+          round2 sxHi,
+          padT + plotH,
+          drawStyle None (Some "var(--fuaran-chart-series-1)") (Some 0.4) (Some 0.85)
+        )
+        Shape.Line(
+          round2 sxP,
+          padT,
+          round2 sxP,
+          padT + plotH,
+          drawStyle None (Some "var(--fuaran-chart-series-7)") (Some 0.35) (Some 0.7)
+        )
+        Shape.Circle(
+          round2 sxP,
+          round2 syP,
+          1.25,
+          drawStyle (Some "var(--fuaran-chart-series-7)") (Some "var(--fuaran-surface-bg)") (Some 0.35) None
+        ) ]
     | None -> []
 
   // Curve polyline
@@ -749,7 +782,7 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
         { X = round2 (clampX (toSvgX x))
           Y = round2 (clampY (toSvgY y)) })
 
-    Shape.Polyline(pts, drawStyle (Some "none") (Some "#0f172a") (Some 0.65) None)
+    Shape.Polyline(pts, drawStyle (Some "none") (Some "var(--fuaran-surface-ink)") (Some 0.65) None)
 
   // Outcome marker (converged root/min, cap stop, or bracket endpoints)
   let outcomeMarkers: Shape list =
@@ -758,12 +791,17 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
       let sx = clampX (toSvgX stopped.State)
       let sy = clampY (toSvgY stopped.Value)
 
-      [ Shape.Circle(round2 sx, round2 sy, 1.85, drawStyle (Some "#16a34a") (Some "#ffffff") (Some 0.45) None)
+      [ Shape.Circle(
+          round2 sx,
+          round2 sy,
+          1.85,
+          drawStyle (Some "var(--fuaran-chart-positive)") (Some "var(--fuaran-surface-bg)") (Some 0.45) None
+        )
         drawLabel
           (min (padL + plotW - 1.0) (sx + 2.4))
           (max (padT + 3.6) (sy - 2.0))
           (sprintf "x* = %.5f (%s)" stopped.State (formatArm stopped.Arm))
-          "#15803d"
+          "var(--fuaran-tone-success-fg)"
           2.6
           (if sx > padL + plotW * 0.62 then
              TextAnchor.End
@@ -773,12 +811,17 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
       let sx = clampX (toSvgX last.State)
       let sy = clampY (toSvgY last.Value)
 
-      [ Shape.Circle(round2 sx, round2 sy, 1.85, drawStyle (Some "#d97706") (Some "#ffffff") (Some 0.45) None)
+      [ Shape.Circle(
+          round2 sx,
+          round2 sy,
+          1.85,
+          drawStyle (Some "var(--fuaran-tone-warning-solid-bg)") (Some "var(--fuaran-surface-bg)") (Some 0.45) None
+        )
         drawLabel
           (min (padL + plotW - 1.0) (sx + 2.4))
           (max (padT + 3.6) (sy - 2.0))
           (sprintf "Cap (%d): x = %.5f" last.Iterations last.State)
-          "#b45309"
+          "var(--fuaran-tone-warning-fg)"
           2.6
           (if sx > padL + plotW * 0.62 then
              TextAnchor.End
@@ -792,24 +835,24 @@ let solverFigure (run: SolverRun) (focusStep: int option) : Node<obj> =
           round2 (fst loPt),
           round2 (snd loPt),
           1.6,
-          drawStyle (Some "#dc2626") (Some "#ffffff") (Some 0.4) None
+          drawStyle (Some "var(--fuaran-chart-negative)") (Some "var(--fuaran-surface-bg)") (Some 0.4) None
         )
         Shape.Circle(
           round2 (fst hiPt),
           round2 (snd hiPt),
           1.6,
-          drawStyle (Some "#dc2626") (Some "#ffffff") (Some 0.4) None
+          drawStyle (Some "var(--fuaran-chart-negative)") (Some "var(--fuaran-surface-bg)") (Some 0.4) None
         )
         drawLabel
           (padL + plotW * 0.5)
           (padT + 4.5)
           "BracketInvalid — refusal before iteration 1"
-          "#b91c1c"
+          "var(--fuaran-tone-critical-fg)"
           2.8
           TextAnchor.Middle ]
     | Error err ->
       let name, _ = formatSolverError err
-      [ drawLabel (padL + plotW * 0.5) (padT + 4.5) name "#b91c1c" 2.8 TextAnchor.Middle ]
+      [ drawLabel (padL + plotW * 0.5) (padT + 4.5) name "var(--fuaran-tone-critical-fg)" 2.8 TextAnchor.Middle ]
 
   let desc =
     match run.Outcome with
@@ -1155,84 +1198,133 @@ let private renderTableRows (tbl: Table) : string list * string list list =
 
   headers, rows
 
-[<ReactComponent>]
-let private SolverAndUnitsBenchView () : ReactElement =
-  let cfg, setCfg = React.useState defaultConfig
-  let focusStep, setFocusStep = React.useState (None: int option)
+/// The bench's settings, with every run they determine: the active solver
+/// run, the same bracket under each of the three methods, the unit-checking
+/// pipeline and the Decimal bench.
+type private Model =
+  { Cfg: SolverConfig
+    FocusStep: int option
+    UnitScenario: UnitScenarioId
+    RoundingMode: RoundingMode
+    DecScale: int
+    Run: SolverRun
+    MethodRuns: (SolverMethod * SolverRun) list
+    UnitRun: UnitRun
+    DecReport: DecimalReport }
 
-  let unitScenario, setUnitScenario =
-    React.useState UnitScenarioId.ValidConversionAndRate
+let private allMethods =
+  [ SolverMethod.Bisect
+    SolverMethod.BracketedNewton
+    SolverMethod.GoldenSection ]
 
-  let roundingMode, setRoundingMode = React.useState RoundingMode.HalfEven
-  let decScale, setDecScale = React.useState 2
-
+let private withCfg (cfg: SolverConfig) (model: Model) : Model =
   let run = runSolver cfg
+
+  { model with
+      Cfg = cfg
+      Run = run
+      MethodRuns =
+        allMethods
+        |> List.map (fun m ->
+          m,
+          (if m = cfg.Method then
+             run
+           else
+             runSolver { cfg with Method = m })) }
+
+let private initModel () : Model =
+  let run = runSolver defaultConfig
+
+  { Cfg = defaultConfig
+    FocusStep = None
+    UnitScenario = UnitScenarioId.ValidConversionAndRate
+    RoundingMode = RoundingMode.HalfEven
+    DecScale = 2
+    Run = run
+    MethodRuns = []
+    UnitRun = runUnitScenario UnitScenarioId.ValidConversionAndRate
+    DecReport = runDecimalBench RoundingMode.HalfEven 2 }
+  |> withCfg defaultConfig
+
+/// The focused bracket, clamped to the run's steps.
+let private effectiveFocusOf (model: Model) : int option =
+  model.FocusStep |> Option.map (fun k -> max 1 (min model.Run.Steps.Length k))
+
+let private update (msg: Msg) (model: Model) : Model =
+  let cfg = model.Cfg
+  let totalSteps = model.Run.Steps.Length
+  let effectiveFocus = effectiveFocusOf model
+
+  let finite v =
+    not (Double.IsNaN v || Double.IsInfinity v)
+
+  let reconfigure c =
+    { withCfg c model with
+        FocusStep = None }
+
+  match msg with
+  | Msg.ApplyPreset preset -> reconfigure preset
+  | Msg.SelectPolyPreset preset ->
+    reconfigure
+      { cfg with
+          Poly = preset.Poly
+          Lo = preset.Lo
+          Hi = preset.Hi }
+  | Msg.SetCoeff(deg, v) when finite v ->
+    let clamped = max (-10.0) (min 10.0 v)
+
+    let nextPoly =
+      match deg with
+      | 4 -> { cfg.Poly with C4 = clamped }
+      | 3 -> { cfg.Poly with C3 = clamped }
+      | 2 -> { cfg.Poly with C2 = clamped }
+      | 1 -> { cfg.Poly with C1 = clamped }
+      | _ -> { cfg.Poly with C0 = clamped }
+
+    reconfigure { cfg with Poly = nextPoly }
+  | Msg.SetMethod m -> reconfigure { cfg with Method = m }
+  | Msg.SetStopping st -> reconfigure { cfg with Stopping = st }
+  | Msg.SetLo v when finite v -> reconfigure { cfg with Lo = v }
+  | Msg.SetHi v when finite v -> reconfigure { cfg with Hi = v }
+  | Msg.SetTolExp n -> reconfigure { cfg with TolExp = max 1 (min 14 n) }
+  | Msg.SetCap n -> reconfigure { cfg with Cap = max 1 (min 80 n) }
+  | Msg.StepPrev when totalSteps > 0 ->
+    let cur = effectiveFocus |> Option.defaultValue totalSteps
+
+    { model with
+        FocusStep = Some(max 1 (cur - 1)) }
+  | Msg.StepNext when totalSteps > 0 ->
+    let cur = effectiveFocus |> Option.defaultValue 0
+    let next = min totalSteps (cur + 1)
+
+    { model with
+        FocusStep = (if next >= totalSteps then None else Some next) }
+  | Msg.StepAll -> { model with FocusStep = None }
+  | Msg.SelectUnitScenario s ->
+    { model with
+        UnitScenario = s
+        UnitRun = runUnitScenario s }
+  | Msg.SelectRoundingMode m ->
+    { model with
+        RoundingMode = m
+        DecReport = runDecimalBench m model.DecScale }
+  | Msg.SelectDecimalScale sc ->
+    { model with
+        DecScale = sc
+        DecReport = runDecimalBench model.RoundingMode sc }
+  | _ -> model
+
+let private view (model: Model) : Node<Msg> =
+  let cfg = model.Cfg
+  let run = model.Run
   let totalSteps = run.Steps.Length
-
-  let effectiveFocus = focusStep |> Option.map (fun k -> max 1 (min totalSteps k))
-
+  let effectiveFocus = effectiveFocusOf model
+  let unitScenario = model.UnitScenario
+  let roundingMode = model.RoundingMode
+  let decScale = model.DecScale
   let drawingNode = solverFigure run effectiveFocus
-  let unitRun = runUnitScenario unitScenario
-  let decReport = runDecimalBench roundingMode decScale
-
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.ApplyPreset preset ->
-      setCfg preset
-      setFocusStep None
-    | Msg.SelectPolyPreset preset ->
-      setCfg
-        { cfg with
-            Poly = preset.Poly
-            Lo = preset.Lo
-            Hi = preset.Hi }
-
-      setFocusStep None
-    | Msg.SetCoeff(deg, v) when not (Double.IsNaN v || Double.IsInfinity v) ->
-      let clamped = max (-10.0) (min 10.0 v)
-
-      let nextPoly =
-        match deg with
-        | 4 -> { cfg.Poly with C4 = clamped }
-        | 3 -> { cfg.Poly with C3 = clamped }
-        | 2 -> { cfg.Poly with C2 = clamped }
-        | 1 -> { cfg.Poly with C1 = clamped }
-        | _ -> { cfg.Poly with C0 = clamped }
-
-      setCfg { cfg with Poly = nextPoly }
-      setFocusStep None
-    | Msg.SetMethod m ->
-      setCfg { cfg with Method = m }
-      setFocusStep None
-    | Msg.SetStopping st ->
-      setCfg { cfg with Stopping = st }
-      setFocusStep None
-    | Msg.SetLo v when not (Double.IsNaN v || Double.IsInfinity v) ->
-      setCfg { cfg with Lo = v }
-      setFocusStep None
-    | Msg.SetHi v when not (Double.IsNaN v || Double.IsInfinity v) ->
-      setCfg { cfg with Hi = v }
-      setFocusStep None
-    | Msg.SetTolExp n ->
-      setCfg { cfg with TolExp = max 1 (min 14 n) }
-      setFocusStep None
-    | Msg.SetCap n ->
-      setCfg { cfg with Cap = max 1 (min 80 n) }
-      setFocusStep None
-    | Msg.StepPrev ->
-      if totalSteps > 0 then
-        let cur = effectiveFocus |> Option.defaultValue totalSteps
-        setFocusStep (Some(max 1 (cur - 1)))
-    | Msg.StepNext ->
-      if totalSteps > 0 then
-        let cur = effectiveFocus |> Option.defaultValue 0
-        let next = min totalSteps (cur + 1)
-        setFocusStep (if next >= totalSteps then None else Some next)
-    | Msg.StepAll -> setFocusStep None
-    | Msg.SelectUnitScenario s -> setUnitScenario s
-    | Msg.SelectRoundingMode m -> setRoundingMode m
-    | Msg.SelectDecimalScale s -> setDecScale s
-    | _ -> ()
+  let unitRun = model.UnitRun
+  let decReport = model.DecReport
 
   // ── 1. Solver bench pure Fuaran.UI tree ──
 
@@ -1321,10 +1413,10 @@ let private SolverAndUnitsBenchView () : ReactElement =
         SolverMethod.GoldenSection, "Minimise g(x) = f(x)²" ]
       |> List.map (fun (m, problem) ->
         let r =
-          if m = cfg.Method then
-            run
-          else
-            runSolver { cfg with Method = m }
+          model.MethodRuns
+          |> List.tryFind (fun (rm, _) -> rm = m)
+          |> Option.map snd
+          |> Option.defaultValue run
 
         let label =
           if m = cfg.Method then
@@ -1589,12 +1681,13 @@ let private SolverAndUnitsBenchView () : ReactElement =
       uiTable "sb-trace-table" [ "Iter"; "Step"; "lo"; "hi"; "Width"; "Probe x"; "f(x)" ] traceRows
 
   let solverPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sb-solver-panel"
       "Interactive solver bench — polynomial builder & narrowing brackets on a pure Drawing"
       "Choose a preset function or adjust the polynomial coefficients c₄…c₀ live. Root.bisect and Root.bracketedNewton solve f(x) = 0 while Minimise.goldenSection minimises g(x) = f(x)² on the exact same bracket — converging to the same x* whenever a root lies inside, and illustrating typed BracketInvalid refusals when it does not."
-      [ Exhibit.renderStatic drawingNode
-        renderTree dispatch solverControlsTree
-        renderTree dispatch traceTableNode ]
+      [ Node.mapMsg (fun _ -> Msg.StepAll) drawingNode
+        solverControlsTree
+        traceTableNode ]
 
   // ── 2. Dimensional unit-checking pure Fuaran.UI tree ──
 
@@ -1674,10 +1767,11 @@ let private SolverAndUnitsBenchView () : ReactElement =
           unitAlgebraRows ]
 
   let unitsPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sb-units-panel"
       "Dimensional unit checking & exact rational conversions"
       "Runs live DataFrame pipelines over physical columns carrying Field.withUnit metadata: ColExpr.Convert scales by exact rationals, division derives compound units (m/s), and incompatible or unconverted sums refuse statically as EvalError.UnitMismatch."
-      [ renderTree dispatch unitTree ]
+      [ unitTree ]
 
   // ── 3. Exact Decimal vs IEEE-754 float pure Fuaran.UI tree ──
 
@@ -1771,23 +1865,31 @@ let private SolverAndUnitsBenchView () : ReactElement =
           decReport.MixedTypeRefusal ]
 
   let decimalPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "sb-decimal-panel"
       "Exact Decimal arithmetic vs IEEE-754 binary float drift"
       "Runs parallel DataFrame pipelines over DecimalType and FloatType tables: base-10 addition without binary drift, explicit Quotient long division, deterministic RoundingMode tie-breaking, and typed refusals on unrounded decimal division or mixed decimal/float arithmetic."
-      [ renderTree dispatch decimalTree ]
+      [ decimalTree ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "solver-and-units-bench"
     "The Solver & Units Bench"
     "Pinned iterative solvers with explicit stopping rules and typed refusals, visualised as narrowing brackets on a pure Drawing node — paired with DataFrame dimensional unit checking and exact base-10 Decimal arithmetic running live in your browser."
     [ solverPanel
       unitsPanel
       decimalPanel
-      Exhibit.wireDrawer
+      Exhibit.wireDrawerTree
+        "sb-figure-wire"
         "The solver plot, as the canonical Drawing node the renderer drew"
         (CJson.encodeNode drawingNode)
-      Exhibit.wireDrawer "The active unit-checking DataFrame pipeline, as canonical wire JSON" unitRun.WireJson
-      Exhibit.wireDrawer "The exact Decimal DataFrame pipeline, as canonical wire JSON" decReport.PipelineWire ]
+      Exhibit.wireDrawerTree
+        "sb-unit-wire"
+        "The active unit-checking DataFrame pipeline, as canonical wire JSON"
+        unitRun.WireJson
+      Exhibit.wireDrawerTree
+        "sb-decimal-wire"
+        "The exact Decimal DataFrame pipeline, as canonical wire JSON"
+        decReport.PipelineWire ]
     [ Exhibit.Claim.Verified
         "Root.bisect, Root.bracketedNewton, and Minimise.goldenSection execute live from the published Fuaran.Compute.Solvers package; every StoppingArm attribution and every NotConverged or BracketInvalid refusal comes directly from the solver."
       Exhibit.Claim.Verified
@@ -1799,4 +1901,16 @@ let private SolverAndUnitsBenchView () : ReactElement =
       Exhibit.Claim.Limit
         "Fuaran.Core.Unit models ratio-scaled dimensions only, so affine temperatures such as degrees Celsius (Cel) are refused at Unit.parse as NonRatioUnit while Kelvin (K) is admitted." ]
 
-let page: ReactElement = SolverAndUnitsBenchView()
+open Fuaran.MVU
+open Fuaran.UI.MVU
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =
+  Component.plain
+    (fun _ -> initModel (), [])
+    (fun msg model -> update msg model, [])
+    (fun _ -> Map.empty)
+    (view >> TreeView.ofTree)
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

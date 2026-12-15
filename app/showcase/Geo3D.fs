@@ -15,13 +15,11 @@ module Fuaran.Showcase.Geo3D
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Drawing3D
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.Compute.GeometricAlgebra
 open Fuaran.Compute.GeometricAlgebraOps
 
@@ -184,7 +182,10 @@ let cameraManipulationConfig: CameraManipulationConfig =
 let cameraKeys (prefix: string) : CameraManipulationKeys =
   CameraManipulationKeys.withPrefix prefix
 
-let private cameraStateKeySet (keys: CameraManipulationKeys) : Set<string> =
+/// The five camera channel keys under `prefix`, as the renderer writes them.
+let cameraStateKeySet (prefix: string) : Set<string> =
+  let keys = cameraKeys prefix
+
   [ keys.YawKey; keys.PitchKey; keys.PanXKey; keys.PanYKey; keys.ZoomKey ]
   |> List.choose id
   |> Set.ofList
@@ -204,26 +205,19 @@ let cameraManipulation (prefix: string) : DrawingManipulation =
           { y with
               Sensitivity = y.Sensitivity |> Option.map abs }) }
 
-/// Read the current `CameraState` from reactive `StateStore` keys for `prefix`.
-let readCameraState (prefix: string) : CameraState =
-  let keys = cameraKeys prefix
-
+/// Read the current `CameraState` for `prefix` from a state store snapshot: a
+/// placed page's drawing writes its camera channels to its own scope's store.
+let readCameraStateFrom (snapshot: Map<string, obj>) (prefix: string) : CameraState =
   let sources =
     { BindingResolver.empty with
-        State = StateStore.snapshot () }
+        State = snapshot }
 
   let tryRead (key: string) : float option =
     match BindingResolver.resolveScalarFloat sources (Binding.State(key, None)) with
     | BindingResolver.Resolved v when Limits.isFinite v -> Some v
     | _ -> None
 
-  CameraState.fromReader keys defaultCamera tryRead
-
-/// Subscribe to reactive camera state keys under `prefix` and return the live
-/// `CameraState` driven by `DrawingSpec.Manipulation` (`Action.SetState`).
-let useCameraState (prefix: string) : CameraState =
-  StateStore.useStateKeys (cameraStateKeySet (cameraKeys prefix)) |> ignore
-  readCameraState prefix
+  CameraState.fromReader (cameraKeys prefix) defaultCamera tryRead
 
 // ─── thin CGA-to-Primitive3D adapter ─────────────────────────────────────────
 
@@ -241,7 +235,7 @@ let axesPrimitives (extent: float) : Primitive3D list =
       Vec3.zero
       0.55
       (Style3D.defaults
-       |> Style3D.withFill "#6c7682"
+       |> Style3D.withFill "var(--fuaran-surface-muted-ink)"
        |> Style3D.withoutStroke
        |> Style3D.withOpacity 0.6) ]
 
@@ -316,7 +310,7 @@ let pointPrimitives
         radius
         (Style3D.defaults
          |> Style3D.withFill fill
-         |> Style3D.withStroke "#ffffff"
+         |> Style3D.withStroke "var(--fuaran-surface-bg)"
          |> Style3D.withStrokeWidth 0.35)
     match label with
     | Some text ->
@@ -487,10 +481,6 @@ let projectScene
 
 // ─── pure Fuaran.UI composition helpers ──────────────────────────────────────
 
-/// Render any typed `Fuaran.UI` tree with a live message dispatcher.
-let renderTree (dispatch: 'msg -> unit) (node: Node<'msg>) : ReactElement =
-  Render.renderWithSources BindingResolver.empty dispatch node |> Rendered.toReact
-
 /// A Fuaran `Button` node dispatching `msg`, optionally disabled.
 let uiButton
   (id: string)
@@ -524,18 +514,17 @@ let uiStack (id: string) (gap: int) (children: Node<'msg> list) : Node<'msg> =
         Role = BoxRole.Group
         Children = children }
 
-/// Render a 3D `Drawing` node with live `StateStore` dispatch for declarative
-/// `DrawingSpec.Manipulation` plus a pure-`Fuaran.UI` interaction hint.
-let interactiveStage (hintId: string) (drawingNode: Node<obj>) : ReactElement =
-  Exhibit.renderLive (
-    uiStack
-      (hintId + "-stage")
-      6
-      [ drawingNode
-        Fuaran.text
-          hintId
-          "Drag or arrow keys to orbit (CGA Rotor) · Shift+drag to pan · Ctrl+wheel or +/− to zoom · Double-click or 0 to reset" ]
-  )
+/// A 3D `Drawing` node above its interaction hint. The drawing's declarative
+/// `DrawingSpec.Manipulation` writes the camera channels; nothing here handles a
+/// pointer.
+let stageTree (hintId: string) (drawingNode: Node<'msg>) : Node<'msg> =
+  uiStack
+    (hintId + "-stage")
+    6
+    [ drawingNode
+      Fuaran.text
+        hintId
+        "Drag or arrow keys to orbit (CGA Rotor) · Shift+drag to pan · Ctrl+wheel or +/− to zoom · Double-click or 0 to reset" ]
 
 /// A titled Fuaran `Card` box.
 let uiCard (id: string) (heading: string) (children: Node<'msg> list) : Node<'msg> =
@@ -815,7 +804,7 @@ let uiRefusalNodes (prefix: string) (session: OpSession) : Node<'msg> list =
 
 /// Pure `Fuaran.UI` tree for the op-stream inspection panel: chain verification,
 /// cursor hash, and recorded-vs-compacted op tables.
-let streamNode (prefix: string) (session: OpSession) : Node<obj> =
+let streamNode (prefix: string) (session: OpSession) : Node<'msg> =
   let rawViewed, compacted = compactedOps session
   let totalCount = session.Records.Length
   let chainOk, replayOk, headHash = verifySession session
@@ -901,15 +890,51 @@ let streamNode (prefix: string) (session: OpSession) : Node<obj> =
 
   uiStack (prefix + "-stream-root") 12 ([ statusRow ] @ refusalNodes @ [ tablesRow ])
 
-/// Render the live `GeometricAlgebraOps` hash-chained op-stream and compaction
-/// inspector as a pure `Fuaran.UI` tree inside `Exhibit.panel`.
-let streamPanel (prefix: string) (title: string) (note: string) (session: OpSession) : ReactElement =
+/// The live `GeometricAlgebraOps` hash-chained op-stream and compaction
+/// inspector, with the stream's bit-exact wire JSON, as one panel.
+let streamPanelTree (prefix: string) (title: string) (note: string) (session: OpSession) : Node<'msg> =
   let allOps = session.Records |> List.map _.Op
 
-  Exhibit.panel
+  Exhibit.panelTree
+    (prefix + "-stream-panel")
     title
     note
-    [ renderTree ignore (streamNode prefix session)
-      Exhibit.wireDrawer
+    [ streamNode prefix session
+      Exhibit.wireDrawerTree
+        (prefix + "-stream-wire")
         (sprintf "The op stream, bit-exact wire JSON (%d ops via GeometricOps.encode)" allOps.Length)
         (encodeOpsJson allOps) ]
+
+// ─── the camera, read from the page's own scope store ────────────────────────
+
+open Fuaran.MVU
+
+/// The effect kind a 3D page declares for its camera: a stream of the camera
+/// channels its drawing writes, read from the page's own scope store.
+let cameraKind (pageId: string) : EffectKind =
+  { Id = pageId + "/camera"
+    Shape = Stream
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [ "camera" ] }
+
+/// Start the camera stream: emit the camera state whenever one of the five
+/// channels under `prefix` changes in the scope store `scopeId`.
+let startCamera (pageId: string) (scopeId: string) (prefix: string) (toMsg: CameraState -> 'msg) : Started<'msg> =
+  { Invocation =
+      { Kind = (cameraKind pageId).Id
+        Args = Some scopeId
+        Destination = Local }
+    Start =
+      fun emit ->
+        let inst = StateStore.forScope scopeId
+
+        let unsub =
+          inst.SubscribeKeys(
+            cameraStateKeySet prefix,
+            fun () -> emit "camera" (toMsg (readCameraStateFrom (inst.Snapshot()) prefix))
+          )
+
+        { new IDisposable with
+            member _.Dispose() = unsub () } }

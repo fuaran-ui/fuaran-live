@@ -29,7 +29,6 @@ module Fuaran.Showcase.MethodOfImages
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Drawing3D
@@ -256,7 +255,7 @@ let figure (cam: CameraState) (q: float) (showInversions: bool) (session: OpSess
     [ yield! axesPrimitives 3.0
       // Grounded conducting sphere
       match sphere with
-      | Some s -> yield! cgaSpherePrimitives s "#60a5fa" "#1d4ed8" 0.24
+      | Some s -> yield! cgaSpherePrimitives s "#60a5fa" "var(--fuaran-chart-series-1)" 0.24
       | None -> ()
       // Reference plane ("sheet") and its conformal image (a sphere through the centre!)
       match sheet with
@@ -264,46 +263,52 @@ let figure (cam: CameraState) (q: float) (showInversions: bool) (session: OpSess
         let n = Plane.normal pl |> vUnit
         let d = Plane.distance pl
         let p0 = vScale d n
-        yield planePatchPrimitive p0 n 2.0 "#f59e0b" "#b45309" 0.12 3
+        yield planePatchPrimitive p0 n 2.0 "#f59e0b" "var(--fuaran-chart-series-2)" 0.12 3
 
         if showInversions then
           match sphere |> Option.bind (fun s -> invertPlane s pl) with
-          | Some invSp -> yield! cgaSpherePrimitives invSp "#f59e0b" "#b45309" 0.24
+          | Some invSp -> yield! cgaSpherePrimitives invSp "#f59e0b" "var(--fuaran-chart-series-2)" 0.24
           | None -> ()
       | None -> ()
       // Reference line ("ray") and its conformal image (a circle through the centre!)
       match ray with
       | Some l ->
-        yield! cgaLinePrimitives l 2.8 "#0d9488" 0.45 0.75
+        yield! cgaLinePrimitives l 2.8 "var(--fuaran-chart-series-7)" 0.45 0.75
 
         if showInversions then
           match sphere |> Option.bind (fun s -> invertLine s l) with
-          | Some invC -> yield! cgaCirclePrimitives invC 44 "#0d9488" 0.6 0.92
+          | Some invC -> yield! cgaCirclePrimitives invC 44 "var(--fuaran-chart-series-7)" 0.6 0.92
           | None -> ()
       | None -> ()
       // Radial chord linking sphere centre, Kelvin image charge, and external charge
       match info.ImagePos with
       | Some imgPos ->
-        yield segmentPrimitive info.ConductorCentre info.ChargePos "#64748b" 0.28 0.55
-        yield segmentPrimitive info.ConductorCentre imgPos "#7c3aed" 0.35 0.7
+        yield segmentPrimitive info.ConductorCentre info.ChargePos "var(--fuaran-surface-muted-ink)" 0.28 0.55
+        yield segmentPrimitive info.ConductorCentre imgPos "var(--fuaran-chart-series-5)" 0.35 0.7
         // Kelvin image charge (size reflects |q'/q|)
         let qRatio =
           match info.ImageCharge with
           | Some qp -> Math.Max(0.75, Math.Min(1.8, abs qp))
           | None -> 1.0
 
-        yield! pointPrimitives imgPos (1.25 * qRatio) "#7c3aed" (Some "#c084fc") (Some "q′ (image)")
+        yield!
+          pointPrimitives
+            imgPos
+            (1.25 * qRatio)
+            "var(--fuaran-chart-series-5)"
+            (Some "var(--fuaran-chart-series-5)")
+            (Some "q′ (image)")
       | None -> ()
       // External charge point
       match charge with
       | Some _ ->
         let col =
           match info.Side with
-          | Some Side.Inside -> "#2f9e5b"
-          | Some Side.On -> "#c78a12"
-          | _ -> "#dc2626"
+          | Some Side.Inside -> "var(--fuaran-chart-positive)"
+          | Some Side.On -> "var(--fuaran-tone-warning-fg)"
+          | _ -> "var(--fuaran-chart-negative)"
 
-        yield! pointPrimitives info.ChargePos 1.5 col (Some "#f59e0b") (Some "+q")
+        yield! pointPrimitives info.ChargePos 1.5 col (Some "var(--fuaran-chart-series-2)") (Some "+q")
       | None -> () ]
 
   let desc =
@@ -321,7 +326,13 @@ let figure (cam: CameraState) (q: float) (showInversions: bool) (session: OpSess
     desc
     primitives
 
-// ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
+// ─── the page: a pure Fuaran MVU component ───────────────────────────────────
+
+type private Model =
+  { ScopeId: string
+    Cam: CameraState
+    ShowInversions: bool
+    Session: OpSession }
 
 [<RequireQualifiedAccess>]
 type private Msg =
@@ -333,34 +344,51 @@ type private Msg =
   | ToggleInversions
   | Reset
   | Stream of StreamMsg
+  | CameraMoved of CameraState
+  | NoOp
 
-[<ReactComponent>]
-let private MethodOfImagesView () : ReactElement =
-  let cam = useCameraState cameraPrefix
-  let session, setSession = React.useState initialSession
-  let showInversions, setShowInversions = React.useState true
-  let q = 1.0
+/// The point charge the page places, in units of q.
+let private q = 1.0
 
+let private updateModel (msg: Msg) (model: Model) : Model =
+  let session = model.Session
+  let tipInfo = analyze q session.State
+
+  let append op =
+    { model with
+        Session = appendOp op session }
+
+  match msg with
+  | Msg.NudgeCharge(dx, dy, dz) -> append (GeometricOp.Translate("charge", (dx, dy, dz)))
+  | Msg.ScaleConductor factor -> append (GeometricOp.Scale("conductor", tipInfo.ConductorCentre, factor))
+  | Msg.ReflectCharge -> append (GeometricOp.Reflect("charge", (1.0, 0.0, 0.0), 0.0))
+  | Msg.ToggleSheet ->
+    if tipInfo.HasSheet then
+      append (GeometricOp.Remove "sheet")
+    else
+      append (GeometricOp.Add("sheet", Form.Plane((1.0, 0.0, 0.0), 2.55)))
+  | Msg.InvertLast ->
+    { model with
+        Session = invertLastOp session }
+  | Msg.ToggleInversions ->
+    { model with
+        ShowInversions = not model.ShowInversions }
+  | Msg.Reset ->
+    { model with
+        Session = initialSession () }
+  | Msg.Stream sm ->
+    { model with
+        Session = applyStreamMsg sm session }
+  | Msg.CameraMoved cam -> { model with Cam = cam }
+  | Msg.NoOp -> model
+
+let private view (model: Model) : Node<Msg> =
+  let session = model.Session
+  let showInversions = model.ShowInversions
   let st = viewedState session
   let info = analyze q st
   let tipInfo = analyze q session.State
-  let node = figure cam q showInversions session
-
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.NudgeCharge(dx, dy, dz) -> setSession (appendOp (GeometricOp.Translate("charge", (dx, dy, dz))) session)
-    | Msg.ScaleConductor factor ->
-      setSession (appendOp (GeometricOp.Scale("conductor", tipInfo.ConductorCentre, factor)) session)
-    | Msg.ReflectCharge -> setSession (appendOp (GeometricOp.Reflect("charge", (1.0, 0.0, 0.0), 0.0)) session)
-    | Msg.ToggleSheet ->
-      if tipInfo.HasSheet then
-        setSession (appendOp (GeometricOp.Remove "sheet") session)
-      else
-        setSession (appendOp (GeometricOp.Add("sheet", Form.Plane((1.0, 0.0, 0.0), 2.55))) session)
-    | Msg.InvertLast -> setSession (invertLastOp session)
-    | Msg.ToggleInversions -> setShowInversions (not showInversions)
-    | Msg.Reset -> setSession (initialSession ())
-    | Msg.Stream sm -> setSession (applyStreamMsg sm session)
+  let node = figure model.Cam q showInversions session
 
   let sideHeading, sideTone =
     match info.Side with
@@ -411,11 +439,12 @@ let private MethodOfImagesView () : ReactElement =
        @ [ uiCallout "mi-verdict" sideTone (Some sideHeading) verdictBody ])
 
   let stagePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "mi-stage-panel"
       "Conformal inversion in a grounded conducting sphere"
       "Blue sphere: grounded conductor S. Red point: charge +q. Purple point: Kelvin image q′ = s P̂ s⁻¹. Teal line inverts into the teal circle through the origin; amber plane inverts into the amber sphere through the origin."
-      [ interactiveStage "mi-orbit-hint" node
-        renderTree dispatch controlsAndVerdictTree ]
+      [ stageTree "mi-orbit-hint" (Node.mapMsg (fun _ -> Msg.NoOp) node)
+        controlsAndVerdictTree ]
 
   let readoutRows =
     [ [ "Charge Point +q"
@@ -449,26 +478,30 @@ let private MethodOfImagesView () : ReactElement =
         | None -> "—" ] ]
 
   let readoutTable =
-    Exhibit.panel
+    Exhibit.panelTree
+      "mi-readout-panel"
       "One inversion formula, three geometric types"
       "Every inverted object is computed by the exact same sandwich product s X̂ s⁻¹ where s = S* (Multivector.dual) and s⁻¹ = Blade.inverse s."
-      [ renderTree ignore (uiTable "mi-readout-table" [ "Object X"; "Conformal image s X̂ s⁻¹"; "Reading" ] readoutRows) ]
+      [ uiTable "mi-readout-table" [ "Object X"; "Conformal image s X̂ s⁻¹"; "Reading" ] readoutRows ]
 
   let opsPanel =
-    streamPanel
+    streamPanelTree
       "mi"
       "Apparatus edits, compaction boundaries & non-invertible Remove"
       "Use the traverse controls under the diagram to walk backwards and forwards through every move and dilation; inspect the recorded stream and GeometricOps.compact boundaries below."
       session
 
-  Exhibit.shell
+  Exhibit.shellTree
     "method-of-images"
     "Method of Images"
     "In electrostatics, finding the image charge of a point near a grounded conducting sphere is spherical inversion. In conformal geometric algebra, spherical inversion is one sandwich product s X̂ s⁻¹ with the dual of the sphere blade: the same expression maps the charge to its exact Kelvin image, a straight line to a circle through the centre, and a flat plane to a tangent sphere — while every apparatus edit rides a hash-chained GeometricAlgebraOps stream you can walk forwards and backwards."
     [ stagePanel
       readoutTable
       opsPanel
-      Exhibit.wireDrawer "The 3D figure, as the Drawing node the renderer drew" (CJson.encodeNode node) ]
+      Exhibit.wireDrawerTree
+        "mi-figure-wire"
+        "The 3D figure, as the Drawing node the renderer drew"
+        (CJson.encodeNode node) ]
     [ Exhibit.Claim.Verified
         "The Kelvin image point, its unnormalised weight w = d²/R² (giving q′ = −q/√w), the inverted circle from the line, and the inverted sphere from the plane are all computed by s X̂ s⁻¹ in Fuaran.Compute.GeometricAlgebra."
       Exhibit.Claim.Verified
@@ -478,4 +511,30 @@ let private MethodOfImagesView () : ReactElement =
       Exhibit.Claim.Verified
         "3D perspective projection, near-plane clipping, directional shading, painter's depth sorting, and interactive orbit/pan/zoom/reset all run declaratively through Fuaran.UI.Drawing3D and DrawingSpec.Manipulation (Action.SetState) with the CGA Rotor supplied as Camera3D.Orient." ]
 
-let page: ReactElement = MethodOfImagesView()
+open Fuaran.MVU
+open Fuaran.UI.MVU
+
+[<RequireQualifiedAccess>]
+type private Resource = Camera of scopeId: string
+
+let private pageId = "method-of-images"
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, Resource, TreeView<Msg>> =
+  { Init =
+      fun scopeId ->
+        { ScopeId = scopeId
+          Cam = defaultCamera
+          ShowInversions = true
+          Session = initialSession () },
+        []
+    Update = fun _ msg model -> updateModel msg model, []
+    Resources = fun model -> Map [ ResourceKey [ "camera"; model.ScopeId ], Resource.Camera model.ScopeId ]
+    View = view >> TreeView.ofTree }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase
+    (fun _ -> invalidOp "method-of-images declares no commands")
+    (fun _ (Resource.Camera scopeId) -> startCamera pageId scopeId cameraPrefix Msg.CameraMoved)
+    componentSpec
+  |> ChildBody.mapView (TreeView.map box)

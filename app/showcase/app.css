@@ -1655,6 +1655,20 @@ body.rcv {
 [data-ch-row] > * {
   align-items: center;
 }
+/* Each series toggle sits beside its label, both at the start of the row,
+   rather than centred in a full-width field under it. */
+[data-fuaran-node-id='ch-series'] .fuaran-form-field {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+[data-fuaran-node-id='ch-series'] .fuaran-form-label,
+[data-fuaran-node-id='ch-series'] .fuaran-form-toggle {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
 
 /* ─── The Navigator (Phase 718) ─────────────────────────────────────────────
    Edit a running app through its own wire format. The page is a Fuaran tree
@@ -2029,25 +2043,6 @@ body.rcv {
   overflow-wrap: anywhere;
 }
 
-/* ── 3D Geometric Algebra & GeometricAlgebraOps exhibits ─────────────────── */
-.px-magnetic-bivector .fuaran-drawing-interactive,
-.px-method-of-images .fuaran-drawing-interactive,
-.px-wavefront-trilateration .fuaran-drawing-interactive {
-  max-width: 48rem;
-  margin-bottom: 0.9rem;
-  border: var(--ds-border);
-  border-radius: 6px;
-  background: var(--fuaran-color-elevated, #fff);
-  overflow: hidden;
-}
-.px-magnetic-bivector .fuaran-drawing-interactive svg.fuaran-drawing,
-.px-method-of-images .fuaran-drawing-interactive svg.fuaran-drawing,
-.px-wavefront-trilateration .fuaran-drawing-interactive svg.fuaran-drawing {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
 /* ── Bring Your Own Tokens (Phase 3093) ─────────────────────────────────────
    The stage carries the bridge's declarations as its own scoped theme, so the
    visitor's brand reaches the sample app and nothing around it. Its own
@@ -2069,43 +2064,41 @@ body.rcv {
   overflow: auto;
 }
 
-/* ── Seeded Reproducibility Lab ───────────────────────────────────────────── */
-.px-seeded-reproducibility svg.fuaran-drawing {
-  display: block;
+/* ── The Chart Atlas ──────────────────────────────────────────────────────── */
+[data-fuaran-node-id='px-page-chart-atlas'] .fuaran-chart svg {
   width: 100%;
-  max-width: 52rem;
   height: auto;
-  margin-bottom: 0.9rem;
-  border: var(--ds-border);
-  border-radius: 6px;
-  background: var(--fuaran-color-elevated, #fff);
 }
 
-/* ── The Solver & Units Bench ─────────────────────────────────────────────── */
-.px-solver-and-units-bench svg.fuaran-drawing {
-  display: block;
-  width: 100%;
-  max-width: 52rem;
-  height: auto;
-  margin-bottom: 0.75rem;
-}
-
-/* ── 3D Viewport & Handles ────────────────────────────────────────────────── */
-.px-viewport-3d .fuaran-drawing-interactive {
+/* ── The 3D and figure exhibits ───────────────────────────────────────────────
+   Each figure keeps a readable width and the page's own frame. */
+[data-fuaran-node-id='px-page-magnetic-bivector'] .fuaran-drawing-interactive,
+[data-fuaran-node-id='px-page-method-of-images'] .fuaran-drawing-interactive,
+[data-fuaran-node-id='px-page-wavefront-trilateration'] .fuaran-drawing-interactive,
+[data-fuaran-node-id='px-page-viewport-3d'] .fuaran-drawing-interactive {
   max-width: 48rem;
-  margin-bottom: 0.65rem;
+  margin-bottom: 0.9rem;
   border: var(--ds-border);
   border-radius: 6px;
   background: var(--fuaran-color-elevated, #fff);
   overflow: hidden;
 }
-.px-viewport-3d .fuaran-drawing-interactive svg.fuaran-drawing {
+[data-fuaran-node-id='px-page-seeded-reproducibility'] svg.fuaran-drawing,
+[data-fuaran-node-id='px-page-solver-and-units-bench'] svg.fuaran-drawing {
   display: block;
   width: 100%;
+  max-width: 52rem;
   height: auto;
+  margin-bottom: 0.9rem;
 }
+[data-fuaran-node-id='px-page-seeded-reproducibility'] svg.fuaran-drawing {
+  border: var(--ds-border);
+  border-radius: 6px;
+  background: var(--fuaran-color-elevated, #fff);
+}
+/* The 3D viewport and its elevation profile sit side by side on a wide screen. */
 @media (min-width: 60rem) {
-  .px-viewport-3d [data-fuaran-node-id='vp3d-stages'] {
+  [data-fuaran-node-id='vp3d-stages'] > .fuaran-layout-stack {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     gap: 1rem;
@@ -2113,32 +2106,32 @@ body.rcv {
   }
 }
 
-/* ── The Chart Atlas ──────────────────────────────────────────────────────── */
-[data-fuaran-node-id='px-page-chart-atlas'] .fuaran-chart svg {
-  width: 100%;
-  height: auto;
-}
-
 /* ── The Repair Bench ─────────────────────────────────────────────────────── */
-.px-repair-bench textarea {
+[data-fuaran-node-id='px-page-repair-bench'] textarea {
   font-family: var(--ds-font-mono);
   font-size: 0.82rem;
 }
-.px-repair-bench .fuaran-codeblock pre {
+[data-fuaran-node-id='px-page-repair-bench'] .fuaran-codeblock pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 16rem;
   overflow-y: auto;
 }
+[data-fuaran-node-id='px-page-repair-bench'] .fuaran-codeblock pre code {
+  white-space: inherit;
+}
 
 /* ── The Egress Firewall ──────────────────────────────────────────────────── */
-.px-egress-firewall .fuaran-table-wrapper,
-.px-egress-firewall .fuaran-grid-container {
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-table-wrapper,
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-grid-container {
   overflow-x: auto;
 }
-.px-egress-firewall .fuaran-codeblock pre {
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-codeblock pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+[data-fuaran-node-id='px-page-egress-firewall'] .fuaran-codeblock pre code {
+  white-space: inherit;
 }
 
 /* ── Colour Designer Studio ─────────────────────────────────────────────────

@@ -190,6 +190,13 @@ let private colourDesignerManifest: ChildManifest =
 let private byotManifest: ChildManifest =
   pageManifest "bring-your-own-tokens" [ pageKind "byot/audit" Shape.Call false [ "flags" ] ]
 
+/// A 3D page's camera: the channels its drawing writes to its own scope store.
+let private cameraManifest (id: string) : ChildManifest =
+  pageManifest id [ pageKind (id + "/camera") Shape.Stream false [ "camera" ] ]
+
+let private viewport3dManifest: ChildManifest =
+  pageManifest "viewport-3d" [ pageKind "viewport-3d/live" Shape.Stream false [ "live" ] ]
+
 let private linkedBrushingManifest: ChildManifest =
   pageManifest
     "linked-brushing"
@@ -694,7 +701,8 @@ let pages: Page list =
       None
       false
       "K-means++ clustering, bootstrap percentile intervals, SplitMix64 streams, and Normal/Chi-Square/Fisher-F quantiles — all replayed byte for byte from one declared integer seed, with a live SHA-256 fingerprint and typed k > rows refusal."
-      (legacy (fun () -> importValueDynamic SeededReproducibility.page))
+      (child (ChildManifest.usingHost "seeded-reproducibility" []) (fun () ->
+        importValueDynamic SeededReproducibility.childBody))
     page
       "solver-and-units-bench"
       "The Solver & Units Bench"
@@ -702,7 +710,8 @@ let pages: Page list =
       None
       false
       "Watch Root.bisect, Root.bracketedNewton and Minimise.goldenSection narrow brackets live on a pure Drawing with explicit StoppingRule attribution and typed refusals — beside DataFrame dimensional unit checking and exact base-10 Decimal arithmetic."
-      (legacy (fun () -> importValueDynamic SolverAndUnitsBench.page))
+      (child (ChildManifest.usingHost "solver-and-units-bench" []) (fun () ->
+        importValueDynamic SolverAndUnitsBench.childBody))
     page
       "git-for-pipelines"
       "Git for Pipelines"
@@ -752,7 +761,7 @@ let pages: Page list =
       gGeo3d
       false
       "Domain-neutral 3D CAD preview rendered as typed data: orbit, Shift+drag pan, zoom, and switch Perspective/Orthographic on a braced portal frame in Fuaran.UI.Drawing3D while dragging linked 2D elevation handles reshapes the 3D structure live."
-      (legacy (fun () -> importValueDynamic Viewport3D.page))
+      (child viewport3dManifest (fun () -> importValueDynamic Viewport3D.childBody))
     page
       "magnetic-bivector"
       "The Magnetic Bivector"
@@ -760,7 +769,7 @@ let pages: Page list =
       gGeo3d
       false
       "A 3D magnetic field is an oriented plane, not an arrow: Lorentz force is one left contraction (v ⌋ B), helical motion is a conformal Motor, mirror parity needs no pseudovector hack, and twelve screw steps compact to one on a SHA-256 op stream."
-      (legacy (fun () -> importValueDynamic MagneticBivector.page))
+      (child (cameraManifest "magnetic-bivector") (fun () -> importValueDynamic MagneticBivector.childBody))
     page
       "method-of-images"
       "Method of Images"
@@ -768,7 +777,7 @@ let pages: Page list =
       gGeo3d
       true
       "Kelvin's electrostatic image charge in a grounded conducting sphere as one conformal sandwich product s X̂ s⁻¹: points map to image charges, lines to circles through the centre, and planes to tangent spheres, over a hash-chained GeometricAlgebraOps stream."
-      (legacy (fun () -> importValueDynamic MethodOfImages.page))
+      (child (cameraManifest "method-of-images") (fun () -> importValueDynamic MethodOfImages.childBody))
     page
       "wavefront-trilateration"
       "Wavefront Trilateration"
@@ -776,7 +785,7 @@ let pages: Page list =
       gGeo3d
       false
       "Three 3D expanding spherical wavefronts: Sphere.meet yields the pairwise circle, Blade.meet yields the three-way point pair, and out-of-range signals classify cleanly as Imaginary with zero NaNs — dilated and rewound on a hash-chained GeometricAlgebraOps stream."
-      (legacy (fun () -> importValueDynamic WavefrontTrilateration.page)) ]
+      (child (cameraManifest "wavefront-trilateration") (fun () -> importValueDynamic WavefrontTrilateration.childBody)) ]
 
 let pagesInPillar (p: Pillar) : Page list =
   pages |> List.filter (fun d -> d.Pillar = p)

@@ -25,7 +25,6 @@ module Fuaran.Showcase.WavefrontTrilateration
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Drawing3D
@@ -180,8 +179,12 @@ let analyze (st: GeometricState<string>) : TrilaterationReadout =
 
 // ─── 3D figure ───────────────────────────────────────────────────────────────
 
+/// Each emitter's sphere fill and its stroke. The fills stay literal: a shaded
+/// sphere's fill is modulated by the light only when it is a literal colour.
 let private emitterPalette =
-  [| "#3b82f6", "#1d4ed8"; "#10b981", "#047857"; "#f59e0b", "#b45309" |]
+  [| "#3b82f6", "var(--fuaran-chart-series-1)"
+     "#10b981", "var(--fuaran-chart-series-4)"
+     "#f59e0b", "var(--fuaran-chart-series-2)" |]
 
 let cameraPrefix = "wt-cam"
 
@@ -195,7 +198,7 @@ let figure (cam: CameraState) (showHorizonRings: bool) (session: OpSession) : No
       | Some pl ->
         let n = Plane.normal pl |> vUnit
         let d = Plane.distance pl
-        yield planePatchPrimitive (vScale d n) n 3.0 "#94a3b8" "#475569" 0.11 4
+        yield planePatchPrimitive (vScale d n) n 3.0 "#94a3b8" "var(--fuaran-surface-muted-ink)" 0.11 4
       | None -> ()
       // Expanding wavefront spheres and their emitter centres
       for i, (name, sp, ctr, _) in List.indexed info.Spheres do
@@ -211,12 +214,12 @@ let figure (cam: CameraState) (showHorizonRings: bool) (session: OpSession) : No
           | None -> ()
       // S1 ∩ S2 intersection circle (glowing purple ring)
       match info.Circle12 with
-      | Some c12 -> yield! cgaCirclePrimitives c12 48 "#9333ea" 0.72 0.95
+      | Some c12 -> yield! cgaCirclePrimitives c12 48 "var(--fuaran-chart-series-5)" 0.72 0.95
       | None -> ()
       // S1 ∩ S2 ∩ S3 point pair (Real / Tangent / Imaginary)
       match info.Fix with
       | FixClass.Real(a, b) ->
-        yield segmentPrimitive a b "#dc2626" 0.42 0.75
+        yield segmentPrimitive a b "var(--fuaran-chart-series-8)" 0.42 0.75
         let aUpper = info.UpperFix = Some a
         let bUpper = info.UpperFix = Some b
 
@@ -224,26 +227,39 @@ let figure (cam: CameraState) (showHorizonRings: bool) (session: OpSession) : No
           pointPrimitives
             a
             (if aUpper then 1.6 else 1.25)
-            "#dc2626"
-            (if aUpper then Some "#f59e0b" else None)
+            "var(--fuaran-chart-series-8)"
+            (if aUpper then Some "var(--fuaran-chart-series-2)" else None)
             (Some(if aUpper then "Fix (above)" else "Ghost (below)"))
 
         yield!
           pointPrimitives
             b
             (if bUpper then 1.6 else 1.25)
-            "#dc2626"
-            (if bUpper then Some "#f59e0b" else None)
+            "var(--fuaran-chart-series-8)"
+            (if bUpper then Some "var(--fuaran-chart-series-2)" else None)
             (Some(if bUpper then "Fix (above)" else "Ghost (below)"))
-      | FixClass.Tangent p -> yield! pointPrimitives p 1.7 "#d97706" (Some "#fbbf24") (Some "Tangent lock")
+      | FixClass.Tangent p ->
+        yield!
+          pointPrimitives
+            p
+            1.7
+            "var(--fuaran-tone-warning-fg)"
+            (Some "var(--fuaran-chart-series-2)")
+            (Some "Tangent lock")
       | FixClass.Imaginary(ctr, r2) ->
         // Draw the dual imaginary radius as a dashed 3D ring around the closest approach centre.
         let imagR = sqrt (abs r2)
 
         if imagR > 0.04 then
-          yield circleRingPrimitive ctr imagR (0.0, 1.0, 0.0) 24 "#64748b" 0.42 0.65 true
+          yield circleRingPrimitive ctr imagR (0.0, 1.0, 0.0) 24 "var(--fuaran-surface-muted-ink)" 0.42 0.65 true
 
-        yield! pointPrimitives ctr 1.15 "#64748b" (Some "#94a3b8") (Some "Imaginary (r² < 0)")
+        yield!
+          pointPrimitives
+            ctr
+            1.15
+            "var(--fuaran-surface-muted-ink)"
+            (Some "var(--fuaran-surface-rule)")
+            (Some "Imaginary (r² < 0)")
       | FixClass.Degenerate _ -> () ]
 
   let desc =
@@ -257,7 +273,13 @@ let figure (cam: CameraState) (showHorizonRings: bool) (session: OpSession) : No
     desc
     primitives
 
-// ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
+// ─── the page: a pure Fuaran MVU component ───────────────────────────────────
+
+type private Model =
+  { ScopeId: string
+    Cam: CameraState
+    ShowHorizonRings: bool
+    Session: OpSession }
 
 [<RequireQualifiedAccess>]
 type private Msg =
@@ -268,31 +290,36 @@ type private Msg =
   | LoadPreset of float
   | ToggleHorizonRings
   | Stream of StreamMsg
+  | CameraMoved of CameraState
+  | NoOp
 
-[<ReactComponent>]
-let private WavefrontTrilaterationView () : ReactElement =
-  let cam = useCameraState cameraPrefix
-  let session, setSession = React.useState initialSession
-  let showHorizonRings, setShowHorizonRings = React.useState true
+let private updateModel (msg: Msg) (model: Model) : Model =
+  let session = model.Session
+  let withSession s = { model with Session = s }
 
+  match msg with
+  | Msg.ScaleAll factor ->
+    let ops =
+      (analyze session.State).Spheres
+      |> List.map (fun (name, _, ctr, _) -> GeometricOp.Scale(name, ctr, factor))
+
+    withSession (appendOps ops session)
+  | Msg.NudgeE3 dy -> withSession (appendOp (GeometricOp.Translate("e3", (0.0, dy, 0.0))) session)
+  | Msg.InvertLast -> withSession (invertLastOp session)
+  | Msg.TestInvalidScale -> withSession (appendOp (GeometricOp.Scale("e1", e1Centre, 0.0)) session)
+  | Msg.LoadPreset radius -> withSession (initSession (seedOpsAt radius))
+  | Msg.ToggleHorizonRings ->
+    { model with
+        ShowHorizonRings = not model.ShowHorizonRings }
+  | Msg.Stream sm -> withSession (applyStreamMsg sm session)
+  | Msg.CameraMoved cam -> { model with Cam = cam }
+  | Msg.NoOp -> model
+
+let private view (model: Model) : Node<Msg> =
+  let session = model.Session
+  let showHorizonRings = model.ShowHorizonRings
   let info = analyze (viewedState session)
-  let tipInfo = analyze session.State
-  let node = figure cam showHorizonRings session
-
-  let dispatch (msg: Msg) =
-    match msg with
-    | Msg.ScaleAll factor ->
-      let ops =
-        tipInfo.Spheres
-        |> List.map (fun (name, _, ctr, _) -> GeometricOp.Scale(name, ctr, factor))
-
-      setSession (appendOps ops session)
-    | Msg.NudgeE3 dy -> setSession (appendOp (GeometricOp.Translate("e3", (0.0, dy, 0.0))) session)
-    | Msg.InvertLast -> setSession (invertLastOp session)
-    | Msg.TestInvalidScale -> setSession (appendOp (GeometricOp.Scale("e1", e1Centre, 0.0)) session)
-    | Msg.LoadPreset radius -> setSession (initSession (seedOpsAt radius))
-    | Msg.ToggleHorizonRings -> setShowHorizonRings (not showHorizonRings)
-    | Msg.Stream sm -> setSession (applyStreamMsg sm session)
+  let node = figure model.Cam showHorizonRings session
 
   let verdictTone, headline, detail =
     match info.Fix with
@@ -345,11 +372,12 @@ let private WavefrontTrilaterationView () : ReactElement =
        @ [ uiCallout "wt-verdict" verdictTone (Some headline) detail ])
 
   let stagePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "wt-stage-panel"
       "Expanding spherical wavefronts and 3D blade meets"
       "Blue, green and amber spheres: expanding wavefronts from E1, E2, E3. Purple ring: S1 ∩ S2 (Sphere.meet). Red/amber/grey markers: S1 ∩ S2 ∩ S3 (Blade.meet -> PointPair). Horizon rings: Sphere.meetPlane."
-      [ interactiveStage "wt-orbit-hint" node
-        renderTree dispatch controlsAndVerdictTree ]
+      [ stageTree "wt-orbit-hint" (Node.mapMsg (fun _ -> Msg.NoOp) node)
+        controlsAndVerdictTree ]
 
   let meetRows =
     [ for (name, _, ctr, rad) in info.Spheres do
@@ -379,26 +407,30 @@ let private WavefrontTrilaterationView () : ReactElement =
           | None -> "No real receiver fix" ] ]
 
   let meetTable =
-    Exhibit.panel
+    Exhibit.panelTree
+      "wt-meet-panel"
       "The meet chain — grade 4 → grade 3 → grade 2"
       "In Cl(4,1), every intersection is the same dual contraction B* ⌋ A (Sphere.meet, Blade.meet, Sphere.meetPlane), and Reality classifies Real, Tangent and Imaginary outcomes cleanly."
-      [ renderTree ignore (uiTable "wt-meet-table" [ "Stage"; "Algebraic call"; "Result" ] meetRows) ]
+      [ uiTable "wt-meet-table" [ "Stage"; "Algebraic call"; "Result" ] meetRows ]
 
   let opsPanel =
-    streamPanel
+    streamPanelTree
       "wt"
       "Wavefront history on the hash-chained op stream"
       "Use the traverse controls under the diagram to walk backwards and forwards across wavefront expansions and emitter moves; inspect the recorded stream and GeometricOps.compact below."
       session
 
-  Exhibit.shell
+  Exhibit.shellTree
     "wavefront-trilateration"
     "Wavefront Trilateration"
     "Three 3D emitters send expanding spherical wavefronts. In conformal geometric algebra, intersecting two spheres is one meet (a Circle), meeting that circle with a third sphere is one more meet (a PointPair), and when measurements fall out of range the algebra classifies the PointPair as Imaginary with a negative squared radius instead of producing NaN — while wavefront expansion and emitter moves ride a hash-chained GeometricAlgebraOps stream you can walk forwards and backwards."
     [ stagePanel
       meetTable
       opsPanel
-      Exhibit.wireDrawer "The 3D figure, as the Drawing node the renderer drew" (CJson.encodeNode node) ]
+      Exhibit.wireDrawerTree
+        "wt-figure-wire"
+        "The 3D figure, as the Drawing node the renderer drew"
+        (CJson.encodeNode node) ]
     [ Exhibit.Claim.Verified
         "Every wavefront Sphere, the pairwise Circle (Sphere.meet), the three-way PointPair (Blade.meet), the horizon rings (Sphere.meetPlane), and the Real / Tangent / Imaginary classification (PointPair.points) run in your browser from Fuaran.Compute.GeometricAlgebra."
       Exhibit.Claim.Verified
@@ -408,4 +440,30 @@ let private WavefrontTrilaterationView () : ReactElement =
       Exhibit.Claim.Verified
         "3D perspective projection, near-plane clipping, directional shading, painter's depth sorting, and interactive orbit/pan/zoom/reset all run declaratively through Fuaran.UI.Drawing3D and DrawingSpec.Manipulation (Action.SetState) with the CGA Rotor supplied as Camera3D.Orient." ]
 
-let page: ReactElement = WavefrontTrilaterationView()
+open Fuaran.MVU
+open Fuaran.UI.MVU
+
+[<RequireQualifiedAccess>]
+type private Resource = Camera of scopeId: string
+
+let private pageId = "wavefront-trilateration"
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, Resource, TreeView<Msg>> =
+  { Init =
+      fun scopeId ->
+        { ScopeId = scopeId
+          Cam = defaultCamera
+          ShowHorizonRings = true
+          Session = initialSession () },
+        []
+    Update = fun _ msg model -> updateModel msg model, []
+    Resources = fun model -> Map [ ResourceKey [ "camera"; model.ScopeId ], Resource.Camera model.ScopeId ]
+    View = view >> TreeView.ofTree }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase
+    (fun _ -> invalidOp "wavefront-trilateration declares no commands")
+    (fun _ (Resource.Camera scopeId) -> startCamera pageId scopeId cameraPrefix Msg.CameraMoved)
+    componentSpec
+  |> ChildBody.mapView (TreeView.map box)

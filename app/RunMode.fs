@@ -317,9 +317,9 @@ let private stepLines (record: StepRecord) : Node<unit> list =
   let at (part: string) (i: int) =
     sprintf "fl-run-step-%d-%s-%d" record.Seq part i
 
-  // The head names a node by its id, which is data: it keeps its case.
+  // The head names a node by its id, which is data: it keeps its case, and the
+  // page sets it in mono.
   [ Fuaran.text (at "head" 0) (sprintf "%d · %s on %s" record.Seq record.Event record.NodeId)
-    |> Node.withEmphasis Emphasis.Loud
     match record.Rejected with
     | Some reason ->
       Fuaran.text (at "reject" 0) ("refused — " + reason)

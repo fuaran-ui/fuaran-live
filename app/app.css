@@ -1618,7 +1618,8 @@ body {
 
 /* The posture and the run's two records are `Node` views (Phase 2078), and the
    running app between them is the emission; the page frames the three boxes,
-   and sets a step's head (an event on a node id, which is data) in mono. */
+   and sets the data in them in mono: a `$state` key and its value, and a
+   step's head (an event on a node id). */
 .fl-run {
   display: flex;
   flex-direction: column;
@@ -1631,6 +1632,8 @@ body {
   border-radius: var(--fuaran-radius-md, 0.4rem);
   padding: var(--fuaran-space-sm, 0.55rem) var(--fuaran-space-md, 0.7rem);
 }
+[data-fuaran-node-id='fl-run-state'] [data-fuaran-node-id$='-key'],
+[data-fuaran-node-id='fl-run-state'] [data-fuaran-node-id$='-value'],
 [data-fuaran-node-id='fl-run-journal'] [data-fuaran-node-id$='-head-0'] {
   font-family: var(--fuaran-font-mono, ui-monospace, monospace);
   font-size: 0.78rem;

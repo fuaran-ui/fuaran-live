@@ -22,7 +22,6 @@ module Fuaran.Showcase.Viewport3D
 // ============================================================================
 
 open System
-open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
@@ -320,18 +319,18 @@ let buildMembers (p: FrameParams) : StructuralMember list =
         let rightMidRafter = Vec3.lerp 0.5 rightEave ridge
 
         // Columns
-        yield mk "column" leftBase leftEave "#1e3a5f" 0.85 false
-        yield mk "column" rightBase rightEave "#1e3a5f" 0.85 false
+        yield mk "column" leftBase leftEave "var(--fuaran-surface-ink)" 0.85 false
+        yield mk "column" rightBase rightEave "var(--fuaran-surface-ink)" 0.85 false
         // Main rafters
-        yield mk "rafter" leftEave ridge "#1d4ed8" 0.80 false
-        yield mk "rafter" rightEave ridge "#1d4ed8" 0.80 false
+        yield mk "rafter" leftEave ridge "var(--fuaran-chart-series-1)" 0.80 false
+        yield mk "rafter" rightEave ridge "var(--fuaran-chart-series-1)" 0.80 false
         // Bottom tie chord
-        yield mk "tie" leftEave rightEave "#334155" 0.55 false
+        yield mk "tie" leftEave rightEave "var(--fuaran-surface-secondary-ink)" 0.55 false
         // King post
-        yield mk "web" tieMid ridge "#475569" 0.52 false
+        yield mk "web" tieMid ridge "var(--fuaran-surface-secondary-ink)" 0.52 false
         // Diagonal Fink truss struts
-        yield mk "web" tieMid leftMidRafter "#64748b" 0.44 false
-        yield mk "web" tieMid rightMidRafter "#64748b" 0.44 false ]
+        yield mk "web" tieMid leftMidRafter "var(--fuaran-surface-muted-ink)" 0.44 false
+        yield mk "web" tieMid rightMidRafter "var(--fuaran-surface-muted-ink)" 0.44 false ]
 
   let longitudinalAndBracing =
     [ for b in 0 .. p.Bays - 1 do
@@ -353,24 +352,24 @@ let buildMembers (p: FrameParams) : StructuralMember list =
         let rPurlin1 = Vec3.lerp 0.5 rEave1 ridge1
 
         // Eaves beams, ridge beam, and mid-slope purlins
-        yield mk "eave-beam" lEave0 lEave1 "#1e3a5f" 0.62 false
-        yield mk "eave-beam" rEave0 rEave1 "#1e3a5f" 0.62 false
-        yield mk "ridge-beam" ridge0 ridge1 "#ea580c" 0.72 false
-        yield mk "purlin" lPurlin0 lPurlin1 "#475569" 0.42 false
-        yield mk "purlin" rPurlin0 rPurlin1 "#475569" 0.42 false
+        yield mk "eave-beam" lEave0 lEave1 "var(--fuaran-surface-ink)" 0.62 false
+        yield mk "eave-beam" rEave0 rEave1 "var(--fuaran-surface-ink)" 0.62 false
+        yield mk "ridge-beam" ridge0 ridge1 "var(--fuaran-chart-series-2)" 0.72 false
+        yield mk "purlin" lPurlin0 lPurlin1 "var(--fuaran-surface-secondary-ink)" 0.42 false
+        yield mk "purlin" rPurlin0 rPurlin1 "var(--fuaran-surface-secondary-ink)" 0.42 false
 
         // Wall X-bracing & roof wind bracing in outer bays
         if b = 0 || b = p.Bays - 1 then
-          yield mk "brace" lBase0 lEave1 "#0d9488" 0.36 true
-          yield mk "brace" lBase1 lEave0 "#0d9488" 0.36 true
-          yield mk "brace" rBase0 rEave1 "#0d9488" 0.36 true
-          yield mk "brace" rBase1 rEave0 "#0d9488" 0.36 true
+          yield mk "brace" lBase0 lEave1 "var(--fuaran-chart-series-4)" 0.36 true
+          yield mk "brace" lBase1 lEave0 "var(--fuaran-chart-series-4)" 0.36 true
+          yield mk "brace" rBase0 rEave1 "var(--fuaran-chart-series-4)" 0.36 true
+          yield mk "brace" rBase1 rEave0 "var(--fuaran-chart-series-4)" 0.36 true
 
         if b = 0 then
-          yield mk "roof-brace" lEave0 ridge1 "#0d9488" 0.34 true
-          yield mk "roof-brace" lEave1 ridge0 "#0d9488" 0.34 true
-          yield mk "roof-brace" rEave0 ridge1 "#0d9488" 0.34 true
-          yield mk "roof-brace" rEave1 ridge0 "#0d9488" 0.34 true ]
+          yield mk "roof-brace" lEave0 ridge1 "var(--fuaran-chart-series-4)" 0.34 true
+          yield mk "roof-brace" lEave1 ridge0 "var(--fuaran-chart-series-4)" 0.34 true
+          yield mk "roof-brace" rEave0 ridge1 "var(--fuaran-chart-series-4)" 0.34 true
+          yield mk "roof-brace" rEave1 ridge0 "var(--fuaran-chart-series-4)" 0.34 true ]
 
   portalFrames @ longitudinalAndBracing
 
@@ -417,13 +416,13 @@ let buildScene3D (p: FrameParams) (shading: ShadingMode) : Scene3D =
   let baseGrid =
     let st =
       Style3D.defaults
-      |> Style3D.withStroke "#cbd5e1"
+      |> Style3D.withStroke "var(--fuaran-surface-rule)"
       |> Style3D.withStrokeWidth 0.24
       |> Style3D.withOpacity (if isWireframe then 0.38 else 0.55)
       |> (if isWireframe then
             Style3D.withoutFill
           else
-            Style3D.withFill "#f1f5f9")
+            Style3D.withFill "var(--fuaran-tone-subdued-bg)")
 
     Primitive3D.planePatch (Vec3.create 0.0 0.0 0.0) Vec3.unitY gridHalfX gridHalfZ 8 st
 
@@ -446,7 +445,7 @@ let buildScene3D (p: FrameParams) (shading: ShadingMode) : Scene3D =
       let panelStyle =
         Style3D.defaults
         |> Style3D.withFill "#3b82f6"
-        |> Style3D.withStroke "#1d4ed8"
+        |> Style3D.withStroke "var(--fuaran-chart-series-1)"
         |> Style3D.withStrokeWidth 0.26
         |> Style3D.withOpacity 0.34
         |> Style3D.withShaded true
@@ -454,7 +453,7 @@ let buildScene3D (p: FrameParams) (shading: ShadingMode) : Scene3D =
       let gableStyle =
         Style3D.defaults
         |> Style3D.withFill "#93c5fd"
-        |> Style3D.withStroke "#3b82f6"
+        |> Style3D.withStroke "var(--fuaran-chart-series-1)"
         |> Style3D.withStrokeWidth 0.2
         |> Style3D.withOpacity 0.16
         |> Style3D.withShaded true
@@ -508,20 +507,20 @@ let buildScene3D (p: FrameParams) (shading: ShadingMode) : Scene3D =
   let jointMarkers =
     let baseplateStyle =
       Style3D.defaults
-      |> Style3D.withFill "#0f172a"
-      |> Style3D.withStroke "#ffffff"
+      |> Style3D.withFill "var(--fuaran-surface-ink)"
+      |> Style3D.withStroke "var(--fuaran-surface-bg)"
       |> Style3D.withStrokeWidth 0.25
 
     let eaveJointStyle =
       Style3D.defaults
-      |> Style3D.withFill "#0284c7"
-      |> Style3D.withStroke "#ffffff"
+      |> Style3D.withFill "var(--fuaran-chart-series-1)"
+      |> Style3D.withStroke "var(--fuaran-surface-bg)"
       |> Style3D.withStrokeWidth 0.28
 
     let ridgeJointStyle =
       Style3D.defaults
-      |> Style3D.withFill "#ea580c"
-      |> Style3D.withStroke "#ffffff"
+      |> Style3D.withFill "var(--fuaran-chart-series-2)"
+      |> Style3D.withStroke "var(--fuaran-surface-bg)"
       |> Style3D.withStrokeWidth 0.28
 
     [ for i in 0 .. p.Bays do
@@ -535,14 +534,14 @@ let buildScene3D (p: FrameParams) (shading: ShadingMode) : Scene3D =
   let dimCallouts =
     let dimLineStyle =
       Style3D.defaults
-      |> Style3D.withStroke "#475569"
+      |> Style3D.withStroke "var(--fuaran-surface-secondary-ink)"
       |> Style3D.withStrokeWidth 0.28
       |> Style3D.withOpacity 0.78
       |> Style3D.withDashPattern 1.1 0.8
 
     let dimLabelStyle =
       Style3D.defaults
-      |> Style3D.withFill "#0f172a"
+      |> Style3D.withFill "var(--fuaran-surface-ink)"
       |> Style3D.withoutStroke
       |> Style3D.withFontSize 2.65
       |> Style3D.withTextAnchor TextAnchor.Middle
@@ -638,7 +637,14 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
         let y = elevGroundY - float m * elevScale
 
         if y >= 8.0 then
-          yield Shape.Line(8.0, round2 y, 92.0, round2 y, drawPaint None (Some "#e2e8f0") (Some 0.25) (Some 0.9))
+          yield
+            Shape.Line(
+              8.0,
+              round2 y,
+              92.0,
+              round2 y,
+              drawPaint None (Some "var(--fuaran-surface-rule)") (Some 0.25) (Some 0.9)
+            )
       // Centerline
       yield
         Shape.Line(
@@ -646,10 +652,17 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
           7.5,
           elevCenterX,
           elevGroundY + 1.5,
-          drawPaint None (Some "#94a3b8") (Some 0.3) (Some 0.7)
+          drawPaint None (Some "var(--fuaran-chart-neutral)") (Some 0.3) (Some 0.7)
         )
       // Ground slab baseline
-      yield Shape.Line(8.0, elevGroundY, 92.0, elevGroundY, drawPaint None (Some "#334155") (Some 0.7) None) ]
+      yield
+        Shape.Line(
+          8.0,
+          elevGroundY,
+          92.0,
+          elevGroundY,
+          drawPaint None (Some "var(--fuaran-surface-secondary-ink)") (Some 0.7) None
+        ) ]
 
   let roofFill =
     if shading = ShadingMode.Shaded then
@@ -657,20 +670,26 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
           [ { X = round2 leftX; Y = round2 eaveY }
             { X = elevCenterX; Y = round2 ridgeY }
             { X = round2 rightX; Y = round2 eaveY } ],
-          drawPaint (Some "#60a5fa") (Some "#1d4ed8") (Some 0.3) (Some 0.22)
+          drawPaint (Some "var(--fuaran-chart-series-1)") (Some "var(--fuaran-chart-series-1)") (Some 0.3) (Some 0.22)
         ) ]
     else
       []
 
   let trussLines =
     [ // Columns
-      Shape.Line(round2 leftX, elevGroundY, round2 leftX, round2 eaveY, drawPaint None (Some "#1e3a5f") (Some 1.2) None)
+      Shape.Line(
+        round2 leftX,
+        elevGroundY,
+        round2 leftX,
+        round2 eaveY,
+        drawPaint None (Some "var(--fuaran-surface-ink)") (Some 1.2) None
+      )
       Shape.Line(
         round2 rightX,
         elevGroundY,
         round2 rightX,
         round2 eaveY,
-        drawPaint None (Some "#1e3a5f") (Some 1.2) None
+        drawPaint None (Some "var(--fuaran-surface-ink)") (Some 1.2) None
       )
       // Rafters
       Shape.Line(
@@ -678,14 +697,14 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
         round2 eaveY,
         elevCenterX,
         round2 ridgeY,
-        drawPaint None (Some "#1d4ed8") (Some 1.1) None
+        drawPaint None (Some "var(--fuaran-chart-series-1)") (Some 1.1) None
       )
       Shape.Line(
         round2 rightX,
         round2 eaveY,
         elevCenterX,
         round2 ridgeY,
-        drawPaint None (Some "#1d4ed8") (Some 1.1) None
+        drawPaint None (Some "var(--fuaran-chart-series-1)") (Some 1.1) None
       )
       // Tie chord, king post, and diagonal struts
       Shape.Line(
@@ -693,38 +712,50 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
         round2 eaveY,
         round2 rightX,
         round2 eaveY,
-        drawPaint None (Some "#334155") (Some 0.7) None
+        drawPaint None (Some "var(--fuaran-surface-secondary-ink)") (Some 0.7) None
       )
       Shape.Line(
         elevCenterX,
         round2 eaveY,
         elevCenterX,
         round2 ridgeY,
-        drawPaint None (Some "#475569") (Some 0.65) None
+        drawPaint None (Some "var(--fuaran-surface-secondary-ink)") (Some 0.65) None
       )
       Shape.Line(
         elevCenterX,
         round2 eaveY,
         round2 midLeftX,
         round2 midRafterY,
-        drawPaint None (Some "#64748b") (Some 0.55) None
+        drawPaint None (Some "var(--fuaran-surface-muted-ink)") (Some 0.55) None
       )
       Shape.Line(
         elevCenterX,
         round2 eaveY,
         round2 midRightX,
         round2 midRafterY,
-        drawPaint None (Some "#64748b") (Some 0.55) None
+        drawPaint None (Some "var(--fuaran-surface-muted-ink)") (Some 0.55) None
       ) ]
 
   let bayGauge =
-    [ Shape.Line(bayTrackMinX, bayTrackY, bayTrackMaxX, bayTrackY, drawPaint None (Some "#cbd5e1") (Some 1.2) None)
-      Shape.Line(bayTrackMinX, bayTrackY, round2 bayX, bayTrackY, drawPaint None (Some "#0d9488") (Some 1.4) None)
+    [ Shape.Line(
+        bayTrackMinX,
+        bayTrackY,
+        bayTrackMaxX,
+        bayTrackY,
+        drawPaint None (Some "var(--fuaran-surface-rule)") (Some 1.2) None
+      )
+      Shape.Line(
+        bayTrackMinX,
+        bayTrackY,
+        round2 bayX,
+        bayTrackY,
+        drawPaint None (Some "var(--fuaran-chart-series-4)") (Some 1.4) None
+      )
       Shape.Label(
         bayTrackMinX - 2.0,
         bayTrackY + 1.0,
         TextSource.Literal "Bay 1.8m",
-        { drawPaint (Some "#475569") None None None with
+        { drawPaint (Some "var(--fuaran-surface-secondary-ink)") None None None with
             FontSize = Some 2.5
             TextAnchor = Some TextAnchor.End }
       )
@@ -732,7 +763,7 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
         bayTrackMaxX + 2.0,
         bayTrackY + 1.0,
         TextSource.Literal "4.2m",
-        { drawPaint (Some "#475569") None None None with
+        { drawPaint (Some "var(--fuaran-surface-secondary-ink)") None None None with
             FontSize = Some 2.5
             TextAnchor = Some TextAnchor.Start }
       ) ]
@@ -744,30 +775,45 @@ let elevationFigure (p: FrameParams) (shading: ShadingMode) : Node<obj> =
           TextAnchor = Some anchor }
 
     [ // Ridge handle indicator
-      Shape.Circle(elevCenterX, round2 ridgeY, 2.0, drawPaint (Some "#ea580c") (Some "#ffffff") (Some 0.55) None)
+      Shape.Circle(
+        elevCenterX,
+        round2 ridgeY,
+        2.0,
+        drawPaint (Some "var(--fuaran-chart-series-2)") (Some "var(--fuaran-surface-bg)") (Some 0.55) None
+      )
       Shape.Label(
         elevCenterX + 3.0,
         round2 (ridgeY - 1.4),
         TextSource.Literal(sprintf "Ridge %.2f m (%.1f°)" metrics.RidgeHeight metrics.RoofPitchDeg),
-        labelStyle "#c2410c" TextAnchor.Start
+        labelStyle "var(--fuaran-chart-series-2)" TextAnchor.Start
       )
       // Eave handle indicator
-      Shape.Circle(round2 rightX, round2 eaveY, 2.0, drawPaint (Some "#0284c7") (Some "#ffffff") (Some 0.55) None)
+      Shape.Circle(
+        round2 rightX,
+        round2 eaveY,
+        2.0,
+        drawPaint (Some "var(--fuaran-chart-series-1)") (Some "var(--fuaran-surface-bg)") (Some 0.55) None
+      )
       Shape.Label(
         round2 (min 96.0 (rightX + 2.8)),
         round2 (eaveY + 1.0),
         TextSource.Literal(sprintf "Eave %.2f m" p.EaveHeight),
-        labelStyle "#0369a1" TextAnchor.Start
+        labelStyle "var(--fuaran-chart-series-1)" TextAnchor.Start
       )
       // Span readout centered below ground
       Shape.Label(
         elevCenterX,
         59.4,
         TextSource.Literal(sprintf "Span %.2f m  ·  Bay %.2f m × %d" p.Span p.BayDepth p.Bays),
-        labelStyle "#1e293b" TextAnchor.Middle
+        labelStyle "var(--fuaran-surface-ink)" TextAnchor.Middle
       )
       // Bay handle indicator
-      Shape.Circle(round2 bayX, bayTrackY, 1.9, drawPaint (Some "#0d9488") (Some "#ffffff") (Some 0.55) None) ]
+      Shape.Circle(
+        round2 bayX,
+        bayTrackY,
+        1.9,
+        drawPaint (Some "var(--fuaran-chart-series-4)") (Some "var(--fuaran-surface-bg)") (Some 0.55) None
+      ) ]
 
   Fuaran.drawingSpec
     "viewport-2d-elevation"
@@ -811,10 +857,12 @@ let private readFloatKey (sources: BindingResolver.BindingSources) (key: string)
   | BindingResolver.Resolved v when Limits.isFinite v -> v
   | _ -> fallback
 
-let private readLiveState () : CameraState * ProjectionChoice * ShadingMode * FrameParams =
+/// The camera, projection, shading and frame the page's own scope store holds:
+/// every control on the page writes there through `Action.SetState`.
+let private readLiveState (snapshot: Map<string, obj>) : CameraState * ProjectionChoice * ShadingMode * FrameParams =
   let sources =
     { BindingResolver.empty with
-        State = StateStore.snapshot () }
+        State = snapshot }
 
   let tryRead (key: string) : float option =
     match BindingResolver.resolveScalarFloat sources (Binding.State(key, None)) with
@@ -824,12 +872,12 @@ let private readLiveState () : CameraState * ProjectionChoice * ShadingMode * Fr
   let cam = CameraState.fromReader cameraKeys defaultCamera tryRead
 
   let projection =
-    match StateStore.get keyProjection |> Option.map string with
+    match Map.tryFind keyProjection snapshot |> Option.map string with
     | Some "orthographic" -> ProjectionChoice.Orthographic
     | _ -> ProjectionChoice.Perspective
 
   let shading =
-    match StateStore.get keyShading |> Option.map string with
+    match Map.tryFind keyShading snapshot |> Option.map string with
     | Some "wireframe" -> ShadingMode.Wireframe
     | _ -> ShadingMode.Shaded
 
@@ -919,12 +967,20 @@ let private uiTable (id: string) (headers: string list) (rows: string list list)
 
   Fuaran.markdown id (String.concat "\n" (hdrLine :: sepLine :: bodyLines))
 
-// ─── pure Fuaran.UI page ─────────────────────────────────────────────────────
+// ─── the page: a pure Fuaran MVU component ───────────────────────────────────
 
-[<ReactComponent>]
-let private Viewport3DView () : ReactElement =
-  StateStore.useStateKeys allStateKeys |> ignore
-  let camState, projection, shading, frameParams = readLiveState ()
+/// What the page's scope store holds, as the view reads it.
+type private Live = CameraState * ProjectionChoice * ShadingMode * FrameParams
+
+type private Model = { ScopeId: string; Live: Live }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | LiveChanged of Live
+  | NoOp
+
+let private view (model: Model) : Node<obj> =
+  let camState, projection, shading, frameParams = model.Live
   let cam = cameraFor camState projection
   let metrics = computeMetrics frameParams
   let drawing3d = viewportFigure camState projection shading frameParams
@@ -996,7 +1052,7 @@ let private Viewport3DView () : ReactElement =
           [ drawing2d
             Fuaran.text
               "vp3d-hint-2d"
-              "Drag the orange Ridge, blue Eave, or teal Bay handles (or focus + arrow keys) to reshape the 3D frame live" ] ]
+              "Drag the orange Ridge, blue Eave, or green Bay handles (or focus + arrow keys) to reshape the 3D frame live" ] ]
 
   let statusCallout =
     Fuaran.callout
@@ -1057,25 +1113,33 @@ let private Viewport3DView () : ReactElement =
         "Updated declaratively via `DrawingSpec.Manipulation` (`Action.SetState`)" ] ]
 
   let stagePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "vp3d-stage-panel"
       "Interactive 3D viewport & linked 2D profile handles"
       "Orbit, pan, zoom, switch between Perspective and Orthographic projection, or drag the 2D elevation handles on the right to reshape the structural portal frame in real time."
-      [ Exhibit.renderLive workspaceTree ]
+      [ workspaceTree ]
 
   let metricsPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "vp3d-metrics-panel"
       "Live structural dimensions & camera state"
       "Every dimension below recomputes from the same parametric 3D frame lowered into the SVG viewport."
-      [ Exhibit.renderLive (uiTable "vp3d-metrics-table" [ "Quantity"; "Live Reading"; "Source" ] metricRows) ]
+      [ uiTable "vp3d-metrics-table" [ "Quantity"; "Live Reading"; "Source" ] metricRows ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "viewport-3d"
     "3D Viewport & Handles"
     "General-purpose 3D CAD and structural preview rendered as typed data. Fuaran.UI.Drawing3D projects a parametric 3D braced portal frame — shaded roof panels, trusses, cross-bracing, reference grid, axes, and dimension callouts — directly into an inline SVG Drawing node with declarative orbit, Shift+drag target panning, zoom, and reset. Beside it, a linked 2D elevation Drawing carries declarative handles that write to StateStore via Action.SetState so dragging the cross-section reshapes the 3D frame live."
     [ stagePanel
       metricsPanel
-      Exhibit.wireDrawer "The 3D viewport, as the Drawing node the renderer drew" (CJson.encodeNode drawing3d)
-      Exhibit.wireDrawer "The 2D elevation profile, as the Drawing node with Handles" (CJson.encodeNode drawing2d) ]
+      Exhibit.wireDrawerTree
+        "vp3d-viewport-wire"
+        "The 3D viewport, as the Drawing node the renderer drew"
+        (CJson.encodeNode drawing3d)
+      Exhibit.wireDrawerTree
+        "vp3d-elevation-wire"
+        "The 2D elevation profile, as the Drawing node with Handles"
+        (CJson.encodeNode drawing2d) ]
     [ Exhibit.Claim.Verified
         "The 3D braced portal frame, shaded roof panels, base grid, world axes, and dimension callouts are projected from domain-neutral Scene3D primitives by Fuaran.UI.Drawing3D using Camera3D.orientYawPitch, Perspective and Orthographic ProjectionMode, Lambertian shading, near-plane clipping, and painter's depth sorting."
       Exhibit.Claim.Verified
@@ -1087,4 +1151,53 @@ let private Viewport3DView () : ReactElement =
       Exhibit.Claim.Limit
         "The structural table reports exact geometric dimensions and member lengths only; it does not perform load, wind, or finite-element stress calculations." ]
 
-let page: ReactElement = Viewport3DView()
+open Fuaran.MVU
+open Fuaran.UI.MVU
+
+[<RequireQualifiedAccess>]
+type private Resource = ScopeStore of scopeId: string
+
+let private liveKind: EffectKind =
+  { Id = "viewport-3d/live"
+    Shape = Stream
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [ "live" ] }
+
+/// Emit what the scope store holds whenever a control writes one of its keys.
+let private startResource (_key: ResourceKey) (res: Resource) : Started<Msg> =
+  match res with
+  | Resource.ScopeStore scopeId ->
+    { Invocation =
+        { Kind = liveKind.Id
+          Args = Some scopeId
+          Destination = Local }
+      Start =
+        fun emit ->
+          let inst = StateStore.forScope scopeId
+
+          let unsub =
+            inst.SubscribeKeys(allStateKeys, fun () -> emit "live" (Msg.LiveChanged(readLiveState (inst.Snapshot()))))
+
+          { new IDisposable with
+              member _.Dispose() = unsub () } }
+
+let private componentSpec: Component<string, Model, Msg, NoEffect, Resource, TreeView<Msg>> =
+  { Init =
+      fun scopeId ->
+        { ScopeId = scopeId
+          Live = readLiveState Map.empty },
+        []
+    Update =
+      fun _ msg model ->
+        match msg with
+        | Msg.LiveChanged live -> { model with Live = live }, []
+        | Msg.NoOp -> model, []
+    Resources = fun model -> Map [ ResourceKey [ "live"; model.ScopeId ], Resource.ScopeStore model.ScopeId ]
+    View = fun model -> view model |> Node.mapMsg (fun _ -> Msg.NoOp) |> TreeView.ofTree }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.erase (fun _ -> invalidOp "viewport-3d declares no commands") startResource componentSpec
+  |> ChildBody.mapView (TreeView.map box)

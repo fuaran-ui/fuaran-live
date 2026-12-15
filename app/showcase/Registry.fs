@@ -194,6 +194,9 @@ let private byotManifest: ChildManifest =
 let private cameraManifest (id: string) : ChildManifest =
   pageManifest id [ pageKind (id + "/camera") Shape.Stream false [ "camera" ] ]
 
+let private viewport3dManifest: ChildManifest =
+  pageManifest "viewport-3d" [ pageKind "viewport-3d/live" Shape.Stream false [ "live" ] ]
+
 let private linkedBrushingManifest: ChildManifest =
   pageManifest
     "linked-brushing"
@@ -757,7 +760,7 @@ let pages: Page list =
       gGeo3d
       false
       "Domain-neutral 3D CAD preview rendered as typed data: orbit, Shift+drag pan, zoom, and switch Perspective/Orthographic on a braced portal frame in Fuaran.UI.Drawing3D while dragging linked 2D elevation handles reshapes the 3D structure live."
-      (legacy (fun () -> importValueDynamic Viewport3D.page))
+      (child viewport3dManifest (fun () -> importValueDynamic Viewport3D.childBody))
     page
       "magnetic-bivector"
       "The Magnetic Bivector"

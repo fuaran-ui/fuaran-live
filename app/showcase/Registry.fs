@@ -190,6 +190,18 @@ let private colourDesignerManifest: ChildManifest =
 let private byotManifest: ChildManifest =
   pageManifest "bring-your-own-tokens" [ pageKind "byot/audit" Shape.Call false [ "flags" ] ]
 
+let private linkedBrushingManifest: ChildManifest =
+  pageManifest
+    "linked-brushing"
+    [ pageKind "linked-brushing/clear" Shape.Signal false []
+      pageKind "linked-brushing/selections" Shape.Stream false [ "published" ] ]
+
+let private undoGridManifest: ChildManifest =
+  pageManifest
+    "undo-grid"
+    [ pageKind "undo-grid/publish" Shape.Signal false []
+      pageKind "undo-grid/records" Shape.Stream false [ "record" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -627,7 +639,7 @@ let pages: Page list =
       None
       false
       "Build a pivot, a derived column or a running total out of steps that are data, watch it compute in your browser, then add a runaway and watch the renderer refuse it before it runs."
-      (legacy (fun () -> importValueDynamic PivotSandbox.page))
+      (child (ChildManifest.usingHost "pivot-sandbox" []) (fun () -> importValueDynamic PivotSandbox.childBody))
     page
       "linked-brushing"
       "Linked Brushing"
@@ -635,7 +647,7 @@ let pages: Page list =
       None
       false
       "Click a bar and every view filters. No view is told about another: each declares a filter on what the other chart publishes, and the renderer does the rest."
-      (legacy (fun () -> importValueDynamic LinkedBrushing.page))
+      (child linkedBrushingManifest (fun () -> importValueDynamic LinkedBrushing.childBody))
     page
       "undo-grid"
       "The Undo Grid"
@@ -643,7 +655,7 @@ let pages: Page list =
       None
       false
       "Edit a grid, undo it and replay the history. The page has no undo code: every edit is an op, and undo, redo and the replayable record come from the published edit log."
-      (legacy (fun () -> importValueDynamic UndoGrid.page))
+      (child undoGridManifest (fun () -> importValueDynamic UndoGrid.childBody))
     page
       "typed-refusal"
       "The Typed Refusal"

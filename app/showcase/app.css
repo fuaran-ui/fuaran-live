@@ -2191,22 +2191,6 @@ body.rcv {
   }
 }
 
-/* ══════════════════════════════════════════════════════════════════════════
-   Shared prose utilities used by unconverted exhibits awaiting migration.
-   ══════════════════════════════════════════════════════════════════════════ */
-
-.px-points {
-  margin: 0;
-  padding-left: 1.15rem;
-  font-size: 0.88rem;
-  line-height: 1.6;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.px-points li {
-  margin-bottom: 0.5rem;
-  max-width: 78ch;
-}
-
 /* ── The Intake Form (1113 / 1121 / 1130) ──
    The accent swatch paints with the submitter's chosen colour, scoped as a
    token on its row; the chip itself has no colour of its own. */
@@ -2281,8 +2265,8 @@ body.rcv {
 /* The two pages share one stage treatment: a card on the elevated surface whose
    text colour is the theme text token, so the lowered SVG charts (which ink with
    currentColor) follow the active theme exactly as Chart-as-data's stage does. */
-.lb-stage,
-.ps-stage {
+[data-lb-stage] > *,
+[data-ps-stage] > * {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2292,132 +2276,20 @@ body.rcv {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.lb-stage svg {
+[data-lb-stage] svg {
   max-width: 100%;
   height: auto;
 }
-.lb-stage [data-fuaran-mark] {
+[data-lb-stage] [data-fuaran-mark] {
   cursor: pointer;
 }
-.lb-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-bottom: 0.9rem;
-}
-.lb-chip {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  border: var(--ds-border);
-  border-radius: 999px;
-  padding: 0.2rem 0.3rem 0.2rem 0.8rem;
-  font-size: 0.85rem;
-}
-.lb-chip-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.lb-chip-value {
-  font-weight: 600;
-}
-.lb-chip-none {
-  font-weight: 400;
-  font-style: italic;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.lb-clear,
-.ps-add,
-.ps-remove,
-.ps-reset {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.lb-clear:disabled,
-.ps-reset:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.ps-palette {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.ps-add-runaway {
-  border-color: var(--fuaran-color-critical, #b42318);
-  color: var(--fuaran-color-critical, #b42318);
-}
-.ps-pipeline {
-  margin: 1rem 0 0;
-  padding-left: 1.4rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.ps-step {
-  font-size: 0.88rem;
-}
-.ps-step > span {
-  margin-right: 0.6rem;
-}
-.ps-remove {
-  min-height: 1.8rem;
-  font-size: 0.78rem;
-  padding: 0 0.6rem;
-}
-.ps-pipeline-empty {
-  margin: 1rem 0 0;
-  font-size: 0.85rem;
-  font-style: italic;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ps-actions {
-  margin-top: 0.9rem;
-}
-.ps-meters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.75rem;
-}
-.ps-meter {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  border: var(--ds-border);
-  border-radius: 0.6rem;
-  padding: 0.6rem 0.8rem;
-}
-.ps-meter-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ps-meter-value {
-  font-family: var(--ds-font-mono);
-  font-size: 0.95rem;
-}
-.ps-meter-over,
-.ps-verdict-over {
-  border-color: var(--fuaran-color-critical, #b42318);
-  color: var(--fuaran-color-critical, #b42318);
-}
-.ps-verdict {
-  margin: 0.8rem 0 0;
-  font-size: 0.85rem;
-  word-break: break-word;
+/* A long refusal message wraps inside the budget panel. */
+[data-fuaran-node-id='ps-verdict'] {
+  overflow-wrap: anywhere;
 }
 
 /* ── The Undo Grid (2395): the fourth "data in the interface" page ── */
-.ug-stage {
+[data-ug-stage] > * {
   box-sizing: border-box;
   min-width: 0;
   border: var(--ds-border);
@@ -2427,82 +2299,12 @@ body.rcv {
   color: var(--fuaran-color-text, #1a2026);
   overflow-x: auto;
 }
-.ug-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.9rem;
-}
-.ug-action {
-  min-height: 2.25rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 0 0.9rem;
-}
-.ug-action:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.ug-refusal {
-  margin: 0 0 0.9rem;
-  font-size: 0.85rem;
-  color: var(--fuaran-color-critical, #b42318);
-  word-break: break-word;
-}
-.ug-records {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-.ug-record {
-  display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) auto;
-  gap: 0.6rem;
-  align-items: baseline;
-  font-size: 0.88rem;
-}
-.ug-record-after {
+[data-ug-record='after'] {
   opacity: 0.45;
 }
-.ug-seq,
-.ug-hash {
-  font-family: var(--ds-font-mono);
-  font-size: 0.78rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ug-op {
-  word-break: break-word;
-}
-.ug-empty,
-.ug-integrity,
-.ug-verdict {
-  margin: 0.8rem 0 0;
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.ug-empty {
-  font-style: italic;
-}
-.ug-scrub {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  font-size: 0.85rem;
-}
-.ug-scrub input {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-.ug-verdict {
-  margin-bottom: 0.9rem;
+[data-fuaran-node-id='ug-refusal'],
+[data-fuaran-node-id^='ug-record-'] {
+  overflow-wrap: anywhere;
 }
 
 /* ─── Drag the Points ──────────────────────────────────────────────────── */

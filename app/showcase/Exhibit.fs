@@ -217,12 +217,12 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
 /// on over that page (`Registry.pageDerivationTrace`).
 let derivationRowLimit: int = 12
 
-/// A self-contained HTML document a page projects (an email digest), shown as
-/// the bytes its recipient receives. The renderer's inline-document `Embed`
-/// would isolate and draw it, but under this site's Trusted Types policy the
-/// renderer's plain-string `srcdoc` is refused and the whole page unmounts, so
-/// the document is shown as source until the renderer mints it through its
-/// policy. Its one place, so both pages move back to the `Embed` together.
+/// A self-contained HTML document a page projects (an email digest), drawn as
+/// its recipient sees it in the renderer's inline-document `Embed`: a sealed
+/// frame (`sandbox=""`, no scripts, an opaque origin) whose document the
+/// renderer has stripped of scripts, frames, forms and event attributes. The
+/// frame's height is set on its node id in `app.css` (`<id>-frame`), so the
+/// document reads without a scroll inside a scroll.
 let inlineDocumentTree (id: string) (title: string) (html: string) : Node<'msg> =
   Fuaran.box
     id
@@ -231,7 +231,7 @@ let inlineDocumentTree (id: string) (title: string) (html: string) : Node<'msg> 
         Role = BoxRole.Group
         Children =
           [ Fuaran.markdown (id + "-note") title |> Node.withRole StyleRole.Caption
-            Fuaran.codeBlock (id + "-source") "html" (html.Replace("><", ">\n<")) ] }
+            Fuaran.embedHtml (id + "-frame") html title ] }
 
 /// Pure `Fuaran.UI` exhibit frame (`BoxRole.Section`, never `BoxRole.Main`).
 let frameTree

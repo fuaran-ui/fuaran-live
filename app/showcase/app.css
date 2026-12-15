@@ -1372,6 +1372,18 @@ body.rcv {
   pointer-events: none;
 }
 
+/* An email digest drawn in its sealed inline-document frame (Send, Relay):
+   tall enough to read the digest without a scroll inside a scroll. */
+[data-fuaran-node-id='sm-email-body-frame'],
+[data-fuaran-node-id='rl-email-frame'] {
+  display: block;
+  width: 100%;
+  height: 40rem;
+  border: var(--ds-border);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
 /* ── Chart-as-data ──────────────────────────────────────────── */
 /* The source DataFrame is a first-party Fuaran DataGrid; the pane only sizes
    the editable inputs so the numbers stay compact and right-aligned. The chart

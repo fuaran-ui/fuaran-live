@@ -27,8 +27,8 @@ module Fuaran.Showcase.Relay
 //
 //  The run's timer, the two hashers' callbacks and the Python host's load are
 //  commands; their answers arrive as messages and live in the model. The email
-//  digest is shown as its source (`Exhibit.inlineDocumentTree`), so no raw HTML
-//  enters this page's own DOM.
+//  digest is drawn in the renderer's sealed inline-document frame
+//  (`Exhibit.inlineDocumentTree`), so no raw HTML enters this page's own DOM.
 // ============================================================================
 
 open System

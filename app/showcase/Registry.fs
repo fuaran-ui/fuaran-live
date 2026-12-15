@@ -181,6 +181,15 @@ let private contactManifest: ChildManifest =
 let private localeLensManifest: ChildManifest =
   pageManifest "locale-lens" [ pageKind "locale-lens/read-clock" Shape.Call true [ "now" ] ]
 
+let private skinsManifest: ChildManifest =
+  pageManifest "infinite-skins" [ pageKind "infinite-skins/audit" Shape.Call false [ "flags" ] ]
+
+let private colourDesignerManifest: ChildManifest =
+  pageManifest "colour-designer" [ pageKind "colour-designer/download" Shape.Signal false [] ]
+
+let private byotManifest: ChildManifest =
+  pageManifest "bring-your-own-tokens" [ pageKind "byot/audit" Shape.Call false [ "flags" ] ]
+
 let private navigatorManifest: ChildManifest =
   pageManifest "navigator" [ pageKind "navigator/outline" Shape.Signal false [] ]
 
@@ -488,7 +497,7 @@ let pages: Page list =
       gTheme
       false
       "One tree across five design systems, with a live contrast auditor."
-      (legacy (fun () -> importValueDynamic Skins.page))
+      (child skinsManifest (fun () -> importValueDynamic Skins.childBody))
     page
       "bring-your-own-tokens"
       "Bring Your Own Tokens"
@@ -496,7 +505,7 @@ let pages: Page list =
       gTheme
       true
       "Paste the design tokens you already ship, bind them to roles, and see the bridge stylesheet, its coverage report and a sample app in your brand, contrast-audited live."
-      (legacy (fun () -> importValueDynamic BringYourOwnTokens.page))
+      (child byotManifest (fun () -> importValueDynamic BringYourOwnTokens.childBody))
     page
       "colour-designer"
       "Colour Designer Studio"
@@ -504,7 +513,7 @@ let pages: Page list =
       gTheme
       false
       "Compile a ChromaticBrief against pure-data DesignLanguageSpec grammars into WCAG-solved CSS variables and DTCG ThemeManifest JSON in your browser — with Machado CVD simulation and 8! chart palette optimisation."
-      (legacy (fun () -> importValueDynamic ColourDesignerPage.page))
+      (child colourDesignerManifest (fun () -> importValueDynamic ColourDesignerPage.childBody))
     page
       "every-screen"
       "Every Screen"

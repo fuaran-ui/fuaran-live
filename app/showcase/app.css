@@ -978,180 +978,21 @@ img[data-fuaran-node-id='ds-brand-mark'],
 }
 
 /* ─── Infinite Skins page (intent, not implementation) ───────────────────── */
-
-.sk-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sk-rail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-.sk-chip {
-  font: inherit;
-  font-size: 0.9rem;
-  padding: 0.4rem 0.9rem;
-  min-height: 44px;
-  border-radius: 999px;
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  cursor: pointer;
-}
-.sk-chip-on {
-  border-color: var(--ds-accent);
-  background: color-mix(in srgb, var(--ds-accent) 14%, transparent);
-  font-weight: 600;
-}
-
-.sk-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.sk-brand-label {
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-brand-swatch {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--fuaran-color-border, #e2e2e8);
-  border-radius: 0.5rem;
-  background: none;
-  cursor: pointer;
-}
-.sk-brand-hex {
-  font-family: var(--ds-font-mono);
-  font-size: 0.85rem;
-}
-.sk-brand-reset {
-  font: inherit;
-  font-size: 0.8rem;
-  padding: 0.3rem 0.6rem;
-  border-radius: 0.4rem;
-  border: var(--ds-border);
-  background: transparent;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-  cursor: pointer;
-}
-
-.sk-hash {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-  font-size: 0.9rem;
-}
-.sk-hash-lead {
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-hash-code {
-  font-family: var(--ds-font-mono);
-  padding: 0.15rem 0.45rem;
-  border-radius: 0.35rem;
-  background: var(--fuaran-color-code-surface, #f5f5f8);
-}
-
-/* The themed stage: the app area adopts the active skin's backdrop, so the
-   whole "world" changes, not just the card. box-sizing keeps it phone-safe. */
-.sk-stage {
+/* The themed stage: the app area adopts the active skin's backdrop, carried as
+   a token in the stage's own theme scope (on the box inside the attributed
+   wrapper), so the whole "world" changes, not just the card, and nothing
+   outside the stage does. */
+[data-sk-stage] > * {
   box-sizing: border-box;
   border-radius: 0.75rem;
   border: var(--ds-border);
   padding: 1.25rem;
   overflow-x: auto;
+  background: var(--fuaran-sk-backdrop);
+  color: var(--fuaran-tone-default-fg);
 }
-.sk-stage * {
+[data-sk-stage] * {
   box-sizing: border-box;
-}
-
-/* Auditor */
-.sk-auditor {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 0.9rem 1.1rem;
-  background: var(--fuaran-color-elevated, #fff);
-}
-.sk-auditor-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-.sk-audit-dot {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 50%;
-  display: inline-block;
-  flex: 0 0 auto;
-}
-.sk-audit-ok {
-  background: var(--fuaran-color-success, #2f9e5f);
-}
-.sk-audit-bad {
-  background: var(--fuaran-color-critical, #c8452f);
-}
-.sk-auditor-title {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-.sk-audit-clear {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-audit-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-.sk-audit-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-.sk-audit-flag {
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.sk-audit-node {
-  font-size: 0.85rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-
-.sk-wire-drawer {
-  font-size: 0.9rem;
-}
-.sk-wire-drawer > summary {
-  cursor: pointer;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-wire-note {
-  margin: 0.6rem 0 0.4rem;
-  font-size: 0.88rem;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.sk-wire {
-  margin: 0;
-  padding: 0.7rem 0.8rem;
-  overflow-x: auto;
-  font-size: 0.76rem;
-  white-space: pre-wrap;
-  word-break: break-word;
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-code-surface, #f5f5f8);
 }
 
 /* ─── Kintsugi page (the machine can see the UI) ─────────────────────────── */
@@ -3096,100 +2937,11 @@ body.rcv {
 }
 
 /* ── Bring Your Own Tokens (Phase 3093) ─────────────────────────────────────
-   The stage is the scope the bridge stylesheet is written under, so the
+   The stage carries the bridge's declarations as its own scoped theme, so the
    visitor's brand reaches the sample app and nothing around it. Its own
-   background and text read the bridged contract variables. The auditor reuses
-   the Infinite Skins auditor classes (.sk-auditor*). */
-.byot-formats,
-.byot-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.5rem 0;
-}
-.byot-chip {
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.3rem 0.7rem;
-  border: var(--ds-border);
-  border-radius: 999px;
-  background: var(--fuaran-color-elevated, #fff);
-  color: inherit;
-  cursor: pointer;
-}
-.byot-chip-on {
-  border-color: var(--ds-accent);
-  font-weight: 600;
-}
-.byot-input {
+   background and text read the bridged contract variables. */
+[data-byot-stage] > * {
   box-sizing: border-box;
-  width: 100%;
-  font-family: var(--ds-font-mono);
-  font-size: 0.82rem;
-  padding: 0.6rem;
-  border: var(--ds-border);
-  border-radius: 0.5rem;
-  resize: vertical;
-}
-.byot-ingest {
-  margin: 0.3rem 0 0;
-  font-size: 0.85rem;
-}
-.byot-ingest-error {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.byot-bindings {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: 0.5rem 1rem;
-}
-.byot-binding {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.85rem;
-}
-.byot-role {
-  font-family: var(--ds-font-mono);
-}
-.byot-binding select {
-  max-width: 9rem;
-  font: inherit;
-}
-.byot-css {
-  max-height: 22rem;
-  overflow: auto;
-  font-size: 0.8rem;
-  padding: 0.7rem;
-  border-radius: 0.5rem;
-  background: var(--fuaran-color-code-surface, #f5f5f8);
-}
-.byot-coverage {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 0.75rem;
-  font-size: 0.82rem;
-}
-.byot-cov h4 {
-  margin: 0 0 0.3rem;
-  font-size: 0.9rem;
-}
-.byot-cov ul {
-  margin: 0;
-  padding-left: 1rem;
-  overflow-wrap: anywhere;
-}
-.byot-cov-refused h4 {
-  color: var(--fuaran-color-critical, #c8452f);
-}
-.byot-cov-none {
-  margin: 0;
-  color: var(--fuaran-color-text-muted, #5a5a66);
-}
-.byot-stage {
-  box-sizing: border-box;
-  margin-bottom: 0.9rem;
   padding: 1.25rem;
   border: var(--ds-border);
   border-radius: 0.75rem;
@@ -3197,8 +2949,12 @@ body.rcv {
   background: var(--fuaran-tone-default-bg);
   color: var(--fuaran-tone-default-fg);
 }
-.byot-stage * {
+[data-byot-stage] * {
   box-sizing: border-box;
+}
+[data-fuaran-node-id='byot-css'] pre {
+  max-height: 22rem;
+  overflow: auto;
 }
 
 /* ── Seeded Reproducibility Lab ───────────────────────────────────────────── */
@@ -3273,102 +3029,49 @@ body.rcv {
   overflow-wrap: anywhere;
 }
 
-/* ── Colour Designer Studio ───────────────────────────────────────────────── */
-.cd-toolbar,
-.cd-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  margin-bottom: 0.75rem;
-}
-.cd-toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-.cd-toolbar-label {
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-.cd-file-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-.cd-file-input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.cd-status {
-  margin: 0.25rem 0 0.75rem;
-  font-size: 0.85rem;
-  color: var(--fuaran-tone-brand-fg, #1d4ed8);
-}
-.cd-studio-host .fuaran-table-wrapper {
+/* ── Colour Designer Studio ─────────────────────────────────────────────────
+   The preview stage and each surface carry their theme as a container scope;
+   these rules only paint each one from the tokens it inherits. */
+[data-cd-studio] .fuaran-table-wrapper {
   overflow-x: auto;
 }
-.cd-studio-host .fuaran-codeblock pre {
+/* The workbench's fact grids are `repeat(n, 1fr)`, whose tracks cannot shrink
+   below a long unbroken value (a grammar's fragment id); let the cells shrink
+   and wrap so the page keeps its width. */
+[data-cd-studio] .fuaran-layout-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-cd-studio] .fuaran-codeblock pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 20rem;
   overflow-y: auto;
 }
-.cd-preview-stage {
+[data-cd-stage] > * {
   box-sizing: border-box;
   margin-bottom: 0.9rem;
-  border: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+  border: 1px solid var(--fuaran-tone-default-border);
   border-radius: 0.75rem;
   overflow: hidden;
-  background: var(--fuaran-tone-default-bg, #ffffff);
-  color: var(--fuaran-tone-default-fg, #1f2937);
+  background: var(--fuaran-tone-default-bg);
+  color: var(--fuaran-tone-default-fg);
 }
-.cd-preview-stage * {
+[data-cd-stage] * {
   box-sizing: border-box;
 }
-.cd-preview-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-}
-@media (min-width: 56rem) {
-  .cd-preview-layout {
-    grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
-  }
-}
-.cd-preview-rail {
+[data-cd-surface] > * {
   padding: 1rem;
-  background: var(--fuaran-tone-default-bg, #f9fafb);
-  color: var(--fuaran-tone-default-fg, #1f2937);
-  border-bottom: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
+  height: 100%;
+  background: var(--fuaran-tone-default-bg);
+  color: var(--fuaran-tone-default-fg);
 }
-@media (min-width: 56rem) {
-  .cd-preview-rail {
-    border-bottom: none;
-    border-right: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
-  }
-}
-.cd-preview-canvas {
-  padding: 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  background: var(--fuaran-tone-default-bg, #ffffff);
-  color: var(--fuaran-tone-default-fg, #1f2937);
-}
-.cd-preview-region,
-.cd-preview-sunken {
-  padding: 1rem;
+[data-cd-surface='region'] > *,
+[data-cd-surface='sunken'] > * {
   border-radius: 0.5rem;
-  border: 1px solid var(--fuaran-tone-default-border, #e5e7eb);
-  background: var(--fuaran-tone-default-bg, #ffffff);
-  color: var(--fuaran-tone-default-fg, #1f2937);
+  border: 1px solid var(--fuaran-tone-default-border);
 }
-.cd-preview-sunken .fuaran-chart svg {
+[data-cd-surface='sunken'] .fuaran-chart svg {
   width: 100%;
   height: auto;
 }

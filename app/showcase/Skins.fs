@@ -19,11 +19,12 @@ module Fuaran.Showcase.Skins
 //  rendered UI, not a guess. Accessibility as a fact about UI-as-data.
 // ============================================================================
 
-open Feliz
+open Fable.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.MVU
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.UI.StyleObserver
 
@@ -188,155 +189,215 @@ let private treeJson: string = CanonicalJson.encodeNode appTree
 let private shortHash (h: string) : string =
   if h.Length > 12 then h.Substring(0, 12) else h
 
-// ─── The page (a Feliz function component with its own hooks) ────────────────
+// ─── The page ────────────────────────────────────────────────────────────────
 
-[<ReactComponent>]
-let private SkinsView () : ReactElement =
-  let activeIdx, setActiveIdx = React.useState 0
-  let brandOverride, setBrandOverride = React.useState (None: string option)
-  let flags, setFlags = React.useState ([]: (string * StyleFlag) list)
+let private honestyNotes: string list =
+  [ "The authored app is intent, not CSS – semantic tones (Tone.Brand) and weights, never pixels. A theme is a value; swapping it re-skins the identical tree, and the canonical hash above proves the JSON never moved."
+    "All five looks are genuine theme projections – different palettes, radii, and borders resolved from the same tokens. No CSS filter tricks."
+    "The auditor is the real style observer: it reads the browser's computed colours back from the rendered DOM and runs the shipped WCAG derivation. ContrastBelowAA is a fact the machine checks about the pixels – accessibility as a property of UI-as-data." ]
 
-  let skin = skins.[activeIdx]
+/// The token the stage paints its backdrop with. The skin's backdrop is fixture
+/// data like the rest of its theme, so it travels as a scoped token and never
+/// reaches the page's own chrome.
+let private BackdropVar = "--fuaran-sk-backdrop"
+
+/// The skin as a container-scoped theme: every token of the theme, plus the
+/// backdrop, each kept only if the scope's own grammar admits it.
+let private scopeFor (theme: Theme) (backdrop: string) : (string * string) list =
+  Theme.toCssVariables theme @ [ BackdropVar, backdrop ]
+  |> List.filter (fun (k, v) ->
+    EmissionGrammar.isFuaranCustomPropertyName k
+    && EmissionGrammar.isSafeThemeScopeValue v)
+
+type private Model =
+  { Active: int
+    Brand: string option
+    Flags: (string * StyleFlag) list }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | Pick of int
+  | SetBrand of string
+  | ResetBrand
+  | Audited of (string * StyleFlag) list
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private SkinsEffect =
+  /// Read the stage's computed colours back once the new theme has painted.
+  | Audit of skin: int * brand: string option
+
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
+
+let private StageSelector = "[data-sk-stage]"
+
+let private handle (eff: SkinsEffect) : Handled<Msg> =
+  match eff with
+  | SkinsEffect.Audit(skin, brand) ->
+    { Invocation =
+        { Kind = "infinite-skins/audit"
+          Args = Some(sprintf "%d %s" skin (defaultArg brand ""))
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            afterPaint (fun () -> deliver "flags" (Msg.Audited(ContrastReadBack.audit StageSelector)))) }
+
+let private audit (model: Model) : Step<Msg, SkinsEffect> list =
+  [ Do(SkinsEffect.Audit(model.Active, model.Brand)) ]
+
+let private init (_flags: string) : Model * Step<Msg, SkinsEffect> list =
+  let model = { Active = 0; Brand = None; Flags = [] }
+  model, audit model
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, SkinsEffect> list =
+  match msg with
+  | Msg.Pick i ->
+    let next = { model with Active = i; Brand = None }
+    next, audit next
+  | Msg.SetBrand hex ->
+    let next = { model with Brand = Some hex }
+    next, audit next
+  | Msg.ResetBrand ->
+    let next = { model with Brand = None }
+    next, audit next
+  | Msg.Audited flags -> { model with Flags = flags }, []
+  | Msg.NoOp -> model, []
+
+let private isContrastFlag (f: StyleFlag) : bool =
+  match f with
+  | StyleFlag.ContrastBelowAA _
+  | StyleFlag.InvisibleText _
+  | StyleFlag.AccentIndistinct _ -> true
+  | _ -> false
+
+let private view (model: Model) : TreeView<Msg> =
+  let skin = skins.[model.Active]
 
   let effectiveTheme =
-    match brandOverride with
+    match model.Brand with
     | Some hex -> withBrand hex skin.Theme
     | None -> skin.Theme
 
-  let brandValue =
-    match brandOverride with
-    | Some hex -> hex
-    | None -> skin.BrandFg
-
-  // Re-audit whenever the skin or brand changes. The effect runs after React
-  // has committed the new theme <style>, and reading getComputedStyle forces a
-  // synchronous style recalc – so the colours we read back are the ones the
-  // visitor now sees, with no timer race.
-  React.useEffect ((fun () -> setFlags (ContrastReadBack.audit ".sk-stage")), [| box activeIdx; box brandOverride |])
+  let brandValue = defaultArg model.Brand skin.BrandFg
 
   let themeRail =
-    Html.div
-      [ prop.className "sk-rail"
-        prop.children
-          [ for i, s in List.indexed skins ->
-              Html.button
-                [ prop.className (if i = activeIdx then "sk-chip sk-chip-on" else "sk-chip")
-                  prop.text s.Name
-                  prop.onClick (fun _ ->
-                    setActiveIdx i
-                    setBrandOverride None) ] ] ]
+    Fuaran.box
+      "sk-rail"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+          Role = BoxRole.Group
+          Children =
+            [ for i, s in List.indexed skins ->
+                let spec =
+                  { Defaults.button with
+                      Label = TextSource.Literal s.Name
+                      OnClick = Action.dispatch (Msg.Pick i) }
 
-  let hashCaption =
-    Html.div
-      [ prop.className "sk-hash"
-        prop.children
-          [ Html.span [ prop.className "sk-hash-lead"; prop.text "The app's JSON has not changed:" ]
-            Html.code [ prop.className "sk-hash-code"; prop.text (shortHash treeHash + "…") ] ] ]
+                if i = model.Active then
+                  Fuaran.primaryButton (sprintf "sk-skin-%d" i) spec
+                else
+                  Fuaran.secondaryButton (sprintf "sk-skin-%d" i) spec ] }
 
   let brandEditor =
-    Html.div
-      [ prop.className "sk-brand"
-        prop.children
-          [ Html.span [ prop.className "sk-brand-label"; prop.text "Brand colour" ]
-            Html.input
-              [ prop.className "sk-brand-swatch"
-                prop.type' "color"
-                prop.value brandValue
-                prop.onChange (fun (v: string) -> setBrandOverride (Some v)) ]
-            Html.code [ prop.className "sk-brand-hex"; prop.text brandValue ]
-            (match brandOverride with
-             | Some _ ->
-               Html.button
-                 [ prop.className "sk-brand-reset"
-                   prop.text "Reset"
-                   prop.onClick (fun _ -> setBrandOverride None) ]
-             | None -> Html.none) ] ]
+    Fuaran.box
+      "sk-brand"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+          Role = BoxRole.Group
+          Children =
+            [ Fuaran.form
+                "sk-brand-form"
+                { Defaults.form with
+                    SubmitLabel = TextSource.Literal "Apply"
+                    OnSubmit = Action.Chain []
+                    Fields =
+                      [ { Id = "sk-brand-colour"
+                          Label = TextSource.Literal "Brand colour"
+                          Kind =
+                            FormFieldKind.colorControl (
+                              Binding.Static(Some brandValue),
+                              Msg.SetBrand >> Action.dispatch
+                            )
+                          Required = false
+                          Help = Some(TextSource.Literal brandValue)
+                          Rule = None
+                          Affordance = None } ] }
+              match model.Brand with
+              | Some _ ->
+                Fuaran.tertiaryButton
+                  "sk-brand-reset"
+                  { Defaults.button with
+                      Label = TextSource.Literal "Reset"
+                      OnClick = Action.dispatch Msg.ResetBrand }
+              | None -> () ] }
+
+  let hashCaption =
+    Fuaran.factSpec
+      "sk-hash"
+      { Defaults.fact with
+          Label = TextSource.Literal "The app's JSON has not changed:"
+          Value = TextSource.Literal(shortHash treeHash + "…") }
 
   let stage =
-    Html.div
-      [ prop.className "sk-stage"
-        prop.style [ style.backgroundColor skin.Backdrop ]
-        prop.children
-          [ Render.themeStyleElement effectiveTheme |> Rendered.toReact
-            Render.renderWithSources BindingResolver.empty ignore appTree
-            |> Rendered.toReact ] ]
+    Fuaran.box
+      "sk-stage"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+          Role = BoxRole.Group
+          Children = [ appTree |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+    |> Fuaran.withThemeScope (scopeFor effectiveTheme skin.Backdrop)
+    |> Node.withExtraAttribute "data-sk-stage" "true"
 
   let auditor =
-    let bad =
-      flags
-      |> List.filter (fun (_, f) ->
-        match f with
-        | StyleFlag.ContrastBelowAA _
-        | StyleFlag.InvisibleText _
-        | StyleFlag.AccentIndistinct _ -> true
-        | _ -> false)
+    let bad = model.Flags |> List.filter (snd >> isContrastFlag)
 
-    Html.div
-      [ prop.className "sk-auditor"
-        prop.children
-          [ Html.div
-              [ prop.className "sk-auditor-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className (
-                          if List.isEmpty bad then
-                            "sk-audit-dot sk-audit-ok"
-                          else
-                            "sk-audit-dot sk-audit-bad"
-                        ) ]
-                    Html.span
-                      [ prop.className "sk-auditor-title"
-                        prop.text "Contrast auditor · real StyleObserver, live from the DOM" ] ] ]
-            (if List.isEmpty bad then
-               Html.p
-                 [ prop.className "sk-audit-clear"
-                   prop.text
-                     "Every text node clears WCAG AA (4.5:1). Drag the brand colour toward its background to watch the observer flag it." ]
-             else
-               Html.ul
-                 [ prop.className "sk-audit-list"
-                   prop.children
-                     [ for label, f in bad ->
-                         Html.li
-                           [ prop.className "sk-audit-item"
-                             prop.children
-                               [ Html.code [ prop.className "sk-audit-flag"; prop.text (ContrastReadBack.flagText f) ]
-                                 Html.span [ prop.className "sk-audit-node"; prop.text ("“" + label + "”") ] ] ] ] ]) ] ]
+    Fuaran.box
+      "sk-auditor"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+          Role = BoxRole.Section
+          Heading = Some(TextSource.Literal "Contrast auditor · real StyleObserver, live from the DOM")
+          Children =
+            [ if List.isEmpty bad then
+                Fuaran.badge "sk-audit-state" { Label = TextSource.Literal "clear" }
+                |> Node.withTone ToneVariant.Success
 
-  let wireDrawer =
-    Html.details
-      [ prop.className "sk-wire-drawer"
-        prop.children
-          [ Html.summary [ prop.text "The app's JSON – search it for a colour" ]
-            Html.p
-              [ prop.className "sk-wire-note"
-                prop.text
-                  "Nowhere in here is there a hex code. The callout says Tone.Brand; each skin decides what brand looks like. Intent travels; the theme resolves the pixels." ]
-            Html.pre [ prop.className "sk-wire"; prop.text treeJson ] ] ]
+                Fuaran.markdown
+                  "sk-audit-clear"
+                  "Every text node clears WCAG AA (4.5:1). Drag the brand colour toward its background to watch the observer flag it."
+              else
+                Fuaran.badge "sk-audit-state" { Label = TextSource.Literal(sprintf "%d flagged" (List.length bad)) }
+                |> Node.withTone ToneVariant.Critical
 
-  let honesty =
-    Exhibit.honesty
-      "Why this works"
-      [ Html.li
-          [ prop.text
-              "The authored app is intent, not CSS – semantic tones (Tone.Brand) and weights, never pixels. A theme is a value; swapping it re-skins the identical tree, and the canonical hash above proves the JSON never moved." ]
-        Html.li
-          [ prop.text
-              "All five looks are genuine theme projections – different palettes, radii, and borders resolved from the same tokens. No CSS filter tricks." ]
-        Html.li
-          [ prop.text
-              "The auditor is the real style observer: it reads the browser's computed colours back from the rendered DOM and runs the shipped WCAG derivation. ContrastBelowAA is a fact the machine checks about the pixels – accessibility as a property of UI-as-data." ] ]
+                Exhibit.pointsTree
+                  "sk-audit-list"
+                  [ for label, f in bad -> ContrastReadBack.flagText f + " — “" + label + "”" ] ] }
+    |> Node.withSurface SurfaceRole.Sunken
 
-  Exhibit.frame
+  Exhibit.frameTree
     "sk"
     "Infinite Skins"
-    (Exhibit.lede
+    (Exhibit.ledeTree
+      "sk-lede"
       "One app, re-skinned live across five design systems and any brand you paste in – and it never emitted a single pixel value. Watch the auditor catch a contrast violation the moment you create one.")
-    [ Html.div [ prop.className "sk-controls"; prop.children [ themeRail; brandEditor ] ]
+    [ themeRail
+      brandEditor
       hashCaption
       stage
       auditor
-      wireDrawer ]
-    honesty
+      Exhibit.wireDrawerTree "sk-wire" "The app's JSON – search it for a colour" treeJson ]
+    (Exhibit.honestyTree "sk-honesty" "Why this works" honestyNotes)
+  |> TreeView.ofTree
 
-let page: ReactElement = SkinsView()
+let private componentSpec: Component<string, Model, Msg, SkinsEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

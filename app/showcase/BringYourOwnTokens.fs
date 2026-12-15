@@ -18,20 +18,23 @@ module Fuaran.Showcase.BringYourOwnTokens
 //       computed colours (the read-back Infinite Skins uses).
 //
 //  THE SAFETY RULE. The pasted text is shown and parsed, never mounted. The
-//  only strings that reach a `<style>` element are the bridge emitter's output,
-//  in literal mode, where every token value meets the stylesheet floor
-//  (Phase 3091) and a value that fails it is omitted and named in the coverage
-//  report. The scope is fixed by this page – the visitor never types a
-//  selector – and it is the sample app's container, not `:root`, so a pasted
-//  brand re-skins the sample and never the page around it.
+//  only values that reach the sample app are the bridge emitter's output, in
+//  literal mode, where every token value meets the stylesheet floor (Phase
+//  3091) and a value that fails it is omitted and named in the coverage
+//  report. They reach it as a container-scoped theme on the sample app's own
+//  stage, never `:root` and never a stylesheet, and the scope's grammar admits
+//  each value again; a value it would refuse is counted on the stage. So a
+//  pasted brand re-skins the sample and never the page around it.
 //
 //  A binding edit is a change to the manifest's role bindings and nothing
 //  else: every output below is recomputed from the bound manifest alone.
 // ============================================================================
 
-open Feliz
+open Fable.Core
+open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
+open Fuaran.UI.MVU
 open Fuaran.UI.ThemeManifest
 open Fuaran.UI.ThemeManifest.ThemeBridge
 open Fuaran.UI.StyleObserver
@@ -118,8 +121,9 @@ let boundToken (role: ManifestRole) (manifest: ThemeManifest) : string option =
 
 // ─── The bridge ─────────────────────────────────────────────────────────────
 
-/// The container the emitted rules are scoped to – the sample app's stage.
-/// Fixed here; never typed by the visitor.
+/// The selector the bridge writes its displayed stylesheet under. Fixed here;
+/// never typed by the visitor. The stage itself is themed by scope, not by this
+/// text.
 [<Literal>]
 let StageClass = "byot-stage"
 
@@ -135,10 +139,10 @@ let emit (manifest: ThemeManifest) : Result<BridgeResult, BridgeError> = ThemeBr
 /// manifest falls back on every contract variable, and the fallback entries
 /// name each reference default, so re-emitting those defaults as tokens gives
 /// the stage the values the coverage report says a fallback renders as. The
-/// visitor's bridge is mounted after it and overrides what it maps.
-let referenceLayer: string =
+/// visitor's bridge is laid over it and overrides what it maps.
+let private referenceResult: BridgeResult option =
   match emit ThemeManifest.empty with
-  | Error _ -> ""
+  | Error _ -> None
   | Ok empty ->
     let tokens =
       empty.Coverage.Fallbacks
@@ -149,13 +153,36 @@ let referenceLayer: string =
           Description = None
           Role = None })
 
-    match
-      emit
-        { ThemeManifest.empty with
-            Tokens = tokens }
-    with
-    | Ok layer -> layer.Css
-    | Error _ -> ""
+    emit
+      { ThemeManifest.empty with
+          Tokens = tokens }
+    |> Result.toOption
+
+/// The reference layer as the stylesheet text the emitter wrote.
+let referenceLayer: string =
+  referenceResult |> Option.map _.Css |> Option.defaultValue ""
+
+/// The emitter's mapped declarations as theme-scope pairs.
+let private declarations (result: BridgeResult) : (string * string) list =
+  result.Coverage.Mapped |> List.map (fun m -> m.FuaranVar, m.Rhs)
+
+/// The stage's theme scope: the reference layer, then the visitor's bridge over
+/// it, each pair admitted by the scope's own grammar. The count is of pairs the
+/// scope would refuse, which the page says aloud.
+let stageScope (bridge: Result<BridgeResult, BridgeError>) : (string * string) list * int =
+  let pairs =
+    (referenceResult |> Option.map declarations |> Option.defaultValue [])
+    @ (bridge |> Result.map declarations |> Result.defaultValue [])
+
+  let merged = pairs |> Map.ofList |> Map.toList
+
+  let kept =
+    merged
+    |> List.filter (fun (k, v) ->
+      EmissionGrammar.isFuaranCustomPropertyName k
+      && EmissionGrammar.isSafeThemeScopeValue v)
+
+  kept, List.length merged - List.length kept
 
 // ─── The presets ────────────────────────────────────────────────────────────
 
@@ -257,7 +284,7 @@ let presetBindings (preset: Preset) : Bindings =
 
 // ─── The sample app – intent only, no colour values ─────────────────────────
 
-let private metric (nid: string) (label: string) (value: float) (tone: ToneVariant) : Node<unit> =
+let private metric (nid: string) (label: string) (value: float) (tone: ToneVariant) : Node<'msg> =
   Fuaran.metric
     nid
     { Defaults.metric with
@@ -265,7 +292,7 @@ let private metric (nid: string) (label: string) (value: float) (tone: ToneVaria
         Value = Binding.Static(Some value) }
   |> Node.withTone tone
 
-let private callout (nid: string) (tone: ToneVariant) (heading: string) (body: string) : Node<unit> =
+let private callout (nid: string) (tone: ToneVariant) (heading: string) (body: string) : Node<'msg> =
   Fuaran.callout
     nid
     { Defaults.callout with
@@ -273,7 +300,12 @@ let private callout (nid: string) (tone: ToneVariant) (heading: string) (body: s
         Body = TextSource.Literal body }
   |> Node.withTone tone
 
-let private group (nid: string) (orientation: Orientation) (heading: string option) (children: Node<unit> list) =
+let private group
+  (nid: string)
+  (orientation: Orientation)
+  (heading: string option)
+  (children: Node<'msg> list)
+  : Node<'msg> =
   Fuaran.box
     nid
     { Defaults.box with
@@ -283,7 +315,7 @@ let private group (nid: string) (orientation: Orientation) (heading: string opti
         Children = children }
 
 /// The sample app: every tone the bridge can re-bind, used once.
-let sampleApp: Node<unit> =
+let sampleApp<'msg> : Node<'msg> =
   group
     "byot-root"
     Orientation.Vertical
@@ -326,219 +358,298 @@ let private reasonText (reason: RefusalReason) : string =
   | RefusalReason.UnsafeValue -> "unsafe value"
   | RefusalReason.InvalidName -> "invalid name"
 
-let private coverageView (coverage: CoverageReport) : ReactElement =
-  let section (title: string) (cls: string) (items: ReactElement list) =
-    Html.div
-      [ prop.className ("byot-cov " + cls)
-        prop.children
-          [ Html.h4 [ prop.text (sprintf "%s (%d)" title (List.length items)) ]
-            (if List.isEmpty items then
-               Html.p [ prop.className "byot-cov-none"; prop.text "None." ]
-             else
-               Html.ul [ prop.children items ]) ] ]
+let private coverageView (coverage: CoverageReport) : Node<'msg> =
+  let section (id: string) (title: string) (items: string list) =
+    Fuaran.box
+      ("byot-cov-" + id)
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 4)
+          Role = BoxRole.Section
+          Heading = Some(TextSource.Literal(sprintf "%s (%d)" title (List.length items)))
+          Children =
+            [ if List.isEmpty items then
+                Fuaran.text ("byot-cov-" + id + "-none") "None."
+                |> Node.withRole StyleRole.Caption
+              else
+                Fuaran.markdown
+                  ("byot-cov-" + id + "-list")
+                  (items |> List.map (fun i -> "- " + i) |> String.concat "\n") ] }
 
-  let li (parts: ReactElement list) = Html.li [ prop.children parts ]
-  let code (s: string) = Html.code [ prop.text s ]
+  let code (s: string) = "`" + s.Replace("`", "'") + "`"
 
-  Html.div
-    [ prop.className "byot-coverage"
-      prop.children
-        [ section
-            "Refused"
-            "byot-cov-refused"
-            [ for r in coverage.Refused ->
-                li
-                  [ code r.FuaranVar
-                    Html.text " ← "
-                    code r.HostToken
-                    Html.text (sprintf " refused: %s; renders the reference default " (reasonText r.Reason))
-                    code r.ReferenceDefault ] ]
-          section
-            "Mapped"
-            "byot-cov-mapped"
-            [ for m in coverage.Mapped -> li [ code m.FuaranVar; Html.text " ← "; code m.HostToken ] ]
-          section
-            "Fell back to a reference default"
-            "byot-cov-fallback"
-            [ for f in coverage.Fallbacks -> li [ code f.FuaranVar; Html.text " → "; code f.ReferenceDefault ] ]
-          section "Ingested but never bound" "byot-cov-unused" [ for t in coverage.UnusedHostTokens -> li [ code t ] ] ] ]
+  Fuaran.gridLayoutTemplated
+    "byot-coverage"
+    "repeat(auto-fit, minmax(min(16rem, 100%), 1fr))"
+    { Defaults.gridLayout<'msg> with
+        Cols = 2
+        Children =
+          [ section
+              "refused"
+              "Refused"
+              [ for r in coverage.Refused ->
+                  sprintf
+                    "%s ← %s refused: %s; renders the reference default %s"
+                    (code r.FuaranVar)
+                    (code r.HostToken)
+                    (reasonText r.Reason)
+                    (code r.ReferenceDefault) ]
+            section "mapped" "Mapped" [ for m in coverage.Mapped -> code m.FuaranVar + " ← " + code m.HostToken ]
+            section
+              "fallback"
+              "Fell back to a reference default"
+              [ for f in coverage.Fallbacks -> code f.FuaranVar + " → " + code f.ReferenceDefault ]
+            section "unused" "Ingested but never bound" [ for t in coverage.UnusedHostTokens -> code t ] ] }
 
-[<ReactComponent>]
-let private BringYourOwnTokensView () : ReactElement =
-  let format, setFormat = React.useState cssPreset.Format
-  let text, setText = React.useState cssPreset.Text
-  let bindings, setBindings = React.useState (presetBindings cssPreset)
-  let flags, setFlags = React.useState ([]: (string * StyleFlag) list)
+// ─── The component ───────────────────────────────────────────────────────────
 
-  let ingested = ingest format text
+type private Model =
+  { Format: Format
+    Text: string
+    Bindings: Bindings
+    Flags: (string * StyleFlag) list }
+
+[<RequireQualifiedAccess>]
+type private Msg =
+  | SetFormat of Format
+  | SetText of string
+  | Load of Preset
+  | Bind of ManifestRole * string
+  | Audited of (string * StyleFlag) list
+  | NoOp
+
+[<RequireQualifiedAccess>]
+type private TokensEffect =
+  /// Read the stage's computed colours back once the new theme has painted.
+  | Audit of revision: string
+
+[<Emit("requestAnimationFrame(function(){requestAnimationFrame($0)})")>]
+let private afterPaint (run: unit -> unit) : unit = jsNative
+
+let private StageSelector = "[data-byot-stage]"
+
+let private handle (eff: TokensEffect) : Handled<Msg> =
+  match eff with
+  | TokensEffect.Audit revision ->
+    { Invocation =
+        { Kind = "byot/audit"
+          Args = Some revision
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            afterPaint (fun () -> deliver "flags" (Msg.Audited(ContrastReadBack.audit StageSelector)))) }
+
+let private audit (model: Model) : Step<Msg, TokensEffect> list =
+  [ Do(TokensEffect.Audit(string (hash (model.Format, model.Text, model.Bindings)))) ]
+
+let private init (_flags: string) : Model * Step<Msg, TokensEffect> list =
+  let model =
+    { Format = cssPreset.Format
+      Text = cssPreset.Text
+      Bindings = presetBindings cssPreset
+      Flags = [] }
+
+  model, audit model
+
+let private update (_stamp: Stamp) (msg: Msg) (model: Model) : Model * Step<Msg, TokensEffect> list =
+  let audited next = next, audit next
+
+  match msg with
+  | Msg.SetFormat f -> audited { model with Format = f }
+  | Msg.SetText t -> audited { model with Text = t }
+  | Msg.Load p ->
+    audited
+      { model with
+          Format = p.Format
+          Text = p.Text
+          Bindings = presetBindings p }
+  | Msg.Bind(role, v) ->
+    audited
+      { model with
+          Bindings = Map.add role (if v = "" then None else Some v) model.Bindings }
+  | Msg.Audited flags -> { model with Flags = flags }, []
+  | Msg.NoOp -> model, []
+
+let private chip (id: string) (label: string) (on: bool) (msg: Msg) : Node<Msg> =
+  let spec =
+    { Defaults.button with
+        Label = TextSource.Literal label
+        OnClick = Action.dispatch msg }
+
+  if on then
+    Fuaran.primaryButton id spec
+  else
+    Fuaran.secondaryButton id spec
+
+let private chips (id: string) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 8)
+        Role = BoxRole.Group
+        Children = children }
+
+let private field (id: string) (label: string) (kind: FormFieldKind<Msg>) : FormField<Msg> =
+  { Id = id
+    Label = TextSource.Literal label
+    Kind = kind
+    Required = false
+    Help = None
+    Rule = None
+    Affordance = None }
+
+let private isContrastFlag (f: StyleFlag) : bool =
+  match f with
+  | StyleFlag.ContrastBelowAA _
+  | StyleFlag.InvisibleText _
+  | StyleFlag.AccentIndistinct _ -> true
+  | _ -> false
+
+let private view (model: Model) : TreeView<Msg> =
+  let ingested = ingest model.Format model.Text
 
   let manifest =
     match ingested with
-    | Ok m -> bind bindings m
+    | Ok m -> bind model.Bindings m
     | Error _ -> ThemeManifest.empty
 
   let bridge = emit manifest
 
-  // Re-audit after React commits the new stylesheet; reading computed styles
-  // forces the recalc, so the colours read back are the ones on screen.
-  React.useEffect (
-    (fun () -> setFlags (ContrastReadBack.audit ("." + StageClass))),
-    [| box format; box text; box bindings |]
-  )
-
-  let loadPreset (p: Preset) =
-    setFormat p.Format
-    setText p.Text
-    setBindings (presetBindings p)
-
   let inputPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "byot-input-panel"
       "1 · Paste your tokens"
       (sprintf
         "A :root block of custom properties (a dark block is kept as name@dark) or a DTCG tokens.json. Read by the shipped projectors, up to %d characters; the text is never applied as a stylesheet."
         MaxInputChars)
-      [ Html.div
-          [ prop.className "byot-formats"
-            prop.children
-              [ for f, label in
-                  [ Format.CssCustomProperties, "CSS custom properties"
-                    Format.Dtcg, "DTCG tokens.json" ] ->
-                  Html.button
-                    [ prop.className (if f = format then "byot-chip byot-chip-on" else "byot-chip")
-                      prop.text label
-                      prop.onClick (fun _ -> setFormat f) ] ] ]
-        Html.textarea
-          [ prop.className "byot-input"
-            prop.value text
-            prop.custom ("spellCheck", false)
-            prop.rows 14
-            prop.ariaLabel "Your tokens"
-            prop.onChange (fun (s: string) -> setText s) ]
-        Html.div
-          [ prop.className "byot-presets"
-            prop.children
-              [ for p in presets ->
-                  Html.button
-                    [ prop.className "byot-chip"
-                      prop.text p.Label
-                      prop.onClick (fun _ -> loadPreset p) ] ] ]
-        (match ingested with
-         | Ok m ->
-           Html.p
-             [ prop.className "byot-ingest"
-               prop.text (sprintf "Ingested %d tokens." (List.length m.Tokens)) ]
-         | Error why -> Html.p [ prop.className "byot-ingest byot-ingest-error"; prop.text why ]) ]
+      [ chips
+          "byot-formats"
+          [ for f, id, label in
+              [ Format.CssCustomProperties, "css", "CSS custom properties"
+                Format.Dtcg, "dtcg", "DTCG tokens.json" ] ->
+              chip ("byot-format-" + id) label (f = model.Format) (Msg.SetFormat f) ]
+        Fuaran.form
+          "byot-input"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Read these tokens"
+              OnSubmit = Action.Chain []
+              Fields =
+                [ field
+                    "byot-tokens"
+                    "Your tokens"
+                    (FormFieldKind.textAreaControl (Binding.Static(Some model.Text), 14, Msg.SetText >> Action.dispatch)) ] }
+        chips
+          "byot-presets"
+          [ for i, p in List.indexed presets -> chip (sprintf "byot-preset-%d" i) p.Label false (Msg.Load p) ]
+        match ingested with
+        | Ok m -> Fuaran.text "byot-ingest" (sprintf "Ingested %d tokens." (List.length m.Tokens))
+        | Error why -> Fuaran.text "byot-ingest" why |> Node.withTone ToneVariant.Critical ]
 
   let tokenNames =
     match ingested with
     | Ok m -> m.Tokens |> List.map _.Name
     | Error _ -> []
 
+  let tokenOptions: SelectOption list =
+    { Value = ""
+      Label = TextSource.Literal "(unbound)" }
+    :: [ for name in tokenNames ->
+           { Value = name
+             Label = TextSource.Literal name } ]
+
   let bindingPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "byot-binding-panel"
       "2 · Bind the roles"
       "A tone role fills that tone's text colour; a named role fills its slot. Tokens named after a contract variable (radius-md, space-md) map with no binding."
-      [ Html.div
-          [ prop.className "byot-bindings"
-            prop.children
-              [ for role in bindableRoles ->
-                  let current = boundToken role manifest |> Option.defaultValue ""
+      [ Fuaran.form
+          "byot-bindings"
+          { Defaults.form with
+              SubmitLabel = TextSource.Literal "Bind"
+              OnSubmit = Action.Chain []
+              Fields =
+                [ for i, role in List.indexed bindableRoles ->
+                    let current = boundToken role manifest |> Option.defaultValue ""
 
-                  Html.label
-                    [ prop.className "byot-binding"
-                      prop.children
-                        [ Html.span [ prop.className "byot-role"; prop.text (roleLabel role) ]
-                          Html.select
-                            [ prop.value current
-                              prop.onChange (fun (v: string) ->
-                                setBindings (Map.add role (if v = "" then None else Some v) bindings))
-                              prop.children
-                                [ yield Html.option [ prop.value ""; prop.text "(unbound)" ]
-                                  for name in tokenNames -> Html.option [ prop.value name; prop.text name ] ] ] ] ] ] ] ]
+                    field
+                      (sprintf "byot-role-%d" i)
+                      (roleLabel role)
+                      (FormFieldKind.choiceControl (
+                        Binding.Static(Some tokenOptions),
+                        Binding.Static(Some current),
+                        (fun v -> Action.dispatch (Msg.Bind(role, defaultArg v "")))
+                      )) ] } ]
 
   let stylesheetPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "byot-css-panel"
       "3 · The bridge stylesheet"
-      "Written by ThemeBridge.tryEmitCss in literal mode, scoped to the sample app's container. This text is what the sample app below is styled by."
-      [ Html.pre
-          [ prop.className "byot-css"
-            prop.children
-              [ Html.code
-                  [ prop.text (
-                      match bridge with
-                      | Ok r -> r.Css
-                      | Error _ -> "/* The bridge refused the scope and emitted nothing. */"
-                    ) ] ] ] ]
+      "Written by ThemeBridge.tryEmitCss in literal mode. Its declarations, and only those, are what the sample app below is themed by: they reach it as the stage's own scoped theme."
+      [ Fuaran.codeBlock
+          "byot-css"
+          "css"
+          (match bridge with
+           | Ok r -> r.Css
+           | Error _ -> "/* The bridge refused the scope and emitted nothing. */") ]
 
   let coveragePanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "byot-coverage-panel"
       "4 · Coverage"
       "The emitter's own report. A refused value names the token and the reason, never the value."
       [ match bridge with
         | Ok r -> coverageView r.Coverage
-        | Error _ -> Html.none ]
+        | Error _ -> () ]
+
+  let scope, scopeRefused = stageScope bridge
 
   let stage =
-    Html.div
-      [ prop.className StageClass
-        prop.children
-          [ Html.style [ prop.text referenceLayer ]
-            Html.style
-              [ prop.text (
-                  match bridge with
-                  | Ok r -> r.Css
-                  | Error _ -> ""
-                ) ]
-            Exhibit.renderStatic sampleApp ] ]
+    Fuaran.box
+      "byot-stage"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+          Role = BoxRole.Group
+          Children = [ sampleApp ] }
+    |> Fuaran.withThemeScope scope
+    |> Node.withExtraAttribute "data-byot-stage" "true"
 
   let auditor =
-    let bad =
-      flags
-      |> List.filter (fun (_, f) ->
-        match f with
-        | StyleFlag.ContrastBelowAA _
-        | StyleFlag.InvisibleText _
-        | StyleFlag.AccentIndistinct _ -> true
-        | _ -> false)
+    let bad = model.Flags |> List.filter (snd >> isContrastFlag)
 
-    Html.div
-      [ prop.className "sk-auditor byot-auditor"
-        prop.children
-          [ Html.div
-              [ prop.className "sk-auditor-head"
-                prop.children
-                  [ Html.span
-                      [ prop.className (
-                          if List.isEmpty bad then
-                            "sk-audit-dot sk-audit-ok"
-                          else
-                            "sk-audit-dot sk-audit-bad"
-                        ) ]
-                    Html.span
-                      [ prop.className "sk-auditor-title"
-                        prop.text "Contrast audit · the shipped StyleObserver, over the rendered app" ] ] ]
-            (if List.isEmpty bad then
-               Html.p
-                 [ prop.className "sk-audit-clear"
-                   prop.text "Every text node in the sample app clears WCAG AA (4.5:1)." ]
-             else
-               Html.ul
-                 [ prop.className "sk-audit-list"
-                   prop.children
-                     [ for label, f in bad ->
-                         Html.li
-                           [ prop.className "sk-audit-item"
-                             prop.children
-                               [ Html.code [ prop.className "sk-audit-flag"; prop.text (ContrastReadBack.flagText f) ]
-                                 Html.span [ prop.className "sk-audit-node"; prop.text ("“" + label + "”") ] ] ] ] ]) ] ]
+    Fuaran.box
+      "byot-auditor"
+      { Defaults.box with
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+          Role = BoxRole.Section
+          Heading = Some(TextSource.Literal "Contrast audit · the shipped StyleObserver, over the rendered app")
+          Children =
+            [ if scopeRefused > 0 then
+                Fuaran.badge
+                  "byot-scope-refused"
+                  { Label = TextSource.Literal(sprintf "%d value(s) refused by the stage's theme scope" scopeRefused) }
+                |> Node.withTone ToneVariant.Warning
+              if List.isEmpty bad then
+                Fuaran.badge "byot-audit-state" { Label = TextSource.Literal "clear" }
+                |> Node.withTone ToneVariant.Success
+
+                Fuaran.text "byot-audit-clear" "Every text node in the sample app clears WCAG AA (4.5:1)."
+              else
+                Fuaran.badge "byot-audit-state" { Label = TextSource.Literal(sprintf "%d flagged" (List.length bad)) }
+                |> Node.withTone ToneVariant.Critical
+
+                Exhibit.pointsTree
+                  "byot-audit-list"
+                  [ for label, f in bad -> ContrastReadBack.flagText f + " — “" + label + "”" ] ] }
+    |> Node.withSurface SurfaceRole.Sunken
 
   let appPanel =
-    Exhibit.panel
+    Exhibit.panelTree
+      "byot-app-panel"
       "5 · Your brand on a sample app, and its contrast audit"
       "The app's tree names tones, never colours; the bridge above decides what they look like."
       [ stage; auditor ]
 
-  Exhibit.shell
+  Exhibit.shellTree
     "byot"
     "Bring Your Own Tokens"
     "Paste the design tokens your team already ships, bind them to the language's roles, and see the bridge stylesheet, what it covered, and a sample app in your brand with its contrast audited. No token is rewritten."
@@ -546,7 +657,7 @@ let private BringYourOwnTokensView () : ReactElement =
     [ Exhibit.Claim.Verified
         "The projectors (Project.projectFromCssCustomProperties, Project.projectFromDtcg) and the emitter (ThemeBridge.tryEmitCss) are the shipped Fuaran.UI.ThemeManifest package, compiled into this page and run in your browser."
       Exhibit.Claim.Verified
-        "Your pasted text is never applied as a stylesheet. Only the emitter's output reaches a style element, in literal mode, where a value that fails the stylesheet floor is left out and listed as refused. Try the preset with a hostile value."
+        "Your pasted text is never applied as a stylesheet. Only the emitter's declarations reach the sample app, in literal mode, as its stage's scoped theme: a value that fails the stylesheet floor is left out and listed as refused, and the scope's own grammar checks each value again. Try the preset with a hostile value."
       Exhibit.Claim.Verified
         "The contrast audit is the shipped StyleObserver derivation over the browser's computed colours, read back from the rendered sample app, the same read-back Infinite Skins uses."
       Exhibit.Claim.Limit
@@ -555,5 +666,15 @@ let private BringYourOwnTokensView () : ReactElement =
         "Literal mode copies each value in, so a host's dark-mode variants do not flow through as they would in reference mode. A dark block is read and listed as unbound tokens, not applied."
       Exhibit.Claim.Limit
         "The custom-property reader is a declaration scanner, not a CSS parser: it reads flat blocks and does not evaluate var() chains or at-rules." ]
+  |> TreeView.ofTree
 
-let page: ReactElement = BringYourOwnTokensView()
+let private componentSpec: Component<string, Model, Msg, TokensEffect, NoResource, TreeView<Msg>> =
+  { Init = init
+    Update = update
+    Resources = fun _ -> Map.empty
+    View = view }
+
+/// Lazy-linked child body erased at the module's concrete types.
+let childBody: ChildBody<string, TreeView<obj>> =
+  ChildBody.eraseEffects handle componentSpec
+  |> ChildBody.mapView (TreeView.map box)

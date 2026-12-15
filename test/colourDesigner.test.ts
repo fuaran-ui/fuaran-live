@@ -183,10 +183,11 @@ describe('Phase 3157 — Zero egress, strict CSP & publication boundary', () => 
     expect(generated.length).toBeGreaterThan(1000);
   });
 
-  it('mounts only emitter-validated scoped CSS and zero raw-HTML sinks', () => {
-    const styles = source.match(/Html\.style\b/g) ?? [];
-    expect(styles).toHaveLength(1);
-    expect(source).toContain('Html.style [ prop.text scopedCss ]');
+  it('themes the preview by container scope, validated twice, with zero style sinks', () => {
+    expect(source).not.toMatch(/Html\.style\b/);
+    expect(source).toContain('Fuaran.withThemeScope scopes.Stage');
+    expect(source).toContain('EmissionGrammar.isSafeThemeScopeValue');
+    expect(source).toContain('scopes.Refused');
     expect(source).not.toMatch(/dangerouslySetInnerHTML/);
   });
 

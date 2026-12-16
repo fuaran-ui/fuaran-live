@@ -627,7 +627,7 @@ describe('the brand fonts are same-origin and the preloads fit the first-paint b
   const css = readFileSync(new URL('../app/brand/fuaran-brand.css', import.meta.url), 'utf8');
 
   it('every @font-face source is a pack file or an installed face, never another origin', () => {
-    const srcs = [...css.matchAll(/@font-face\s*\{[^}]*?src:\s*([^;]+);/g)].map((m) => m[1]);
+    const srcs = [...css.matchAll(/@font-face\s*\{[^}]*?src:\s*([^;]+);/g)].map((m) => m[1] ?? '');
     expect(srcs.length).toBeGreaterThan(0);
     for (const src of srcs) {
       for (const [, ref] of src.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {

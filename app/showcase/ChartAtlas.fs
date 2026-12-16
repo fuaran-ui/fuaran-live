@@ -852,8 +852,15 @@ let private pageView (state: AtlasState) : Node<Msg> =
     "chart-atlas"
     "The Chart Atlas"
     "Six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — driven by one shared clean-grid telemetry dataset with zero third-party charting libraries. Switch focus, stacking, declarative sort order, temporal ISO-date scales, legend edges, data labels (a stacked bar's totals, a line's or an area's end values, a heatmap's cells), and heatmap ramps while inspecting the compact canonical wire behind every figure."
-    [ ExhibitPatterns.interactiveWorkbench
-        "ca-bench"
+    // The controls are a full-width band over the atlas, so the six charts keep
+    // the whole width of the page; the matrix and the gates read beside each other below.
+    [ ExhibitPatterns.region
+        "ca-controls-panel"
+        "Declarative chart controls"
+        "Every control below is a typed Fuaran.UI node updating the declarative ChartSpec fields; no charting library is imported or configured imperatively."
+        [ controlsTree state ]
+      ExhibitPatterns.technicalAtlas
+        "ca-atlas"
         (ExhibitPatterns.region
           "ca-atlas-panel"
           (match state.Focus with
@@ -861,13 +868,6 @@ let private pageView (state: AtlasState) : Node<Msg> =
            | AtlasFocus.Single kind -> sprintf "Focused view — %s chart" (kindLabel kind))
           "Each chart binds the embedded Fuaran.Core.Table directly on the wire, lowers deterministically to a DrawingSpec, and renders as inline SVG."
           [ atlasNode ])
-        [ Exhibit.sectionNoteTree
-            "ca-controls-panel"
-            "Declarative chart controls"
-            "Every control below is a typed Fuaran.UI node updating the declarative ChartSpec fields; no charting library is imported or configured imperatively."
-            [ controlsTree state ] ]
-      ExhibitPatterns.comparativePlate
-        "ca-plates"
         [ ExhibitPatterns.region
             "ca-matrix-panel"
             "Active ChartSpec channel matrix"

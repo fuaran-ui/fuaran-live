@@ -269,8 +269,11 @@
   --fuaran-shadow-xl: 0 20px 25px -5px rgba(26, 32, 38, 0.14);
   --fuaran-z-modal: 1000;
   --fuaran-z-toast: 1100;
-  /* Tab + segmented tokens are DERIVED from tone vars in the reference
-     :root, so the re-binds above propagate to them automatically. */
+  /* A segmented control's track and dividers are NOT derived: the renderer's
+     own fallbacks are light greys in both themes, so the brand binds them to
+     the palette here, and the dark re-bind of the palette carries them. */
+  --fuaran-segmented-bg: var(--fuaran-color-panel, #eae3d3);
+  --fuaran-segmented-divider-color: var(--fuaran-color-border, #e2e2e8);
 }
 
 /* ─── 4. Dark re-bind ────────────────────────────────────────────────────── */

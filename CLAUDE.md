@@ -15,10 +15,12 @@ This repo sits in the Fuaran workspace alongside the `fuaran` F# language tier a
 
 ## Layout
 
-**Built entirely in Fuaran itself (F#/Fable) — Phase 326.** The playground is an
-Elmish app rendered through the F# `Fuaran.UI.Renderer`; there is no TypeScript app
-shell. The remaining TS is the query-portal Fable bridge, the wire-format parity
-render-hosts, and the CSP origin constants.
+**Built entirely in Fuaran itself (F#/Fable) — Phase 326.** The playground is one
+`Fuaran.MVU` component whose view is one `Fuaran.UI` tree, mounted by
+`Fuaran.UI.MVU`'s `Live.treesWith` and drawn through the F# `Fuaran.UI.Renderer`
+(Phase 2078); there is no TypeScript app shell, and neither app project uses Feliz,
+Elmish or a React hook (`test/pureFuaranSurface.test.ts`). The remaining TS is the
+query-portal Fable bridge, the wire-format parity render-hosts, and the CSP origin constants.
 
 ```
 fuaran-live/
@@ -40,7 +42,9 @@ fuaran-live/
 │   │                       #   eval-measured teaching) + a chat-surface overlay; locked by
 │   │                       #   test/promptPack.test.ts + closedLoop.test.ts
 │   ├── Session.fs          #   in-memory session + closed loop (decode→apply→fold over linked Fuaran.UI.Ops)
-│   ├── App.fs              #   Elmish Model/Msg/update + the chrome + chat/preview/inspector panes + boot
+│   ├── App.fs              #   the page component: Model/Msg/pure update, its effects + resources and their
+│   │                       #   interpreter, the chrome + chat/preview/inspector panes, and the mount
+│   ├── ElementSeam.fs      #   the ONE seam for the elements a Node cannot be (the key field, the parity frames)
 │   └── showcase/           # the showcase Fable project (own Showcase.fsproj; compiled to app/showcase/output/)
 │       ├── Pillars.fs      #   the four pillars (titles, slugs, blurbs)
 │       ├── Exhibit.fs      #   the one page frame (title / lede / body / honesty) + the render seams
@@ -168,7 +172,7 @@ for this repo's prompt and does not become one by improving the demo.
 
 ## Effect / provider portability (§4l)
 
-Everything effectful is an injected F# interface (`app/Ports.fs`): `IAIProvider` (the LLM call) and `EffectPorts` (clipboard / download / notify / warn). The browser implementations live in `app/Byok.fs` (the Anthropic `fetch` provider + the memory key store + the browser effect ports). The Elmish `update` loop depends only on the interfaces, so a server host could drive the identical loop with a different provider impl.
+Everything effectful is an injected F# interface (`app/Ports.fs`): `IAIProvider` (the LLM call) and `EffectPorts` (clipboard / download / notify / warn). The browser implementations live in `app/Byok.fs` (the Anthropic `fetch` provider + the memory key store + the browser effect ports). The page's pure `update` depends on none of them: it returns its effects as values, and the page's interpreter performs them through the interfaces, so a server host could drive the identical loop with a different provider impl.
 
 ## Production security headers — what is set, and what is deliberately not
 

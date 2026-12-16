@@ -994,6 +994,10 @@ body {
 /* A secondary button's outline is drawn on its wrapper; these draw their own. */
 [data-fuaran-node-id='fl-pair-start'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-pair-join'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-pair-cancel'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-pair-offer-copy'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-pair-answer-copy'].fuaran-appearance-outline,
+[data-fuaran-node-id^='fl-ask-decline-'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-present'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-mic'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-status-stop'].fuaran-appearance-outline {

@@ -54,6 +54,11 @@
     <Compile Include="shared\Brand.fs" />
     <!-- Host theme-mount seam (<style> custom properties + ChartStyle installer). -->
     <Compile Include="shared\ThemeMount.fs" />
+    <!-- The gallery's Design Studio module (Phase 3188), for the playground's
+         `?studio=` preview only: App.fs imports it dynamically, so it and the
+         colour designer ride their own chunk and the page loads neither until a
+         link or a saved recipe asks for them. -->
+    <Compile Include="showcase\StudioDrawer.fs" />
     <!-- The small JS interop helpers (Phase 2081): one definition each, shared
          with the showcase project, which links the same file. -->
     <Compile Include="shared\Interop.fs" />
@@ -175,6 +180,7 @@
     <PackageReference Include="Fuaran.UI.AiWire" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Renderer" Version="$(FuaranUIVersion)" />
+    <PackageReference Include="Fuaran.UI.ColourDesigner" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Ops" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.OpStream.Abstractions" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.OpStream.Replay" Version="$(FuaranUIVersion)" />

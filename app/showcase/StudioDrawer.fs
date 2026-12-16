@@ -229,6 +229,16 @@ let previewThemes (text: string) : Result<Theme * Theme * string, string> =
   | Ok(recipe, resolved) -> Ok(compose false recipe resolved, compose true recipe resolved, DesignRecipe.encode recipe)
   | Error refusal -> Error(RecipeRefusal.describe refusal)
 
+/// The playground's look, imported lazily so its page carries none of this
+/// module until it needs it: a `?studio=` link in `href` previews for the
+/// session (`true`); failing that, the `saved` recipe (`false`); `None` when
+/// there is neither.
+let playgroundLook (href: string) (saved: string) : (bool * Result<Theme * Theme * string, string>) option =
+  match tokenOfHref href with
+  | Some token -> Some(true, previewThemes token)
+  | None when not (isNull saved) && saved <> "" -> Some(false, previewThemes saved)
+  | None -> None
+
 // ─── persistence: an explicit Save, and nothing else ────────────────────────
 
 /// The one storage key the Studio writes, and only on Save.

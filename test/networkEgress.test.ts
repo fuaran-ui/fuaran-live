@@ -41,6 +41,16 @@ import {
 } from '../app/output/Byok.js';
 // @ts-expect-error untyped Fable output
 import { egressProbeFlat, providerOriginsFlat } from '../app/output/testing/ByokProbes.js';
+import {
+  probeImport,
+  probeInit,
+  probeRestyle,
+  probeStep,
+  probeSummary,
+  tokenOfHref,
+  writeSaved,
+  // @ts-expect-error untyped Fable output
+} from '../app/showcase/output/StudioDrawer.js';
 
 // A sentinel with no substring in common with anything else the app emits, so a
 // match is never a coincidence. Long enough to clear the redaction helper's
@@ -653,4 +663,65 @@ describe('the brand fonts are same-origin and the preloads fit the first-paint b
       expect(bytes).toBeLessThanOrEqual(130 * 1024);
     });
   }
+});
+
+// The Design Studio (Phase 3188) opens no channel at all. Its whole working set
+// — six presets, a face swap, every separation policy, a session preview, Save,
+// Revert, Reset and the hostile corpus — runs inside the instrumented world, and
+// the only write anywhere is Save's one storage key. A refused recipe's hostile
+// address appears in no sighting: it is refused before anything is written.
+describe('the Design Studio makes no request and writes only on Save', () => {
+  const HOSTILE = 'evil.example';
+  const step = (model: unknown, name: string, arg = '') => probeStep(name, arg, model).Model;
+
+  it('drives every drawer path with zero requests and one storage write', () => {
+    (globalThis as never as { window: Record<string, unknown> }).window.localStorage =
+      globalThis.localStorage;
+
+    let model = probeInit('', '');
+    for (const preset of [
+      'mineral-and-copper',
+      'source-loch-and-paper',
+      'deep-water-and-citron',
+      'carbon-and-citron',
+      'oxide-and-slate',
+      'ultramarine',
+    ]) {
+      const next = step(model, 'preset', preset);
+      expect(probeRestyle(false, model, next).Count).toBeGreaterThanOrEqual(0);
+      model = next;
+    }
+    model = step(model, 'display-family', 'eb-garamond');
+    for (const policy of ['Whitespace', 'Rules', 'TonalSurfaces', 'Borders', 'Elevation'])
+      model = step(model, 'separation', policy);
+
+    const hostile = [
+      JSON.stringify({
+        schemaVersion: 1,
+        overrides: { 'color.accent.fg': `url(https://${HOSTILE}/x)` },
+      }),
+      `?studio=</style><script>fetch('https://${HOSTILE}')</script>`,
+      'expression(alert(1))',
+      'x'.repeat(1024 * 1024),
+    ];
+    for (const text of hostile) {
+      expect(probeImport(text).Ok).toBe(false);
+      model = step(step(model, 'import-text', text), 'import');
+    }
+
+    const link = probeInit('', tokenOfHref('#/?studio=v1.ultramarine.e30') ?? '');
+    const reverted = step(link, 'revert');
+    expect(probeSummary(reverted).Source).toBe('published');
+    step(model, 'reset');
+    expect(sightings).toEqual([]);
+
+    // Save is the one write, under the one key.
+    expect(writeSaved(probeSummary(model).RecipeJson)).toBe(true);
+
+    expect(fetchCalls).toEqual([]);
+    expect(otherNetworkAttempts).toEqual([]);
+    expect(sightings.map((s) => s.where)).toEqual(['localStorage.setItem']);
+    expect(sightings[0]?.text.startsWith('fuaran.studio.recipe.v1 ')).toBe(true);
+    expect(sightings.some((s) => s.text.includes(HOSTILE))).toBe(false);
+  });
 });

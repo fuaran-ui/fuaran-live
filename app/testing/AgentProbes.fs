@@ -104,6 +104,7 @@ let private probeDeps
     Emit = timeline.Add
     OnSession = ignore
     OnPanels = ignore
+    OnMessages = ignore
     ShouldAbort = fun () -> false
     WaitForPaint = fun () -> async { return () }
     Now = nowMs
@@ -711,6 +712,30 @@ let private probeEnvelopeWire () : string =
 
 [<Emit("JSON.parse($0)")>]
 let private jsonParseRaw (json: string) : obj = jsNative
+
+// ─── Phase 3208: the turns a test answers the page's provider calls with ─────
+
+/// A turn that calls one read-only tool: a loop still going runs it and calls
+/// the provider again.
+let toolTurn (id: string) : AgentOutcome =
+  AgentOutcome.Ok(
+    [ AgentContentBlock.Text "Checking."
+      AgentContentBlock.ToolUse(id, "getRuntimeErrors", createObj []) ],
+    AgentStopReason.ToolUse,
+    None
+  )
+
+/// A closing turn: text and no tools, so the loop completes.
+let textTurn () : AgentOutcome =
+  AgentOutcome.Ok([ AgentContentBlock.Text "Done." ], AgentStopReason.EndTurn, None)
+
+/// A turn that asks the human a question (a valid envelope), so the loop waits.
+let askTurn (id: string) : AgentOutcome =
+  AgentOutcome.Ok(
+    [ AgentContentBlock.ToolUse(id, "askUser", jsonParseRaw (probeEnvelopeWire ())) ],
+    AgentStopReason.ToolUse,
+    None
+  )
 
 /// Drive the loop through a full ask-and-answer round trip: turn 1 calls
 /// `askUser` with a valid envelope; the scripted answerer resolves per

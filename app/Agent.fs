@@ -672,7 +672,13 @@ type AgentLoopDeps =
     /// Panel-store sink (Phase 466) – called whenever a panel-turn emission
     /// advances the panel store.
     OnPanels: Panels.PanelStore -> unit
-    /// Polled abort flag (the Stop button); the loop halts at the next checkpoint.
+    /// Conversation sink (Phase 3208) – called with the accumulated provider
+    /// messages after each completed turn: a turn that ended in text, or one
+    /// that ended in tool calls together with their results. So what a host
+    /// stores is always a conversation the provider accepts, and a run that is
+    /// stopped part-way can still be resumed from the turns it completed.
+    OnMessages: AgentMessage list -> unit
+    /// Polled stop signal (the Stop button); the loop halts at the next checkpoint.
     ShouldAbort: unit -> bool
     /// Yield until the DOM has painted before tools run.
     WaitForPaint: unit -> Async<unit>
@@ -746,7 +752,8 @@ let private emissionSummary (mode: string) (next: Session.SessionState) : string
     | None -> "Applied an op."
 
 /// Run the self-debug loop. Returns when the model is satisfied, a budget is
-/// exhausted, the run is aborted, or a provider call fails. Never throws.
+/// exhausted, the run is stopped, or a provider call fails; it throws only when
+/// something it calls throws (a host ends the run on that as a fault).
 ///
 /// `priorMessages` seeds the conversation for a **resumed** run (Phase 328): on
 /// a fresh run it is `[]`; on a follow-up after a halt / Stop it is the previous
@@ -955,6 +962,9 @@ let runAgentLoop
           let toolUses = toolUsesOf content
 
           if List.isEmpty toolUses then
+            // A turn that ended in text is complete as it stands.
+            deps.OnMessages messages.Value
+
             match emissionError with
             | Some msg ->
               // The model emitted something that did NOT apply and then asked for no
@@ -1057,6 +1067,9 @@ let runAgentLoop
               messages.Value
               @ [ { Role = User
                     Content = List.ofSeq results } ]
+
+            // A turn that ended in tool calls is complete with their results.
+            deps.OnMessages messages.Value
 
             return! loop ()
     }

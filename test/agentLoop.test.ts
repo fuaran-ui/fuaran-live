@@ -24,8 +24,13 @@ import {
   runPanelProbe,
   runAdvisoryProbe,
   runAdvisoryRepeatProbe,
+  toolTurn,
+  textTurn,
+  askTurn,
   // @ts-expect-error untyped Fable output (no .d.ts for app/output/testing/AgentProbes.js)
 } from '../app/output/testing/AgentProbes.js';
+// @ts-expect-error untyped Fable output (no .d.ts for app/output/App.js)
+import * as App from '../app/output/App.js';
 
 // A corpus-valid full-tree emission (wire-format-fixtures/nodes/metric-1 – the
 // canonical flat shape the F# decoder certifies against).
@@ -257,5 +262,141 @@ describe('pre-emit advisories in the loop (Phase 664)', () => {
     expect(r.HaltReason).toBe('completed');
     expect(r.Iterations).toBe(2);
     expect(r.FeedbackTurns).toBe(1);
+  });
+});
+
+// Phase 3208 – the page's agent run through the MVU run helper. The probe
+// drives the page's own update, listing and agent resource with the runtime's
+// rules for a resource (started when listed, stopped when it leaves, nothing
+// delivered from a stopped one), over a provider every call of which waits
+// until the test answers it.
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+describe('the agent run, one run at a time (Phase 3208)', () => {
+  it('a stopped run makes no further provider call after its current one returns', async () => {
+    const page = App.probeAgentPage();
+    const first = page.Send('build a metric');
+    await settle();
+    expect(page.Calls(first)).toBe(1);
+
+    // Stop the first run while its provider has not answered, then start another.
+    const before = page.Timeline();
+    page.Stop();
+    expect(page.Running()).toBe(false);
+    // The page says the run was stopped, at once: one halt row.
+    expect(page.Timeline()).toBe(before + 1);
+    const second = page.Send('build a table');
+    await settle();
+    expect(second).not.toBe(first);
+    expect(page.Calls(second)).toBe(1);
+
+    // The first run's provider answers with a tool turn: a run still going
+    // would run the tool and call the provider again.
+    page.Answer(first, toolTurn('tu-1'));
+    await settle();
+    expect(page.Calls(first)).toBe(1);
+
+    // The second run is untouched by it, and finishes.
+    expect(page.Running()).toBe(true);
+    page.Answer(second, textTurn());
+    await settle();
+    expect(page.Running()).toBe(false);
+    expect(page.Error()).toBe('');
+  });
+
+  it('a fault ends the run and is shown, without the text that came with it', async () => {
+    const page = App.probeAgentPage();
+    const run = page.Send('build a metric');
+    await settle();
+    const key = 'sk-ant-api03-PROBE-KEY-0000';
+    page.Throw(run, `request failed: x-api-key: ${key}; authorization: Bearer ${key}`);
+    await settle();
+    expect(page.Running()).toBe(false);
+    const shown = page.Error();
+    expect(shown).not.toBe('');
+    expect(shown).not.toContain(key);
+    expect(shown.toLowerCase()).not.toContain('x-api-key');
+    expect(shown.toLowerCase()).not.toContain('authorization');
+
+    // The page can start again after a fault.
+    const next = page.Send('try again');
+    await settle();
+    expect(page.Running()).toBe(true);
+    expect(page.Calls(next)).toBe(1);
+  });
+
+  it('a Stop declines the open question, the loop wakes and stops, and an older answer resumes nothing', async () => {
+    const page = App.probeAgentPage();
+    const first = page.Send('ask me something');
+    await settle();
+    page.Answer(first, askTurn('tu-ask-1'));
+    await settle();
+    expect(page.Asks()).toEqual(['open']);
+
+    page.Stop();
+    await settle();
+    // What the page shows for the question on a Stop: Declined, as before.
+    expect(page.Asks()).toEqual(['Declined']);
+    expect(page.Running()).toBe(false);
+    // Released by the run's stop, the loop woke and halted: no further call.
+    expect(page.Calls(first)).toBe(1);
+
+    const second = page.Send('ask me again');
+    await settle();
+    page.Answer(second, askTurn('tu-ask-2'));
+    await settle();
+    expect(page.Asks()).toEqual(['open']);
+
+    // A late answer meant for the first run must not resume the second.
+    page.AnswerAsk(first);
+    await settle();
+    expect(page.Calls(second)).toBe(1);
+    expect(page.Running()).toBe(true);
+
+    // Its own answer does.
+    page.AnswerAsk(second);
+    await settle();
+    expect(page.Calls(second)).toBe(2);
+  });
+
+  it('a stopped run can be resumed: the follow-up carries the turns it completed', async () => {
+    const page = App.probeAgentPage();
+    const first = page.Send('build a metric');
+    await settle();
+    // One completed turn: a tool call and its result.
+    page.Answer(first, toolTurn('tu-1'));
+    await settle();
+    expect(page.Calls(first)).toBe(2);
+
+    // Stop while the second call is in flight.
+    page.Stop();
+    await settle();
+    const conversation = ['user:text', 'assistant:text,tool_use#tu-1', 'user:tool_result#tu-1'];
+    expect(page.Stored()).toEqual(conversation);
+
+    const second = page.Send('now add a heading');
+    await settle();
+    const request: string[] = page.Request(second, 0);
+    expect(request).toEqual([...conversation, 'user:text']);
+
+    // A conversation the provider accepts: every tool call is answered by a
+    // result in the message after it.
+    request.forEach((m, i) => {
+      for (const id of m.matchAll(/tool_use#([\w-]+)/g)) {
+        expect(request[i + 1] ?? '').toContain(`tool_result#${id[1]}`);
+      }
+    });
+  });
+
+  it('a run that completes stores its conversation from its end, as before', async () => {
+    const page = App.probeAgentPage();
+    const run = page.Send('build a metric');
+    await settle();
+    page.Answer(run, textTurn());
+    await settle();
+    expect(page.Running()).toBe(false);
+    expect(page.Stored()).toEqual(['user:text', 'assistant:text']);
   });
 });

@@ -3,7 +3,7 @@
 //   - `ClearConversation` resets `RefineBaseline`, `Site`, `ParityFixture`, `Run`
 //   - `AgentDone` error path clears `RefineBaseline`
 //   - Single tick chain (`Tick` epoch + `beginRun`)
-//   - Pure `update` (`SetKey`, `Share`, `StopAgent` defer side effects to Cmd)
+//   - Pure `update` (`SetKey`, `Share` defer side effects to Cmd; `StopAgent` is the model's alone)
 //   - Permalink decoder refusal message, byte cap, no deprecated escape/unescape
 //   - Showcase CSP `script-src` pinned to Pyodide distribution path
 //
@@ -170,10 +170,15 @@ describe('Phase 1940 — Run follows session tree across every replacing handler
     );
     expect(App.probeSummary(base).HasRefineBaseline).toBe(true);
 
-    const okDone = App.probeStepAgentDone('', base);
+    // Since Phase 3208 a run's end names its run, and only the run in flight
+    // takes it, so the run is begun first.
+    const running = App.probeStepBeginRun(base).Model;
+    expect(App.probeSummary(running).HasRefineBaseline).toBe(true);
+
+    const okDone = App.probeStepAgentDone('', running);
     expect(App.probeSummary(okDone).HasRefineBaseline).toBe(true);
 
-    const errDone = App.probeStepAgentDone('network timeout', base);
+    const errDone = App.probeStepAgentDone('network timeout', running);
     expect(App.probeSummary(errDone).HasRefineBaseline).toBe(false);
   });
 });
@@ -209,7 +214,7 @@ describe('Phase 1940 — Single tick chain via run epoch', () => {
 });
 
 describe('Phase 1940 — Pure update for SetKey, Share, StopAgent', () => {
-  it('SetKey, Share, and StopAgent defer side effects to Cmd without mutating inside update', () => {
+  it('SetKey and Share defer side effects to Cmd, and StopAgent changes only the model', () => {
     const m0 = App.probeStepLoadTree(runTreeWire, App.probeEmptyModel());
 
     const setKeyRes = App.probeStepSetKey('sk-pure-test-key', m0);
@@ -220,9 +225,12 @@ describe('Phase 1940 — Pure update for SetKey, Share, StopAgent', () => {
     const shareRes = App.probeStepShare(setKeyRes.Model);
     expect(shareRes.HasCmd).toBe(true);
 
-    const stopRes = App.probeStepStopAgent(setKeyRes.Model);
-    expect(stopRes.HasCmd).toBe(true);
-    expect(App.probeAgentAbort()).toBe(false);
+    // Since Phase 3208 a Stop is the model's alone: the run leaves the listing
+    // and the runtime stops its resource, so there is no effect to defer.
+    const running = App.probeStepBeginRun(setKeyRes.Model).Model;
+    const stopRes = App.probeStepStopAgent(running);
+    expect(stopRes.HasCmd).toBe(false);
+    expect(App.probeSummary(stopRes.Model).AgentRunning).toBe(false);
   });
 });
 

@@ -20,6 +20,8 @@ module Fuaran.Showcase.Pandas
 //  Since Phase 3186 the page is a pure component: a run of the cell is a declared
 //  stream (its progress, then its wire or its error), held only while the run is
 //  in flight, and nothing downloads the runtime until the visitor presses Run.
+//  Since Phase 3208 that run is the MVU run helper's (`Run`): each press is a run
+//  under its own number, and its wire is its end and its error its fault.
 //
 //  Honest scope: pandas + the package + the authoring + the decode + the tree-diff
 //  all run for real, client-side. Pyodide's cold start (~10 MB CPython + pandas) is
@@ -76,10 +78,10 @@ let private opSummary (op: TreeOp<obj>) : string =
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
+/// What the last run of the cell left: nothing yet, a tree, or an error.
 [<RequireQualifiedAccess>]
 type private Phase =
   | Idle
-  | Running
   | Ready
   | Failed
 
@@ -99,45 +101,44 @@ type private Model =
     /// property, not a first render. (Reachable in one click: re-run the cell
     /// unedited.)
     Runs: int
-    /// Which press of Run is in flight: it keys the run's stream, so each press
-    /// is its own subscription.
-    Started: int
+    /// The run of the cell: idle, or running the code it was started on under
+    /// its number, which keys the run's stream, so each press is its own.
+    Job: Run<string>
   }
 
 [<RequireQualifiedAccess>]
 type private Msg =
   | SetCode of string
   | Run
-  | Progress of string
-  | Emitted of wire: string
-  | Failed of string
+  // Each names the run it came from: one that is no longer in flight changes
+  // nothing.
+  | Progress of run: int * line: string
+  | Emitted of run: int * wire: string
+  | Failed of run: int * error: string
   | NoOp
 
 [<RequireQualifiedAccess>]
 type private PandasResource =
-  /// One run of the cell on the in-browser Python host: its progress lines,
-  /// then the wire it emitted or the error it raised.
-  | RunCell of code: string
+  /// Run `run` of the cell on the in-browser Python host: its progress lines,
+  /// then the wire it emitted (its end) or the error it raised (its fault).
+  | RunCell of run: int * code: string
 
 let private startResource (_key: ResourceKey) (res: PandasResource) : Started<Msg> =
   match res with
-  | PandasResource.RunCell code ->
-    { Invocation =
-        { Kind = "pandas/run-cell"
-          Args = None
-          Destination = Local }
-      Start =
-        fun emit ->
-          runCellCb
-            code
-            (fun line -> emit "progress" (Msg.Progress line))
-            (fun wire -> emit "ok" (Msg.Emitted wire))
-            (fun e -> emit "err" (Msg.Failed e))
-
-          // The host has no way to stop a run part-way; leaving the page drops
-          // the subscription, and the run's late answer with it.
-          { new System.IDisposable with
-              member _.Dispose() = () } }
+  | PandasResource.RunCell(run, code) ->
+    Run.started
+      { Kind = "pandas/run-cell"
+        Args = None
+        Destination = Local }
+      { End = "ok"; Fault = "err" }
+      (fun wire -> Msg.Emitted(run, wire))
+      (fun ex -> Msg.Failed(run, ex.Message))
+      (fun _ emit ->
+        // The job never reads its stop signal: the host has no way to stop a run
+        // part-way, so a stopped run (leaving the page) runs on, and the helper
+        // delivers nothing it sends after the stop, its late answer included.
+        Async.FromContinuations(fun (ok, error, _) ->
+          runCellCb code (fun line -> emit "progress" (Msg.Progress(run, line))) ok (fun e -> error (exn e))))
 
 let private init (_flags: string) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
   { Code = defaultCell ()
@@ -148,21 +149,32 @@ let private init (_flags: string) : Model * Fuaran.MVU.Step<Msg, NoEffect> list 
     Wire = ""
     Err = ""
     Runs = 0
-    Started = 0 },
+    Job = Run.idle },
   []
+
+/// Is `run` the run of the cell in flight?
+let private isCurrent (run: int) (model: Model) : bool =
+  Run.isRunning model.Job && Run.number model.Job = run
 
 let private update (msg: Msg) (model: Model) : Model * Fuaran.MVU.Step<Msg, NoEffect> list =
   match msg with
   | Msg.SetCode code -> { model with Code = code }, []
-  | Msg.Run when model.Phase = Phase.Running -> model, []
+  // Run again while a run is in flight changes nothing: the run in flight
+  // cannot be stopped part-way, so a second one would only race it (the button
+  // is disabled meanwhile, and this holds for a press that reaches update all
+  // the same).
+  | Msg.Run when Run.isRunning model.Job -> model, []
   | Msg.Run ->
     { model with
-        Phase = Phase.Running
         Err = ""
-        Started = model.Started + 1 },
+        Job = Run.start model.Code model.Job },
     []
-  | Msg.Progress line -> { model with Progress = line }, []
-  | Msg.Emitted w ->
+  | Msg.Progress(run, line) when isCurrent run model -> { model with Progress = line }, []
+  | Msg.Emitted(run, w) when isCurrent run model ->
+    let model =
+      { model with
+          Job = Run.finish run model.Job }
+
     match Decode.decodeNodeObj w with
     | Error e ->
       { model with
@@ -191,20 +203,23 @@ let private update (msg: Msg) (model: Model) : Model * Fuaran.MVU.Step<Msg, NoEf
           Runs = model.Runs + 1
           Phase = Phase.Ready },
       []
-  | Msg.Failed e ->
+  | Msg.Failed(run, e) when isCurrent run model ->
     { model with
+        Job = Run.finish run model.Job
         Err = e
         Phase = Phase.Failed },
     []
+  | Msg.Progress _
+  | Msg.Emitted _
+  | Msg.Failed _
   | Msg.NoOp -> model, []
 
 /// The run in flight, and only while it is: nothing reaches the host until the
 /// visitor presses Run, so the runtime is never downloaded unasked.
 let private resources (model: Model) : Map<ResourceKey, PandasResource> =
-  if model.Phase = Phase.Running then
-    Map.ofList [ ResourceKey [ "run"; string model.Started ], PandasResource.RunCell model.Code ]
-  else
-    Map.empty
+  Run.resource "run" (fun run code -> PandasResource.RunCell(run, code)) model.Job
+  |> Option.toList
+  |> Map.ofList
 
 let private caption (id: string) (text: string) : Node<Msg> =
   Fuaran.text id text |> Node.withRole StyleRole.Caption
@@ -218,7 +233,7 @@ let private pane (id: string) (children: Node<Msg> list) : Node<Msg> =
         Children = children }
 
 let private pageView (model: Model) : Node<Msg> =
-  let isRunning = model.Phase = Phase.Running
+  let isRunning = Run.isRunning model.Job
 
   let cellPane =
     pane
@@ -228,10 +243,9 @@ let private pageView (model: Model) : Node<Msg> =
           { Defaults.form with
               SubmitLabel =
                 TextSource.Literal(
-                  match model.Phase with
-                  | Phase.Running -> "Running…"
-                  | _ when model.Runs > 0 -> "Re-run ▸"
-                  | _ -> "Run ▸"
+                  if isRunning then "Running…"
+                  elif model.Runs > 0 then "Re-run ▸"
+                  else "Run ▸"
                 )
               OnSubmit = Action.dispatch Msg.Run
               Disabled = (if isRunning then Some(Binding.Static(Some true)) else None)
@@ -244,10 +258,10 @@ let private pageView (model: Model) : Node<Msg> =
                     Help = None
                     Rule = None
                     Affordance = None } ] }
-        match model.Phase with
-        | Phase.Running -> caption "pn-progress" ("● " + model.Progress)
-        | Phase.Failed -> Fuaran.codeBlock "pn-err" "text" model.Err |> Node.withTone ToneVariant.Critical
-        | _ -> () ]
+        if isRunning then
+          caption "pn-progress" ("● " + model.Progress)
+        elif model.Phase = Phase.Failed then
+          Fuaran.codeBlock "pn-err" "text" model.Err |> Node.withTone ToneVariant.Critical ]
 
   let renderedPane =
     pane

@@ -107,8 +107,9 @@ type Model =
     Live: Live.Model
     ProviderId: string
     KeyPresent: bool
-    /// The run in flight, if any: its loop runs while this is `Some`.
-    Agent: AgentRun option
+    /// The agent's run (Phase 3208): idle, or running under its number. The
+    /// loop runs while the run is listed, and each start is a run of its own.
+    Agent: Run<AgentRun>
     Error: ChatError option
     Model: string
     Dark: bool
@@ -240,14 +241,18 @@ type Msg =
   // The refine pane's own messages (Phase 3185): the draft and its submit.
   | RefinePane of Refine.Msg
   | AgentPanels of Panels.PanelStore
-  | AgentDone of Agent.AgentRunResult
+  // The agent run's ending and its conversation, each naming the run it came
+  // from (Phase 3208), so a late one from an older run leaves a newer one alone.
+  | AgentDone of run: int * Agent.AgentRunResult
+  | AgentFailed of run: int
+  | AgentMessages of run: int * AgentMessage list
   | DemoSend
   | StopAgent
   | ClearConversation
   // The run counters' own messages (Phase 2078).
   | Stats of RunStats.Msg
   // The askUser elicitation surface (Phase 465 §18 in the live loop).
-  | AskOpened of envelopeWire: string
+  | AskOpened of run: int * envelopeWire: string
   | AskResolved of elicitationId: string * outcome: ElicitationOutcome
   // An ask row's own messages (Phase 2078): its clock, its two buttons, the
   // gate's refusal and a write into its scoped store.
@@ -316,18 +321,20 @@ let private providerFor (id: string) : IAIProvider = Map.find id providersById
 let private effects = Byok.browserEffectPorts
 
 // The self-debug loop's preview-DOM reader (browser-only – getBoundingClientRect
-// over the drawn session tree, the scope the Navigator highlights in) + the polled abort flag the Stop button sets. The
-// loop depends only on the `DomReader` interface + the flag getter, so the same
-// loop runs headlessly in tests against `Agent.nullDomReader` + a never-abort flag.
+// over the drawn session tree, the scope the Navigator highlights in). The loop
+// depends only on the `DomReader` interface, so the same loop runs headlessly in
+// tests against `Agent.nullDomReader`.
 let private domReader = Agent.createBrowserDomReader Navigator.previewScope
-let private agentAbort = ref false
 
-// The in-flight elicitation's continuation (Phase 465 §18): the loop suspends
-// inside `Async.FromContinuations` while the transcript's ask row awaits the
-// human; resolving calls this with the outcome's canonical wire. A module ref
-// (like the abort flag / voice handle) so it never enters the model. At most
-// one ask is pending at a time – the loop dispatches tool calls sequentially.
-let private pendingAskResolve: (string -> unit) option ref = ref None
+// The question a run's loop is suspended on (Phase 465 §18), with the number of
+// that run (Phase 3208): the loop waits inside `Async.FromContinuations` while
+// the transcript's ask row awaits the human, and resolving calls this with the
+// outcome's canonical wire. A module ref, like the voice handle, so it never
+// enters the model. At most one is pending: the loop dispatches tool calls one
+// at a time, and only the run in flight is listed. The run number is what keeps
+// it per run: a stopped run releases only its own, and an answer for an older
+// run resumes nothing.
+let private pendingAsk: (int * (string -> unit)) option ref = ref None
 
 [<Literal>]
 let private AgentMaxTokensPerCall = 4096
@@ -442,14 +449,11 @@ type Effect =
   | AskTick of elicitationId: string * epoch: int
   /// Gate an ask's answer through its decoder.
   | AskGate of Ask.AskRecord
-  /// Resume the suspended loop with a Declined outcome for an envelope the page
-  /// could not decode.
-  | DeclineUndecodedAsk
-  /// Resume the suspended loop with an answer's outcome wire.
-  | AnswerAsk of outcomeWire: string
-  /// Raise the loop's abort flag; a pending question is declined so the loop
-  /// can wake and halt.
-  | Abort of pendingAsk: string option
+  /// Resume the run's suspended loop with a Declined outcome for an envelope
+  /// the page could not decode.
+  | DeclineUndecodedAsk of run: int
+  /// Resume the run's suspended loop with an answer's outcome wire.
+  | AnswerAsk of run: int * outcomeWire: string
   | Copy of text: string
   | DownloadLog of Session.SessionState
   /// Send a corpus contribution (only ever after its consent).
@@ -463,8 +467,8 @@ type Resource =
   | Live of Live.Resource
   | Pair of Pair.Resource
   | Parity of HostPreview.Parity.Resource
-  /// The self-debug loop of the run in flight.
-  | Agent of AgentRun
+  /// The self-debug loop of the run in flight, under its number.
+  | Agent of run: int * AgentRun
   /// A live panel's scope: a write there redraws the page.
   | PanelWatch of panelId: string
   /// An open ask's scoped store: a write there redraws its row.
@@ -515,9 +519,9 @@ let private resources (model: Model) : Map<ResourceKey, Resource> =
     yield!
       Component.prefixResources "parity" Resource.Parity (HostPreview.Parity.resources model.Parity)
       |> Map.toList
-    match model.Agent with
-    | Some run -> yield ResourceKey.named "agent" (string model.Stats.RunEpoch), Resource.Agent run
-    | None -> ()
+    yield!
+      Run.resource "agent" (fun number run -> Resource.Agent(number, run)) model.Agent
+      |> Option.toList
     for panelId in model.Panels.Order do
       yield ResourceKey.named "panel" panelId, Resource.PanelWatch panelId
     for KeyValue(id, record) in model.Asks do
@@ -589,7 +593,7 @@ let private init () : Model * Step<Msg, Effect> list =
     Live = Live.init (Live.isAudience ())
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
-    Agent = None
+    Agent = Run.idle
     Error = permalinkError
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = Brand.initialDark ()
@@ -627,6 +631,31 @@ let private init () : Model * Step<Msg, Effect> list =
   [ Do(Effect.ApplyTheme(Brand.initialDark ())); Do Effect.MathEnhance ]
 
 // ─── update – the unified loop ───────────────────────────────────────────────
+
+/// Is `run` the agent run in flight? An older run's message is not.
+let private isCurrentRun (run: int) (model: Model) : bool =
+  Run.isRunning model.Agent && Run.number model.Agent = run
+
+/// Resolve the open question `elicitationId` with `outcome`: the model with its
+/// row resolved, and the outcome's wire for the loop; unchanged and no wire for
+/// a question that is not open.
+let private resolveAsk (elicitationId: string) (outcome: ElicitationOutcome) (model: Model) : Model * string option =
+  match Map.tryFind elicitationId model.Asks with
+  | Some record when record.Outcome.IsNone ->
+    let wire =
+      Elc.encodeOutcome
+        { ElicitationId = elicitationId
+          Outcome = outcome }
+
+    { model with
+        Asks =
+          Map.add
+            elicitationId
+            { record with
+                Outcome = Some(Ask.outcomeKindName outcome, wire) }
+            model.Asks },
+    Some wire
+  | _ -> model, None
 
 let rec private update (msg: Msg) (model: Model) : Model * Effect list =
   match msg with
@@ -797,7 +826,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
 
         { model with
             Stats =
-              RunStats.update model.Agent.IsSome (RunStats.Msg.Called(iteration, tIn, tOut, model.Model)) model.Stats
+              RunStats.update
+                (Run.isRunning model.Agent)
+                (RunStats.Msg.Called(iteration, tIn, tOut, model.Model))
+                model.Stats
               |> fst }
       | _ -> model
 
@@ -828,7 +860,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
     // loop, streaming a progress panel + a growing findings table into the
     // transcript. No key, no network – a fresh provider per run so the script
     // starts from its first turn every time.
-    if model.Agent.IsSome then
+    if Run.isRunning model.Agent then
       model, []
     else
       beginRun
@@ -840,9 +872,9 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
           ModelId = "scripted-demo"
           SystemSuffix = "" }
         model
-  | AgentDone result ->
+  | AgentDone(run, result) when isCurrentRun run model ->
     { model with
-        Agent = None
+        Agent = Run.finish run model.Agent
         AgentMessages = result.FinalMessages
         RefineBaseline =
           (match result.ProviderError with
@@ -856,7 +888,25 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
                 Message = e.Message }
           | None -> model.Error },
     []
-  | AskOpened envelopeWire ->
+  | AgentFailed run when isCurrentRun run model ->
+    // The fault's own text is never shown: it can carry whatever the code that
+    // threw put in it, a request header among them. The conversation the run
+    // had completed is already stored, turn by turn.
+    { model with
+        Agent = Run.finish run model.Agent
+        RefineBaseline = None
+        Error =
+          Some
+            { Source = "agent"
+              Message =
+                "The agent run stopped on an unexpected error. Its completed turns are kept: send again to go on." } },
+    []
+  | AgentMessages(run, messages) when isCurrentRun run model -> { model with AgentMessages = messages }, []
+  // A message from a run that is no longer the one in flight changes nothing.
+  | AgentDone _
+  | AgentFailed _
+  | AgentMessages _ -> model, []
+  | AskOpened(run, envelopeWire) ->
     // The loop already decode-gated the envelope; a failure here is unreachable
     // in practice, but resolve-with-Declined keeps the loop suspension safe.
     (match Elc.decodeEnvelope envelopeWire with
@@ -868,41 +918,46 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
              Asks = Map.add env.ElicitationId record model.Asks }
          (Do(Effect.AskSeed record)
           :: List.map askStep (Ask.start model.Stats.RunEpoch record))
-     | Error _ -> model, [ Effect.DeclineUndecodedAsk ])
+     | Error _ -> model, [ Effect.DeclineUndecodedAsk run ])
   | AskResolved(elicitationId, outcome) ->
-    match Map.tryFind elicitationId model.Asks with
-    | Some record when record.Outcome.IsNone ->
-      let wire =
-        Elc.encodeOutcome
-          { ElicitationId = elicitationId
-            Outcome = outcome }
+    match resolveAsk elicitationId outcome model with
+    | model, Some wire ->
+      // Fire the stored continuation – the run's suspended loop resumes with
+      // the typed outcome as the askUser tool result. The ask's watch leaves
+      // with its open state.
+      match model.Agent with
+      | Run.Running(run, _) -> model, [ Effect.AnswerAsk(run, wire) ]
+      | Run.Idle _ -> model, []
+    | model, None -> model, []
+  | StopAgent when Run.isRunning model.Agent ->
+    // The run leaves the listing, so the runtime stops its resource, which
+    // raises that run's stop signal and releases a question its loop waits on.
+    // Nothing the run sends after the stop arrives, so the page writes the
+    // halt row the loop would have, at its next ordinal, and shows the open
+    // question as Declined, as a Stop always has.
+    let halted =
+      let ord =
+        match List.tryLast model.AgentTimeline with
+        | Some entry -> Agent.entryOrd entry + 1
+        | None -> 0
 
       { model with
-          Asks =
-            Map.add
-              elicitationId
-              { record with
-                  Outcome = Some(Ask.outcomeKindName outcome, wire) }
-              model.Asks },
-      // Fire the stored continuation – the suspended loop resumes with the
-      // typed outcome as the askUser tool result. The ask's watch leaves with
-      // its open state.
-      [ Effect.AnswerAsk wire ]
-    | _ -> model, []
-  | StopAgent ->
-    // A Stop while a question is pending resolves it as Declined, so the
-    // suspended loop can wake, observe the abort flag, and halt cleanly.
-    let pendingAsk =
-      model.Asks
-      |> Map.toList
-      |> List.tryPick (fun (id, r) -> if r.Outcome.IsNone then Some id else None)
+          Agent = Run.stop model.Agent
+          AgentTimeline =
+            model.AgentTimeline
+            @ [ Agent.TimelineEntry.Halt(ord, Agent.HaltReason.Aborted, None) ] }
 
-    model, [ Effect.Abort pendingAsk ]
+    model.Asks
+    |> Map.toList
+    |> List.filter (fun (_, r) -> r.Outcome.IsNone)
+    |> List.fold (fun m (id, _) -> resolveAsk id ElicitationOutcome.Declined m |> fst) halted,
+    []
+  | StopAgent -> model, []
   | AskPane msg ->
     let asks, effects = Ask.update model.Stats.RunEpoch msg model.Asks
     follow { model with Asks = asks } (List.map askStep effects)
   | Stats msg ->
-    let stats, steps = RunStats.update model.Agent.IsSome msg model.Stats
+    let stats, steps = RunStats.update (Run.isRunning model.Agent) msg model.Stats
 
     follow
       { model with Stats = stats }
@@ -1019,7 +1074,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
   // The redraw that follows this message is the point of it.
   | PanelWritten _ -> model, []
   | Send ->
-    if model.Agent.IsSome || model.Prompt.Trim() = "" then
+    if Run.isRunning model.Agent || model.Prompt.Trim() = "" then
       model, []
     else
       match Map.tryFind model.ProviderId agenticById with
@@ -1070,7 +1125,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
     | None -> model, []
   | RefinePane msg ->
     let next, sent =
-      Refine.update model.KeyPresent model.Agent.IsSome model.Session.Tree.IsSome msg model.Refine
+      Refine.update model.KeyPresent (Run.isRunning model.Agent) model.Session.Tree.IsSome msg model.Refine
 
     let model = { model with Refine = next }
 
@@ -1078,7 +1133,11 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
     | Some prompt -> update (RefineFromHere prompt) model
     | None -> model, []
   | RefineFromHere prompt ->
-    if model.Agent.IsSome || prompt.Trim() = "" || Option.isNone model.Session.Tree then
+    if
+      Run.isRunning model.Agent
+      || prompt.Trim() = ""
+      || Option.isNone model.Session.Tree
+    then
       model, []
     else
       match Map.tryFind model.ProviderId agenticById with
@@ -1122,7 +1181,7 @@ and private beginRun (run: AgentRun) (model: Model) : Model * Effect list =
   update
     (Stats RunStats.Msg.Begin)
     { model with
-        Agent = Some run
+        Agent = Run.start run model.Agent
         Error = None
         WorkspaceTab = WorkspaceTab.Conversation
         ConvUnseen = false }
@@ -1512,7 +1571,7 @@ let private conversationPane (model: Model) : Node<Msg> list =
           Disabled = Some(Binding.Static(Some disabled))
           OnClick = Action.dispatch msg }
 
-  [ RunStats.statusBar model.Agent.IsSome model.Model model.Stats
+  [ RunStats.statusBar (Run.isRunning model.Agent) model.Model model.Stats
     |> UiNode.mapMsg Stats
     transcriptView model
     // The prompt is the form's one field; Send is its own button beside it,
@@ -1522,7 +1581,7 @@ let private conversationPane (model: Model) : Node<Msg> list =
       { Defaults.form with
           SubmitLabel = TextSource.Literal "Send"
           OnSubmit = Action.dispatch Send
-          Disabled = Some(Binding.Static(Some model.Agent.IsSome))
+          Disabled = Some(Binding.Static(Some(Run.isRunning model.Agent)))
           Fields =
             [ { Id = "fl-prompt-text"
                 Label = TextSource.Literal "Describe a UI to build (or an edit to make)"
@@ -1540,20 +1599,20 @@ let private conversationPane (model: Model) : Node<Msg> list =
             [ Fuaran.button
                 "fl-send"
                 { Defaults.button<Msg> with
-                    Label = TextSource.Literal(if model.Agent.IsSome then "Running…" else "Send")
-                    Disabled = Some(Binding.Static(Some(model.Agent.IsSome || not model.KeyPresent)))
+                    Label = TextSource.Literal(if Run.isRunning model.Agent then "Running…" else "Send")
+                    Disabled = Some(Binding.Static(Some(Run.isRunning model.Agent || not model.KeyPresent)))
                     OnClick = Action.dispatch Send }
               // Client-only voice input (Phase 401) – shown only where the
               // browser supports it.
-              match Voice.micButton model.Prompt model.Agent.IsSome model.Voice with
+              match Voice.micButton model.Prompt (Run.isRunning model.Agent) model.Voice with
               | Some mic -> UiNode.mapMsg VoicePane mic
               | None -> ()
-              ghost "fl-clear" "Clear" (model.Agent.IsSome || conversationEmpty) ClearConversation
+              ghost "fl-clear" "Clear" (Run.isRunning model.Agent || conversationEmpty) ClearConversation
               |> UiNode.withTooltip (
                 TextSource.Literal
                   "Clear the conversation, the emitted UI, and the counters – start fresh. Your key and settings stay."
               )
-              if model.Agent.IsSome then
+              if Run.isRunning model.Agent then
                 ghost "fl-stop" "◼ Stop" false StopAgent ] }
     match Voice.note model.Voice with
     | Some note -> UiNode.mapMsg VoicePane note
@@ -1563,7 +1622,7 @@ let private conversationPane (model: Model) : Node<Msg> list =
     ghost
       "fl-demo"
       "▶ Watch a scripted agent stream live panels & ask you a typed question – no key needed"
-      model.Agent.IsSome
+      (Run.isRunning model.Agent)
       DemoSend
     |> UiNode.withTooltip (
       TextSource.Literal
@@ -1997,7 +2056,12 @@ let private editorPane (model: Model) : Node<Msg> =
                   Children =
                     [ Navigator.view model.Nav model.Site model.SiteUi model.Session
                       |> UiNode.mapMsg Nav
-                      Refine.view model.Refine model.Session model.RefineBaseline model.Agent.IsSome model.KeyPresent
+                      Refine.view
+                        model.Refine
+                        model.Session
+                        model.RefineBaseline
+                        (Run.isRunning model.Agent)
+                        model.KeyPresent
                       |> UiNode.mapMsg RefinePane ] }
             // Phase 718 — the other half of the cross-link. The showcase's
             // Navigator page is the same walk on a canned tree with no key,
@@ -2139,7 +2203,7 @@ let probeEmptyModel () : Model =
     Live = Live.init false
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
-    Agent = None
+    Agent = Run.idle
     Error = None
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = false
@@ -2253,7 +2317,7 @@ let probeStepAgentDone (errorMessage: string) (model: Model) : Model =
       ProviderError = err
       FinalMessages = model.AgentMessages }
 
-  update (Msg.AgentDone res) model |> fst
+  update (Msg.AgentDone(Run.number model.Agent, res)) model |> fst
 
 let probeStepTick (epoch: int) (model: Model) : {| Model: Model; Reissued: bool |} =
   let nextModel, cmd = update (Msg.Stats(RunStats.Msg.Tick epoch)) model
@@ -2280,7 +2344,6 @@ let probeStepStopAgent (model: Model) : {| Model: Model; HasCmd: bool |} =
      HasCmd = not (List.isEmpty cmd) |}
 
 let probeKeyStoreHas (providerId: string) : bool = (keyStoreFor providerId).Has()
-let probeAgentAbort () : bool = agentAbort.Value
 
 let probeWithRefineBaseline (prompt: string) (model: Model) : Model =
   { model with
@@ -2315,7 +2378,7 @@ let probeSummary
       |> Option.defaultValue 0
      Elapsed = model.Stats.Elapsed
      RunEpoch = model.Stats.RunEpoch
-     AgentRunning = model.Agent.IsSome
+     AgentRunning = Run.isRunning model.Agent
      KeyPresent = model.KeyPresent
      HasRefineBaseline = model.RefineBaseline.IsSome
      HasSite = model.Site.IsSome
@@ -2406,62 +2469,96 @@ let private local (kind: string) : Invocation =
     Args = None
     Destination = Local }
 
-/// Start the unified self-debug loop: each timeline entry, session advance,
-/// question and completion arrives as a message, so the loop streams into the
-/// page as it runs. The loop itself is the injected-ports core in `Agent.fs`;
-/// this wires its sinks to the resource's emitter. The budget is the hidden
-/// backstop (`Agent.defaultBudget`), not a user control. Stopping the resource
-/// raises the abort flag the loop polls.
-let private startAgent (run: AgentRun) : Started<Msg> =
-  { Invocation = local "page/agent"
-    Start =
-      fun emit ->
-        agentAbort.Value <- false
+/// Resume run `run`'s loop with `wire`, if it is that run's question the loop
+/// waits on: an answer for an older run resumes nothing.
+let private resumeAsk (run: int) (wire: string) : unit =
+  match pendingAsk.Value with
+  | Some(waiting, resolve) when waiting = run -> resolve wire
+  | _ -> ()
 
-        let provider =
-          match run.Source with
-          | AgentSource.Scripted -> Demo.createProvider ()
-          | AgentSource.Provider id -> Map.find id agenticById
+/// The Declined outcome's wire for a question, by its envelope.
+let private declinedWire (envelopeWire: string) : string =
+  Elc.encodeOutcome
+    { ElicitationId =
+        match Elc.decodeEnvelope envelopeWire with
+        | Ok env -> env.ElicitationId
+        | Error _ -> "unknown"
+      Outcome = ElicitationOutcome.Declined }
 
-        let deps: Agent.AgentLoopDeps =
-          { Provider = provider
-            Dom = domReader
-            Model = run.ModelId
-            MaxTokens = AgentMaxTokensPerCall
-            Budget = Agent.defaultBudget
-            Emit = fun e -> emit "emit" (AgentEmit e)
-            OnSession = fun s -> emit "session" (AgentSession s)
-            OnPanels = fun p -> emit "panels" (AgentPanels p)
-            ShouldAbort = fun () -> agentAbort.Value
-            WaitForPaint = Agent.waitForPaint
-            Now = Agent.nowMs
-            SystemSuffix = run.SystemSuffix
-            // The askUser seam: suspend the loop on a continuation, open the
-            // ask row (AskOpened), and resume when the row resolves
-            // (AskResolved → the stored continuation fires with the outcome).
-            AskUser =
-              fun envelopeWire ->
-                Async.FromContinuations(fun (ok, _, _) ->
-                  pendingAskResolve.Value <- Some ok
-                  emit "ask" (AskOpened envelopeWire)) }
+/// Run `run`'s `askUser` seam: suspend the loop on a continuation, open the ask
+/// row (AskOpened), and resume when the row resolves (AskResolved → AnswerAsk →
+/// the stored continuation fires with the outcome). The run's stop releases it
+/// as Declined (`Run.onStop`), so a stopped loop wakes and halts.
+let private askUser (run: int) (stop: System.Threading.CancellationToken) (emit: Deliver<Msg>) (envelopeWire: string) =
+  let released = ref false
+  let registration: System.IDisposable option ref = ref None
 
-        Async.StartImmediate(
-          async {
-            let! result = Agent.runAgentLoop run.Session run.Panels run.PriorMessages run.Prompt deps
-            emit "done" (AgentDone result)
-          }
-        )
+  async {
+    let! wire =
+      Async.FromContinuations(fun (resume, _, _) ->
+        let resolve (wire: string) =
+          if not released.Value then
+            released.Value <- true
 
-        { new System.IDisposable with
-            member _.Dispose() = agentAbort.Value <- true } }
+            match pendingAsk.Value with
+            | Some(waiting, _) when waiting = run -> pendingAsk.Value <- None
+            | _ -> ()
 
-/// Resume the suspended loop with `wire`, if it is waiting on a question.
-let private resumeAsk (wire: string) : unit =
-  match pendingAskResolve.Value with
-  | Some resolve ->
-    pendingAskResolve.Value <- None
-    resolve wire
-  | None -> ()
+            resume wire
+
+        pendingAsk.Value <- Some(run, resolve)
+        emit "ask" (AskOpened(run, envelopeWire))
+        registration.Value <- Some(Run.onStop stop (fun () -> resolve (declinedWire envelopeWire))))
+
+    registration.Value |> Option.iter _.Dispose()
+    return wire
+  }
+
+/// The message kinds the agent run's ending is handed over as.
+let private agentKinds: RunKinds = { End = "done"; Fault = "failed" }
+
+/// Start run `run` of the unified self-debug loop through the MVU run helper
+/// (Phase 3208): each timeline entry, session advance, panel change, completed
+/// turn and question arrives as a message, so the loop streams into the page as
+/// it runs, and its end or its fault ends the run. The run has a stop signal of
+/// its own, which the loop polls and which releases a question it waits on;
+/// after a stop nothing it sends is delivered. The loop itself is the
+/// injected-ports core in `Agent.fs`; this wires its sinks to the run's
+/// emitter. The budget is the hidden backstop (`Agent.defaultBudget`), not a
+/// user control.
+let private startAgentWith
+  (providerOf: AgentSource -> IAgenticProvider)
+  (run: int)
+  (agentRun: AgentRun)
+  : Started<Msg> =
+  Run.started
+    (local "page/agent")
+    agentKinds
+    (fun result -> AgentDone(run, result))
+    (fun _ -> AgentFailed run)
+    (fun stop emit ->
+      let deps: Agent.AgentLoopDeps =
+        { Provider = providerOf agentRun.Source
+          Dom = domReader
+          Model = agentRun.ModelId
+          MaxTokens = AgentMaxTokensPerCall
+          Budget = Agent.defaultBudget
+          Emit = fun e -> emit "emit" (AgentEmit e)
+          OnSession = fun s -> emit "session" (AgentSession s)
+          OnPanels = fun p -> emit "panels" (AgentPanels p)
+          OnMessages = fun messages -> emit "messages" (AgentMessages(run, messages))
+          ShouldAbort = fun () -> stop.IsCancellationRequested
+          WaitForPaint = Agent.waitForPaint
+          Now = Agent.nowMs
+          SystemSuffix = agentRun.SystemSuffix
+          AskUser = askUser run stop emit }
+
+      Agent.runAgentLoop agentRun.Session agentRun.Panels agentRun.PriorMessages agentRun.Prompt deps)
+
+let private startAgent =
+  startAgentWith (function
+    | AgentSource.Scripted -> Demo.createProvider ()
+    | AgentSource.Provider id -> Map.find id agenticById)
 
 /// Listen for clicks on the document whose target lies inside `selector`;
 /// the returned function stops listening.
@@ -2529,22 +2626,14 @@ let private handle (effect: Effect) : Handled<Msg> =
       match Ask.gate record with
       | Ok outcome -> deliver "resolved" (AskResolved(id, outcome))
       | Error e -> deliver "refused" (AskPane(Ask.Msg.Refused(id, e))))
-  | Effect.DeclineUndecodedAsk ->
+  | Effect.DeclineUndecodedAsk run ->
     signal "page/decline-undecoded-ask" (fun () ->
-      resumeAsk (
-        Elc.encodeOutcome
+      resumeAsk
+        run
+        (Elc.encodeOutcome
           { ElicitationId = "unknown"
-            Outcome = ElicitationOutcome.Declined }
-      ))
-  | Effect.AnswerAsk wire -> signal "page/answer-ask" (fun () -> resumeAsk wire)
-  | Effect.Abort pendingAsk ->
-    reply "page/abort" (fun deliver ->
-      agentAbort.Value <- true
-
-      match pendingAsk with
-      | Some id when pendingAskResolve.Value.IsSome ->
-        deliver "declined" (AskResolved(id, ElicitationOutcome.Declined))
-      | _ -> ())
+            Outcome = ElicitationOutcome.Declined }))
+  | Effect.AnswerAsk(run, wire) -> signal "page/answer-ask" (fun () -> resumeAsk run wire)
   | Effect.Copy text -> signal "page/copy" (fun () -> effects.WriteToClipboard text)
   | Effect.DownloadLog session -> signal "page/download-log" (fun () -> Navigator.downloadLog session)
   | Effect.Contribute(meta, session) ->
@@ -2574,7 +2663,7 @@ let private start (_: ResourceKey) (resource: Resource) : Started<Msg> =
   | Resource.Live r -> Started.mapMsg LivePane (Live.startResource r)
   | Resource.Pair r -> Started.mapMsg PairPane (Pair.startResource r)
   | Resource.Parity r -> Started.mapMsg ParityPane (HostPreview.Parity.startResource r)
-  | Resource.Agent run -> startAgent run
+  | Resource.Agent(run, agentRun) -> startAgent run agentRun
   | Resource.PanelWatch panelId ->
     { Invocation = local "page/panel-watch"
       Start =
@@ -2609,6 +2698,151 @@ let private start (_: ResourceKey) (resource: Resource) : Started<Msg> =
             if not (isNull (box text)) then
               effects.WriteToClipboard text)
           |> stopping }
+
+// ─── Phase 3208: the page's agent run, driven as the runtime drives it ──────
+
+/// One message of a provider request as text, for a test to read: its role and
+/// each block, a tool call and a tool result naming the id they pair on
+/// (`assistant:text,tool_use#tu-1` / `user:tool_result#tu-1`).
+let private messageSummary (m: AgentMessage) : string =
+  let block (b: AgentContentBlock) =
+    match b with
+    | AgentContentBlock.Text _ -> "text"
+    | AgentContentBlock.ToolUse(id, _, _) -> "tool_use#" + id
+    | AgentContentBlock.ToolResult(id, _, _) -> "tool_result#" + id
+
+  (match m.Role with
+   | ProviderRole.User -> "user"
+   | _ -> "assistant")
+  + ":"
+  + (m.Content |> List.map block |> String.concat ",")
+
+/// The page's agent run driven headlessly: its own `update`, `resources` and
+/// agent resource, with the runtime's rules for resources (a run starts when
+/// it is listed, is stopped when it leaves, and a message from a stopped one is
+/// not delivered) and its message queue. Only the ask's effects are performed;
+/// the rest touch the document. Every provider call waits until the test
+/// answers it with an outcome the test builds (`Answer`) or a throw (`Throw`).
+let probeAgentPage () =
+  let pending = ResizeArray<int * (AgentOutcome -> unit) * (exn -> unit)>()
+
+  let requests = ResizeArray<int * AgentRequest>()
+
+  let running =
+    System.Collections.Generic.Dictionary<ResourceKey, bool ref * System.IDisposable>()
+
+  let queue = System.Collections.Generic.Queue<Msg>()
+  let mutable draining = false
+
+  let mutable model =
+    { probeEmptyModel () with
+        KeyPresent = true }
+
+  let providerFor (run: int) =
+    { new IAgenticProvider with
+        member _.SendAgentic request =
+          Async.FromContinuations(fun (ok, err, _) ->
+            requests.Add(run, request)
+            pending.Add(run, ok, err)) }
+
+  let rec post (msg: Msg) =
+    queue.Enqueue msg
+
+    if not draining then
+      draining <- true
+
+      while queue.Count > 0 do
+        step (queue.Dequeue())
+
+      draining <- false
+
+  and step (msg: Msg) =
+    let next, effects = update msg model
+    model <- next
+
+    for effect in effects do
+      match effect with
+      | Effect.AnswerAsk _
+      | Effect.DeclineUndecodedAsk _ ->
+        match (handle effect).Perform { Sequence = 0L; Position = 0 } with
+        | Signal perform -> perform ()
+        | Reply perform -> perform (fun _ m -> post m)
+      | _ -> ()
+
+    let listed =
+      resources model
+      |> Map.filter (fun _ r ->
+        match r with
+        | Resource.Agent _ -> true
+        | _ -> false)
+
+    for KeyValue(key, (live, handle)) in List.ofSeq running do
+      if not (listed.ContainsKey key) then
+        running.Remove key |> ignore
+        live.Value <- false
+        handle.Dispose()
+
+    for KeyValue(key, resource) in listed do
+      match resource with
+      | Resource.Agent(run, agentRun) when not (running.ContainsKey key) ->
+        let live = ref true
+        let started = startAgentWith (fun _ -> providerFor run) run agentRun
+
+        running[key] <-
+          (live,
+           started.Start(fun _ m ->
+             if live.Value then
+               post m))
+      | _ -> ()
+
+  let take (run: int) =
+    match Seq.tryFindIndex (fun (r, _, _) -> r = run) pending with
+    | Some i ->
+      let _, ok, err = pending[i]
+      pending.RemoveAt i
+      Some(ok, err)
+    | None -> None
+
+  let requestsOf (run: int) =
+    requests |> Seq.filter (fun (r, _) -> r = run) |> Seq.map snd |> Array.ofSeq
+
+  {| Send =
+      fun (prompt: string) ->
+        post (SetPrompt prompt)
+        post Send
+        Run.number model.Agent
+     Stop = fun () -> post StopAgent
+     Answer = fun (run: int) (outcome: AgentOutcome) -> take run |> Option.iter (fun (ok, _) -> ok outcome)
+     Throw = fun (run: int) (message: string) -> take run |> Option.iter (fun (_, err) -> err (exn message))
+     // An answer the page hands to run `run`'s question, as `AnswerAsk` does.
+     AnswerAsk =
+      fun (run: int) ->
+        match (handle (Effect.AnswerAsk(run, declinedWire ""))).Perform { Sequence = 0L; Position = 0 } with
+        | Signal perform -> perform ()
+        | Reply _ -> ()
+     Calls = fun (run: int) -> (requestsOf run).Length
+     Request =
+      fun (run: int) (index: int) ->
+        (Array.item index (requestsOf run)).Messages
+        |> List.map messageSummary
+        |> Array.ofList
+     Stored = fun () -> model.AgentMessages |> List.map messageSummary |> Array.ofList
+     Running = fun () -> Run.isRunning model.Agent
+     Error =
+      fun () ->
+        match model.Error with
+        | Some e -> e.Message
+        | None -> ""
+     Asks =
+      fun () ->
+        model.Asks
+        |> Map.toList
+        |> List.map (fun (_, r) ->
+          match r.Outcome with
+          | Some(kind, _) -> kind
+          | None -> "open")
+        |> Array.ofList
+     Timeline = fun () -> List.length model.AgentTimeline |}
 
 /// A kind the page registers: what it is, and the message kinds an answer of
 /// it may be. Every effect and resource the page performs names one, and the
@@ -2645,10 +2879,9 @@ let private kinds: EffectKind list =
       kind "page/ask-seed" Call page [ "written" ]
       kind "page/ask-tick" Call page [ "tick" ]
       kind "page/ask-gate" Call page [ "resolved"; "refused" ]
-      kind "page/abort" Call page [ "declined" ]
       kind "page/contribute" Call page [ "done" ]
       // The page's own resources.
-      kind "page/agent" Stream model [ "emit"; "session"; "panels"; "ask"; "done" ]
+      kind "page/agent" Stream model [ "emit"; "session"; "panels"; "messages"; "ask"; "done"; "failed" ]
       kind "page/panel-watch" Stream page [ "written" ]
       kind "page/ask-watch" Stream page [ "written" ]
       kind "page/run-clicks" Stream page [ "click" ]

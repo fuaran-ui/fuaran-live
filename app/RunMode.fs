@@ -194,7 +194,7 @@ let start (onDenied: EffectDenial -> unit) (tree: Node<obj>) : State =
 
   let services =
     { ProgramServices.create ignore with
-        // The Elmish loop owns rendering: `Program.Resolved` is read out of the
+        // The page's loop owns rendering: `Program.Resolved` is read out of the
         // model each frame, so a push-render seam here would be a second,
         // racing source of truth for the same picture.
         CanDispatch = canDispatch

@@ -5,7 +5,7 @@ module Fuaran.Live.Ports
 //
 //  Everything in fuaran-live that touches the outside world – the LLM provider
 //  call, the clipboard, a file download, a warning – is declared here as an
-//  interface and injected, never reached for directly inside the Elmish loop or
+//  interface and injected, never reached for directly inside the page's loop or
 //  the panes. The §4l down-shift discipline, now in F#: the browser `fetch`
 //  implementations live in `Byok.fs`, but the same loop could be driven by a
 //  server host implementing these same seams with no re-authoring.
@@ -52,7 +52,7 @@ type ProviderOutcome =
 
 /// One LLM provider. The browser implementation (`Byok.createAnthropicProvider`)
 /// calls the provider directly with the user's key; the turn loop only ever sees
-/// this interface. Async-at-the-boundary so Elmish drives it with `Cmd.OfAsync`.
+/// this interface. Async-at-the-boundary so the page's agent resource drives it.
 type IAIProvider =
   abstract member Id: string
   abstract member Label: string

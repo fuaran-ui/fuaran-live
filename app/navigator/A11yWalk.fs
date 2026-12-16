@@ -17,7 +17,7 @@ module Fuaran.Live.A11yWalk
 //  REAL (consumed, never re-implemented):
 //   · The emitted `aria-*` — `Fuaran.UI.Renderer.Accessibility.
 //     accessibilityAttributes`, the single projection BOTH renderers call (the
-//     Feliz client renderer at `Render.fs`, the ViewEngine server renderer).
+//     client renderer at `Render.fs`, the ViewEngine server renderer).
 //     What this lens shows as "emitted" is therefore the same list the DOM
 //     really gets, not a second opinion about it.
 //   · WHICH fields a kind requires — the canonical wire-format JSON Schema's

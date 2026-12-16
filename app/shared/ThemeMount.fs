@@ -35,17 +35,6 @@ let installChartStyleFromTheme (theme: Theme) : ChartPalette.PaletteFinding list
 
   findings
 
-/// Validate and install a custom `ChartStyle` (returns any palette/ramp findings).
-let tryInstallChartStyle (style: Charts.ChartStyle) : ChartPalette.PaletteFinding list =
-  let findings = Charts.tryInstallChartStyle style
-
-  for finding in findings do
-    Diagnostics.warn
-      "the custom chart style was refused and the default style is drawn"
-      (box (ChartPalette.describe finding))
-
-  findings
-
 // ─── the custom-property map and its diff ───────────────────────────────────
 
 /// The theme's custom properties as written: `Theme.toCssVariables`, less the

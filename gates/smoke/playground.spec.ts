@@ -715,6 +715,36 @@ test('?live=pair lands in the joiner panel', async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test('?studio= previews a Design Studio look for the session, and Revert undoes it', async ({
+  page,
+}, info) => {
+  const errors = watch(page);
+  const surface = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--fuaran-surface-bg').trim(),
+    );
+  await page.goto('/index.html');
+  await expect(page.getByRole('heading', { name: 'Live preview' })).toBeVisible();
+  const published = await surface();
+  // No masthead chrome: the drawer is the gallery's.
+  await expect(page.locator("[data-fuaran-node-id='ds-studio-trigger']")).toHaveCount(0);
+  await expect(page.locator("[data-fuaran-node-id='pg-studio-banner']")).toHaveCount(0);
+
+  await page.goto('/index.html?studio=v1.ultramarine.e30');
+  const banner = page.locator("[data-fuaran-node-id='pg-studio-banner']");
+  await expect(banner).toBeVisible({ timeout: 20_000 });
+  await expect.poll(surface).not.toBe(published);
+  expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toBeNull();
+  await shoot(page, info, '15-studio-preview');
+  await noOverflow(page, 'studio preview');
+
+  await banner.getByRole('button', { name: 'Revert' }).click();
+  await expect(banner).toHaveCount(0);
+  await expect.poll(surface).toBe(published);
+  expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toBeNull();
+  expect(errors).toEqual([]);
+});
+
 test('a disclosure opens from the keyboard', async ({ page }, info) => {
   const errors = watch(page);
   await page.goto('/index.html');

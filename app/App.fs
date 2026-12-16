@@ -460,7 +460,7 @@ type Effect =
   | ApplyTheme of dark: bool * theme: Theme
   | PersistDark of dark: bool
   /// Load the Studio chunk and judge the link in the address, or the saved recipe.
-  | LoadStudioLook of href: string * saved: string
+  | LoadStudioLook of href: string
   /// Save: the previewed recipe's JSON into the one storage key.
   | PersistStudioRecipe of json: string
   /// Hand a typed key to the provider's in-tab key store. The one value that
@@ -682,10 +682,9 @@ let private init () : Model * Step<Msg, Effect> list =
     yield Do Effect.MathEnhance
     // The Studio chunk loads only when there is a look to judge.
     let href = locationHref ()
-    let saved = savedStudioRecipe ()
 
-    if href.Contains "studio=" || saved <> "" then
-      yield Do(Effect.LoadStudioLook(href, saved)) ]
+    if href.Contains "studio=" || savedStudioRecipe () <> "" then
+      yield Do(Effect.LoadStudioLook href) ]
 
 /// The page theme for `look` in one mode.
 let private studioTheme (dark: bool) (look: StudioLook) : Theme =
@@ -779,7 +778,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
         Studio = StudioLook.Published },
     [ yield Effect.ApplyTheme(model.Dark, Brand.theme model.Dark)
       if saved <> "" then
-        yield Effect.LoadStudioLook("", saved) ]
+        yield Effect.LoadStudioLook "" ]
   | StudioDismiss ->
     { model with
         Studio = StudioLook.Published },
@@ -2770,11 +2769,11 @@ let private handle (effect: Effect) : Handled<Msg> =
   | Effect.HostView e -> Handled.mapMsg HostViewPane (HostPreview.handle e)
   | Effect.ResetRunScope -> signal "page/reset-run-scope" RunMode.resetScope
   | Effect.ApplyTheme(dark, theme) -> signal "page/apply-theme" (fun () -> ThemeMount.applyTheme dark theme)
-  | Effect.LoadStudioLook(href, saved) ->
+  | Effect.LoadStudioLook href ->
     reply "page/studio-look" (fun deliver ->
       (importValueDynamic Fuaran.Showcase.StudioDrawer.playgroundLook)
         .``then`` (fun look ->
-          match look href saved with
+          match look href with
           | Some(session, verdict) -> deliver "looked" (StudioLooked(session, verdict))
           | None -> ())
       |> ignore)
@@ -3106,13 +3105,16 @@ let private kinds: EffectKind list =
      "answer-ask"
      "copy"
      "download-log"
-     "after-paint" ]
+     "after-paint"
+     "studio-save" ]
    |> List.map (fun id -> kind ("page/" + id) Shape.Signal page []))
   @ [ // The page's own calls.
       kind "page/ask-seed" Call page [ "written" ]
       kind "page/ask-tick" Call page [ "tick" ]
       kind "page/ask-gate" Call page [ "resolved"; "refused" ]
       kind "page/contribute" Call page [ "done" ]
+      // The Design Studio's look, judged by its lazily loaded chunk (Phase 3188).
+      kind "page/studio-look" Call page [ "looked" ]
       // The page's own resources.
       kind "page/agent" Stream model [ "emit"; "session"; "panels"; "messages"; "ask"; "done"; "failed" ]
       kind "page/panel-watch" Stream page [ "written" ]

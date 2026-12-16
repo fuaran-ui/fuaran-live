@@ -3206,9 +3206,48 @@ body.rcv {
    side panel over the page, never a column of it, so opening it reflows
    nothing behind it; on a phone it takes the full width. Every colour is a
    theme variable, so the drawer restyles with the page it is styling. */
+/* The trigger wears the theme toggle's frame (brand layer, section 5) and sits
+   beside it. On a phone the masthead has no room for its words: it becomes a
+   toggle-sized "Aa", so the lockup keeps its size. The words stay the button's
+   name; the glyph's own alternative text is empty, so it adds none. */
+[data-fuaran-node-id='ds-studio-trigger'] {
+  flex: none;
+}
+
 [data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button {
-  color: var(--fuaran-tone-default-fg);
+  height: 2.75rem;
+  padding: 0 0.9rem;
+  border: var(--ds-border);
+  border-radius: 0.6rem;
+  background: var(--fuaran-color-elevated);
+  color: var(--fuaran-color-brand);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button:hover {
+  border-color: var(--fuaran-color-accent);
+}
+
+[data-fuaran-node-id='ds-studio-trigger']:not(:hover):not(:has(:focus-visible)) > .fuaran-tooltip {
+  visibility: hidden;
+}
+
+@media (max-width: 560px) {
+  [data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button {
+    width: 2.75rem;
+    padding: 0;
+    font-size: 0;
+  }
+  [data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button::before {
+    content: 'Aa' / '';
+    font-family: var(--ds-font-serif);
+    font-size: 1.05rem;
+    font-style: italic;
+  }
 }
 
 [data-fuaran-node-id='ds-studio-drawer'] {
@@ -3240,8 +3279,15 @@ body.rcv {
   align-items: center;
 }
 
+/* The drawer draws its own edge, so the aside box inside it draws none. */
+[data-fuaran-node-id='ds-studio-drawer'] > aside.fuaran-box-aside {
+  border-inline-start: none;
+  padding-inline-start: 0;
+}
+
+/* The title takes the head's first row, its three controls the second. */
 [data-fuaran-node-id='ds-studio-title'] {
-  flex: 1 1 auto;
+  flex: 1 1 100%;
   margin: 0;
 }
 

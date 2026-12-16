@@ -55,6 +55,7 @@ body {
 /* The standing zero-egress promise: an outlined mono pill. */
 [data-fuaran-node-id='ds-egress-badge'] {
   flex: none;
+  background: none;
 }
 
 [data-fuaran-node-id='ds-egress-badge'] > .fuaran-badge {
@@ -131,9 +132,12 @@ img[data-fuaran-node-id='ds-brand-mark'],
 
   /* On a phone the badge is its lock: the words stay for a screen reader. */
   [data-fuaran-node-id='ds-egress-badge'] > .fuaran-badge {
+    box-sizing: border-box;
     width: 2.6rem;
+    padding-inline: 0.7rem 0;
     overflow: hidden;
     text-overflow: clip;
+    letter-spacing: 1rem;
   }
 }
 
@@ -458,10 +462,162 @@ img[data-fuaran-node-id='ds-brand-mark'],
   border-left: 3px solid var(--fuaran-color-accent, #1e4754);
 }
 
+/* A pipeline step: its switch before its name, the formula under both. */
+[data-px~='ls-steps'] .fuaran-form-field {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 0.6rem;
+}
+
+[data-px~='ls-steps'] .fuaran-form-toggle {
+  order: -1;
+  margin: 0;
+}
+
+[data-px~='ls-steps'] .fuaran-form-help {
+  grid-column: 2;
+}
+
+/* A segmented control's track and dividers follow the palette in both themes;
+   the renderer's own fallbacks are light greys. */
+:root {
+  --fuaran-segmented-bg: var(--fuaran-color-panel, #eae3d3);
+  --fuaran-segmented-divider-color: var(--fuaran-color-border, #e2e2e8);
+}
+
+/* An editable cell's input keeps inside its cell at any width. */
+[data-px~='body'] .fuaran-grid-cell-editable {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  /* Five columns on a phone: tighter cells, so a whole number still shows. */
+  [data-fuaran-node-id='ls-source'] .fuaran-grid-cell,
+  [data-fuaran-node-id='ls-source'] .fuaran-grid-header {
+    padding-inline: 0.25rem;
+    font-size: 0.75rem;
+    letter-spacing: 0;
+  }
+
+  [data-fuaran-node-id='ls-source'] .fuaran-grid-cell-editable {
+    padding-inline: 0.25rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* Attesor's wire editor takes the width of its card. */
+[data-px~='body'] .fuaran-filter:has(textarea) {
+  width: 100%;
+}
+
+[data-px~='body'] .fuaran-filter textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+}
+
+[data-fuaran-node-id='at-wire-edit'] > .fuaran-filters {
+  padding: 0;
+  background: none;
+}
+
+[data-fuaran-node-id='at-wire-edit'] textarea {
+  font-family: var(--ds-font-mono);
+  font-size: 0.78rem;
+}
+
+/* The evaluation page: its live line, controls and provenance are rows on the
+   page, and the dashboard's sections stand on the page itself. */
+[data-fuaran-node-id='ev-strip'] > .fuaran-layout-stack,
+[data-fuaran-node-id='ev-meta'] > .fuaran-layout-stack {
+  align-items: center;
+  justify-content: space-between;
+}
+
+[data-fuaran-node-id='ev-basis'] > .fuaran-filters {
+  padding: 0;
+  background: none;
+}
+
+[data-fuaran-node-id='ev-basis'] .fuaran-filter {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+[data-fuaran-node-id='ev-meta'] {
+  padding-bottom: 0.75rem;
+  border-bottom: var(--ds-border);
+}
+
+[data-fuaran-node-id='ev-prov'] {
+  font-family: var(--ds-font-mono);
+}
+
+[data-fuaran-node-id='ev-dash'] > .fuaran-box-section {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* The Notarised Dashboard: the app beside the dossier of what was clicked. */
+[data-fuaran-node-id='nd-split'] > .fuaran-layout-stack > * {
+  flex: 2 1 16rem;
+  min-width: 0;
+}
+
+[data-fuaran-node-id='nd-split'] > .fuaran-layout-stack > [data-fuaran-node-id='nd-stage'] {
+  flex: 3 1 24rem;
+}
+
+/* The Time Machine: the scrubber runs the width of the page, and the inspector
+   and the fork panel share the row under it. */
+[data-fuaran-node-id='tm-scrubber'] > .fuaran-filters {
+  padding: 0;
+  background: none;
+}
+
+[data-fuaran-node-id='tm-scrubber'] .fuaran-filter {
+  flex: 1;
+}
+
+[data-fuaran-node-id='tm-scrubber'] .fuaran-field-slider {
+  box-sizing: border-box;
+  max-width: none;
+  margin: 0;
+}
+
+[data-fuaran-node-id='tm-panels'] > .fuaran-layout-stack > * {
+  flex: 1 1 18rem;
+}
+
 /* ─── the exhibit page frame (`Exhibit.fs`, named by `data-px`) ─── */
 
 [data-px~='page'] > .fuaran-box-section {
   gap: 1.6rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* A sample app's own section, on its exhibit page. Inside a card the card is its
+   frame; standing alone it is drawn as one. */
+[data-px~='body'] {
+  --fuaran-section-auto-bg: var(--fuaran-color-elevated, #fff);
+  --fuaran-section-auto-border-color: var(--fuaran-color-border, #e2e2e8);
+  --fuaran-section-auto-radius: 0.75rem;
+}
+
+[data-px~='body']
+  :is(
+    .fuaran-surface-region.fuaran-appearance-outline,
+    [data-fuaran-node-id='k-stage'],
+    [data-fuaran-node-id='sk-stage']
+  )
+  .fuaran-node:not([class*='fuaran-appearance-'])
+  > .fuaran-box-section {
   padding: 0;
   border: 0;
   background: none;
@@ -549,6 +705,7 @@ img[data-fuaran-node-id='ds-brand-mark'],
 
 [data-px~='honesty'] li {
   max-width: 82ch;
+  color: var(--fuaran-color-text-muted, #55606b);
   margin-bottom: 0.45rem;
   line-height: 1.55;
 }
@@ -1155,6 +1312,7 @@ img[data-fuaran-node-id='ds-brand-mark'],
 }
 
 [data-px~='gy-term'] .fuaran-filter-label {
+  flex: none;
   color: var(--fuaran-color-text-muted, #55606b);
   font-family: var(--ds-font-mono);
   font-size: 0.85rem;
@@ -1560,6 +1718,8 @@ img[data-fuaran-node-id='ds-brand-mark'],
 
 [data-fuaran-node-id^='rosetta-holes-'] .fuaran-filter-input {
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 /* The language tabs: a band of names over one idiom's source. */
@@ -2518,11 +2678,6 @@ body.rcv {
   padding-top: 0.75rem;
   border-top: var(--ds-border);
   font-family: var(--ds-font-mono);
-}
-
-[data-fuaran-node-id='ds-egress-badge'] {
-  flex: none;
-  cursor: help;
 }
 
 /* (Dark chrome tokens + the dark mark now come from the shared brand layer:

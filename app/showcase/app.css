@@ -10,12 +10,7 @@ body {
   margin: 0;
   background: var(--fuaran-color-surface, #fbfbfd);
   color: var(--fuaran-color-text, #1a1a1f);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: var(--ds-font-body);
   line-height: 1.55;
 }
 

@@ -33,6 +33,36 @@
     <meta name="twitter:image" content="https://fuaran-ui.gallery/brand/og-fuaran-ui-gallery.png" />
     <!--LEGACY-HOST-REDIRECT-INJECTION-POINT-->
     <link rel="icon" type="image/svg+xml" href="brand/fuaran-favicon.svg" />
+    <!-- The four brand faces every page sets type in on first paint (75,588 bytes; the first-paint
+         budget is 130 KB). Every other face in app/brand/fonts loads when a page uses it. -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/app/brand/fonts/ibm-plex-sans-wght-normal-latin.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/app/brand/fonts/eb-garamond-500-italic-latin.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/app/brand/fonts/ibm-plex-mono-400-latin.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/app/brand/fonts/ibm-plex-mono-500-latin.woff2"
+    />
     <!-- Pre-paint theme resolution: persisted choice -> OS preference. Sets the
          .ds-dark chrome class before first paint so a dark-preference load never
          flashes light. The Elmish toggle keeps ownership after boot. -->

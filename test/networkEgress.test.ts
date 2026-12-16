@@ -618,3 +618,39 @@ describe('the instrumentation catches a leak (this suite’s own self-test)', ()
     expect(leaks()).toEqual([]);
   });
 });
+
+// The brand font pack (Phase 3187) adds no egress of its own: every face is a file
+// of this origin, and the first-paint faces both entries preload are pack files
+// within the first-paint budget.
+describe('the brand fonts are same-origin and the preloads fit the first-paint budget', () => {
+  const fontsDir = new URL('../app/brand/fonts/', import.meta.url);
+  const css = readFileSync(new URL('../app/brand/fuaran-brand.css', import.meta.url), 'utf8');
+
+  it('every @font-face source is a pack file or an installed face, never another origin', () => {
+    const srcs = [...css.matchAll(/@font-face\s*\{[^}]*?src:\s*([^;]+);/g)].map((m) => m[1] ?? '');
+    expect(srcs.length).toBeGreaterThan(0);
+    for (const src of srcs) {
+      for (const [, ref] of src.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
+        expect(ref, src).toMatch(/^\.\/fonts\/[a-z0-9-]+\.woff2$/);
+      }
+      expect(src).not.toMatch(/https?:|\/\//);
+    }
+  });
+
+  for (const page of ['index.html', 'showcase.html']) {
+    it(`${page} preloads only pack files, crossorigin, within 130 KB`, () => {
+      const html = readFileSync(new URL(`../${page}`, import.meta.url), 'utf8');
+      const links = [...html.matchAll(/<link\b[^>]*rel="preload"[^>]*>/g)].map((m) => m[0]);
+      expect(links.length).toBeGreaterThan(0);
+      let bytes = 0;
+      for (const link of links) {
+        expect(link).toMatch(/as="font"/);
+        expect(link).toMatch(/\bcrossorigin\b/);
+        const href = /href="\/app\/brand\/fonts\/([a-z0-9-]+\.woff2)"/.exec(link)?.[1];
+        expect(href, link).toBeDefined();
+        bytes += readFileSync(new URL(href!, fontsDir)).length;
+      }
+      expect(bytes).toBeLessThanOrEqual(130 * 1024);
+    });
+  }
+});

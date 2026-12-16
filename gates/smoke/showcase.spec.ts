@@ -292,6 +292,11 @@ test('the exhibit pages keep their own arrangement', async ({ page }) => {
     else expect(perRow, 'tiles share a row').toBeGreaterThanOrEqual(2);
   }
 
+  // A page of thumbnails keeps to the phone's width.
+  await page.goto('/index.html#/demo/grep-apps');
+  await expect(page.locator("[data-fuaran-node-id='gy-wall']")).toBeVisible({ timeout: 20_000 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
   // A row of buttons stays a row on a phone, wrapping where it must.
   await page.goto('/index.html#/demo/unit-test');
   const breaks = "[data-fuaran-node-id='ut-breaks'] > .fuaran-layout-stack";

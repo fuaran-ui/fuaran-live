@@ -1162,8 +1162,9 @@ img[data-fuaran-node-id='ds-brand-mark'],
 }
 
 [data-px~='gy-term'] .fuaran-filter-input {
-  width: 21rem;
-  max-width: 100%;
+  flex: 0 1 21rem;
+  width: auto;
+  min-width: 0;
 }
 
 [data-fuaran-node-id='gy-count'] {
@@ -2224,9 +2225,16 @@ body.rcv {
   }
 }
 
+[data-fuaran-node-id='ut-assert-list'] td:first-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
 [data-fuaran-node-id='ut-assert-list'] td:nth-child(2) {
   font-family: var(--ds-font-mono);
   font-size: 0.85rem;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 /* The composer reads as one line: its two choices, then Add. */

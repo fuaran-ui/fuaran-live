@@ -22,12 +22,12 @@ function readerSelector(): string {
   const app = read('app/App.fs');
   const call = app.match(/Agent\.createBrowserDomReader\s+(\S+)/);
   expect(call, 'App.fs creates the browser DOM reader').not.toBeNull();
-  const arg = call![1];
+  const arg = call![1]!;
   if (arg.startsWith('"')) return JSON.parse(arg) as string;
   expect(arg).toBe('Navigator.previewScope');
   const named = read('app/navigator/Navigator.fs').match(/let previewScope = ("[^"]+")/);
   expect(named, 'Navigator.fs names the preview scope').not.toBeNull();
-  return JSON.parse(named![1]) as string;
+  return JSON.parse(named![1]!) as string;
 }
 
 describe('the agent reads the preview it draws', () => {
@@ -35,7 +35,7 @@ describe('the agent reads the preview it draws', () => {
     const selector = readerSelector();
     expect(selector).toMatch(/^\.[a-z][a-z0-9-]*$/);
     const drawn = [...read('app/App.fs').matchAll(/prop\.className "([^"]+)"/g)].flatMap((m) =>
-      m[1].split(' '),
+      (m[1] ?? '').split(' '),
     );
     expect(drawn).toContain(selector.slice(1));
   });

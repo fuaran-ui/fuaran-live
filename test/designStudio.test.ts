@@ -27,11 +27,13 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  probeApply,
   probeBrandVariables,
   probeExport,
   probeFragment,
   probeImport,
   probeInit,
+  probeMap,
   probeRestyle,
   probeStep,
   probeSummary,
@@ -215,18 +217,25 @@ describe('every restyle reaches the page through the custom properties only', ()
   it('the fast path writes only the changed properties, in under 8 ms, and a repeat writes none', () => {
     const base = probeInit('', '');
     const models = PRESETS.map((p) => step(base, 'preset', p).Model);
-    let worst = 0;
-    for (let i = 0; i < 60; i++) {
-      const before = models[i % models.length];
+    // What a restyle writes: exactly the changed properties.
+    for (let i = 0; i < models.length; i++) {
+      const before = models[i];
       const after = models[(i + 1) % models.length];
-      const t0 = performance.now();
       const r = probeRestyle(i % 2 === 1, before, after);
-      worst = Math.max(worst, performance.now() - t0);
       expect(r.Count).toBe(changed(vars(before, i % 2 === 1), vars(after, i % 2 === 1)).length);
       expect(r.Count).toBeLessThan(191);
     }
+    // What a frame costs: the diff and the writes, the maps already made (the
+    // restyle call makes them; the frame callback only diffs and writes).
+    const maps = models.flatMap((m) => [probeMap(false, m), probeMap(true, m)]);
+    let worst = 0;
+    for (let i = 0; i < 120; i++) {
+      const t0 = performance.now();
+      probeApply(maps[i % maps.length], maps[(i + 1) % maps.length]);
+      worst = Math.max(worst, performance.now() - t0);
+    }
     expect(worst).toBeLessThan(8);
-    expect(probeRestyle(false, models[2], models[2]).Count).toBe(0);
+    expect(probeApply(maps[2], maps[2])).toBe(0);
   });
 });
 

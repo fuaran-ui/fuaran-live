@@ -1017,6 +1017,16 @@ let probeRestyle (dark: bool) (before: Model) (after: Model) : {| Written: strin
   {| Written = written.ToArray()
      Count = count |}
 
+/// The page's custom-property map for `model` in one mode, kept opaque so a
+/// caller can time `probeApply` alone.
+let probeMap (dark: bool) (model: Model) : Map<string, string> =
+  ThemeMount.variableMap (theme dark model)
+
+/// The fast path's own work between two maps: the diff and one write per
+/// changed property against a recording rule. Returns the write count.
+let probeApply (before: Map<string, string>) (after: Map<string, string>) : int =
+  ThemeMount.applyDiff (fun _ _ -> ()) (fun _ -> ()) before after
+
 /// What the drawer shows about `model`, flat.
 let probeSummary
   (model: Model)

@@ -27,7 +27,8 @@ repository: `FuaranUIVersion` (the whole `Fuaran.UI.*` family, including
 `Fuaran.UI.AiWire` and the program loop's UI adapter `Fuaran.UI.Program`),
 `FuaranCoreVersion` (`Fuaran.Core.*`), `FuaranProgramVersion`
 (`Fuaran.Program.Runtime`), and one each for the Fable, Elmish, Elmish.React
-and Feliz toolchain packages. No project file spells a number.
+and Feliz toolchain packages (the last three read by the parity host alone since
+Phase 2078). No project file spells a number.
 `test/restoreGraphPublic.test.ts` locks three things about it: every pin reads a
 property that file declares, each producer family reads its own one property,
 and the `ref:` every workflow checks the tier out at equals

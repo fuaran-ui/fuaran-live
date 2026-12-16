@@ -110,12 +110,12 @@ body {
   border-color: var(--fl-border);
   opacity: 0.92;
 }
-.fl-ask-body {
+[data-fuaran-node-id^='fl-ask-body-'] {
   border: 1px dashed var(--fl-border);
   border-radius: 6px;
   padding: 0.6rem;
 }
-[data-fl-ask='resolved'] .fl-ask-body {
+[data-fl-ask='resolved'] [data-fuaran-node-id^='fl-ask-body-'] {
   pointer-events: none;
   opacity: 0.8;
 }
@@ -320,21 +320,21 @@ body {
   white-space: pre-wrap;
   word-break: break-all;
 }
-/* The two host frames: the mount seam, still drawn as HTML. */
-.fl-parity-hosts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-.fl-parity-host {
+/* The two host frames: titled boxes side by side (a column on a phone, as the
+   renderer stacks any row there); each frame is the page's own control. */
+[data-fuaran-node-id='fl-parity-host-fs'],
+[data-fuaran-node-id='fl-parity-host-ts'] {
+  flex: 1 1 0;
+  min-width: 0;
   border: 1px solid var(--fl-border);
   border-radius: 6px;
   padding: 0.5rem;
-  min-width: 0;
 }
-.fl-parity-host-title {
-  margin: 0 0 0.4rem;
+[data-fuaran-node-id='fl-parity-host-fs-title'] h3,
+[data-fuaran-node-id='fl-parity-host-ts-title'] h3 {
+  margin: 0;
   font-size: 0.8rem;
+  font-weight: 700;
   color: var(--fl-muted);
 }
 .fl-parity-frame {
@@ -343,11 +343,6 @@ body {
   border: 0;
   border-radius: 4px;
   background: var(--fl-surface);
-}
-@media (max-width: 640px) {
-  .fl-parity-hosts {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ── The Pattern Bank fast path (Phase 512 – deterministic findBySignature) ──
@@ -525,7 +520,7 @@ body {
   font-size: 0.72rem;
   font-weight: 700;
 }
-.fl-panel-body {
+[data-fuaran-node-id^='fl-prb-'] {
   padding: 0.6rem 0.7rem;
 }
 
@@ -999,6 +994,10 @@ body {
 /* A secondary button's outline is drawn on its wrapper; these draw their own. */
 [data-fuaran-node-id='fl-pair-start'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-pair-join'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-pair-cancel'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-pair-offer-copy'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-pair-answer-copy'].fuaran-appearance-outline,
+[data-fuaran-node-id^='fl-ask-decline-'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-present'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-mic'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-status-stop'].fuaran-appearance-outline {
@@ -1282,7 +1281,8 @@ body {
    (not a border) so the highlighted element's own layout is untouched — the
    preview must not reflow as the cursor walks. */
 
-.fl-preview-root [data-fuaran-node-id].fl-nav-focus {
+[data-fuaran-node-id='fl-preview-tree'] [data-fuaran-node-id].fl-nav-focus,
+[data-fuaran-node-id='fl-run-app'] [data-fuaran-node-id].fl-nav-focus {
   outline: 2px solid var(--ds-accent);
   outline-offset: 2px;
   border-radius: 3px;
@@ -1491,7 +1491,7 @@ body {
   font-weight: 400;
   color: var(--fl-muted);
 }
-.fl-run-surface,
+[data-fuaran-node-id='fl-run-app'],
 [data-fuaran-node-id='fl-run-state'],
 [data-fuaran-node-id='fl-run-journal'] {
   border: 1px solid var(--fuaran-surface-rule);

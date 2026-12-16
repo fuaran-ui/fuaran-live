@@ -31,26 +31,11 @@ body {
   gap: 1.75rem;
 }
 
-/* ─── pure-Fuaran topbar lockup (ds-topbar / ds-brand / ds-theme-toggle) ─── */
-
-/* A box's node id is on its wrapper; the flex row is the element inside it. */
-[data-fuaran-node-id='ds-topbar'] > .fuaran-layout-stack {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.55rem 0.75rem;
-}
-
-[data-fuaran-node-id='ds-topbar'] [data-fuaran-node-id='ds-brand'] {
-  flex: 1;
-  min-width: 0;
-  padding-bottom: 0.25rem;
-}
-
-[data-fuaran-node-id='ds-brand'] > .fuaran-layout-stack {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.8rem;
-}
+/* ─── the topbar: the gallery's own parts ───
+   The lockup itself (ds-topbar, ds-brand, the mark, the word, the tagline and
+   the theme toggle) is the brand layer's, defined once by node id for both
+   entries (`../brand/fuaran-brand.css`, section 5). What follows is only what
+   the gallery adds to it. */
 
 /* The standing zero-egress promise: an outlined mono pill. */
 [data-fuaran-node-id='ds-egress-badge'] {
@@ -74,62 +59,7 @@ body {
   cursor: help;
 }
 
-/* These two stand at the row's end, so their tooltips open towards its start:
-   opened the other way they reach past the window and widen the page. A click
-   leaves the button focused; only a keyboard focus keeps the tooltip open. */
-[data-fuaran-node-id='ds-topbar'] .fuaran-tooltip {
-  inset-inline: auto 0;
-}
-
-[data-fuaran-node-id='ds-theme-toggle']:not(:hover):not(:has(:focus-visible)) > .fuaran-tooltip {
-  visibility: hidden;
-}
-
-[data-fuaran-node-id='ds-brand-mark'] img,
-img[data-fuaran-node-id='ds-brand-mark'],
-[data-fuaran-node-id='ds-brand-mark'] {
-  width: 3rem;
-  height: 3rem;
-  display: block;
-}
-
-[data-fuaran-node-id='ds-brand-word'] {
-  font-family: var(--ds-font-serif);
-  font-style: italic;
-  font-weight: 500;
-  font-size: 2.25rem;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  color: var(--fuaran-color-brand);
-}
-
-/* The wordmark is the site's name, not a link in running text. */
-[data-fuaran-node-id='ds-brand-word'] .fuaran-link {
-  color: inherit;
-  text-decoration: none;
-}
-
-[data-fuaran-node-id='ds-brand-tagline'] {
-  flex-basis: 100%;
-  margin: 0;
-  font-family: var(--ds-font-mono);
-  font-size: 0.74rem;
-  font-weight: 500;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  font-style: normal;
-  color: var(--fuaran-color-text-muted);
-}
-
-[data-fuaran-node-id='ds-brand-tagline'] .fuaran-markdown p {
-  margin: 0;
-}
-
 @media (max-width: 560px) {
-  [data-fuaran-node-id='ds-brand-tagline'] {
-    display: none;
-  }
-
   /* On a phone the badge is its lock: the words stay for a screen reader. */
   [data-fuaran-node-id='ds-egress-badge'] > .fuaran-badge {
     box-sizing: border-box;
@@ -141,22 +71,10 @@ img[data-fuaran-node-id='ds-brand-mark'],
   }
 }
 
-[data-fuaran-node-id='ds-theme-toggle'] {
-  flex: none;
-  border: 0;
-  font-size: 1.05rem;
-}
-
+/* The gallery's toggle takes its accent and the gallery's corner. */
 [data-fuaran-node-id='ds-theme-toggle'] > .fuaran-button {
-  width: 2.75rem;
-  height: 2.75rem;
-  border: var(--ds-border);
   border-radius: var(--ds-radius-md);
-  background: var(--fuaran-color-elevated, #fff);
   color: var(--ds-accent);
-  font-family: inherit;
-  font-size: 1.05rem;
-  font-weight: 400;
 }
 
 /* An outlined section is bordered on its wrapper and again on the section inside
@@ -477,13 +395,6 @@ img[data-fuaran-node-id='ds-brand-mark'],
 
 [data-px~='ls-steps'] .fuaran-form-help {
   grid-column: 2;
-}
-
-/* A segmented control's track and dividers follow the palette in both themes;
-   the renderer's own fallbacks are light greys. */
-:root {
-  --fuaran-segmented-bg: var(--fuaran-color-panel, #eae3d3);
-  --fuaran-segmented-divider-color: var(--fuaran-color-border, #e2e2e8);
 }
 
 /* An editable cell's input keeps inside its cell at any width. */

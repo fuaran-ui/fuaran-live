@@ -40,11 +40,6 @@ let fetchTextUncached (url: string) (onText: string -> unit) (onErr: string -> u
 [<Emit("(function(){ try { if (!navigator.clipboard) return false; navigator.clipboard.writeText($0); return true; } catch(e){ return false; } })()")>]
 let writeClipboard (text: string) : bool = jsNative
 
-/// Toggle the chrome-token class on <html>, so the page background outside the
-/// max-width shell darkens too; rendered trees re-colour via the theme style.
-[<Emit("(function(){ try { document.documentElement.classList.toggle('ds-dark', $0); } catch(e){} })()")>]
-let applyDarkClass (dark: bool) : unit = jsNative
-
 /// The fixed timestamp every hash chain on the site is written with, so a chain
 /// is content-addressed – a pure function of prev-hash + sequence + actor + op.
 /// Replaying the same ops reproduces the same hashes, which is what makes an

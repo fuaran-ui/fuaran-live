@@ -4,8 +4,9 @@ module Fuaran.Live.App
 //  fuaran-live (F#) – browser entry. The entirely-F#/Fable rebuild (Phase 326),
 //  unified into one conversation surface (Phase 328).
 //
-//  The whole playground is F#/Fable, no TypeScript shell: the Elmish loop owns
-//  the BYOK closed loop and the chrome + panes render through the F#
+//  The whole playground is F#/Fable, no TypeScript shell: the page is one
+//  `Fuaran.MVU` component (pure `update`, effects and resources as values run
+//  by its interpreter) whose view is ONE tree, drawn through the F#
 //  `Fuaran.UI.Renderer` – the same renderer that draws the emitted tree. "Built
 //  entirely in the language it promotes."
 //
@@ -24,18 +25,18 @@ module Fuaran.Live.App
 open Fable.Core
 open Fable.Core.JsInterop
 open Browser
-open Elmish
-open Elmish.React
-open Feliz
 open Fuaran.MVU
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.UI.OpStream.Abstractions
 open Fuaran.Live.Ports
 
 module UiNode = Fuaran.UI.Node
+
+/// The page's view as `Fuaran.UI.MVU` draws it. (Named, not opened: the page
+/// has a `Live` child module of its own.)
+type private TreeView<'msg> = Fuaran.UI.MVU.TreeView<'msg>
 
 module Elc = Fuaran.UI.OpStream.Abstractions.Elicitation
 
@@ -68,6 +69,33 @@ type WorkspaceTab =
   | Conversation
   | Editor
 
+/// Where a run's provider comes from: the keyless scripted demo, made fresh
+/// for each run so its script starts from its first turn, or the selected
+/// provider, by id.
+[<RequireQualifiedAccess>]
+type AgentSource =
+  | Scripted
+  | Provider of providerId: string
+
+/// One run of the self-debug loop, as data (Phase 2078): what it starts from.
+/// The loop is a resource held while the run is in flight, and this is its
+/// description, held by the model so it stays the same value for the run's
+/// life. Compared by reference: no two runs are the same run.
+[<ReferenceEquality>]
+type AgentRun =
+  {
+    Source: AgentSource
+    Session: Session.SessionState
+    Panels: Panels.PanelStore
+    /// The accumulated context a resumed run carries (`[]` for a fresh one).
+    PriorMessages: AgentMessage list
+    Prompt: string
+    ModelId: string
+    /// Appended to the agent system prompt for this run only (`""` for an
+    /// ordinary Send). Phase 715 states the human's navigator edits with it.
+    SystemSuffix: string
+  }
+
 type Model =
   {
     Session: Session.SessionState
@@ -79,7 +107,8 @@ type Model =
     Live: Live.Model
     ProviderId: string
     KeyPresent: bool
-    AgentRunning: bool
+    /// The run in flight, if any: its loop runs while this is `Some`.
+    Agent: AgentRun option
     Error: ChatError option
     Model: string
     Dark: bool
@@ -303,56 +332,6 @@ let private pendingAskResolve: (string -> unit) option ref = ref None
 [<Literal>]
 let private AgentMaxTokensPerCall = 4096
 
-/// Start the unified self-debug loop as an Elmish effect: each timeline entry +
-/// session advance + completion dispatches back into the model, so the loop
-/// streams into the UI as it runs. `priorMessages` resumes a halted run with its
-/// accumulated context. The loop itself is the injected-ports core in `Agent.fs`;
-/// this only wires its sinks to `dispatch`. The budget is the hidden backstop
-/// (`Agent.defaultBudget`), not a user control.
-let private startAgentCmd
-  (provider: IAgenticProvider)
-  (session: Session.SessionState)
-  (panels: Panels.PanelStore)
-  (priorMessages: AgentMessage list)
-  (prompt: string)
-  (model: string)
-  // Appended to the agent system prompt for this run only (`""` for an ordinary
-  // Send). Phase 715 uses it to state the human's navigator edits as
-  // constraints; the seam itself is the loop's own and predates that.
-  (systemSuffix: string)
-  : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    agentAbort.Value <- false
-
-    let deps: Agent.AgentLoopDeps =
-      { Provider = provider
-        Dom = domReader
-        Model = model
-        MaxTokens = AgentMaxTokensPerCall
-        Budget = Agent.defaultBudget
-        Emit = fun e -> dispatch (AgentEmit e)
-        OnSession = fun s -> dispatch (AgentSession s)
-        OnPanels = fun p -> dispatch (AgentPanels p)
-        ShouldAbort = fun () -> agentAbort.Value
-        WaitForPaint = Agent.waitForPaint
-        Now = Agent.nowMs
-        SystemSuffix = systemSuffix
-        // The askUser seam: suspend the loop on a continuation, mount the ask
-        // row (AskOpened), and resume when the row resolves (AskResolved →
-        // the stored continuation fires with the outcome wire).
-        AskUser =
-          fun envelopeWire ->
-            Async.FromContinuations(fun (ok, _, _) ->
-              pendingAskResolve.Value <- Some ok
-              dispatch (AskOpened envelopeWire)) }
-
-    Async.StartImmediate(
-      async {
-        let! result = Agent.runAgentLoop session panels priorMessages prompt deps
-        dispatch (AgentDone result)
-      }
-    ))
-
 // ─── client-only developer-content enhancers (Phase 294) ─────────────────────
 //
 // `CodeBlock` and `Math` render deterministic markup; their interactive layer
@@ -376,28 +355,7 @@ let private startAgentCmd
 })($0)""")>]
 let private codeTextForClick (ev: obj) : string = jsNative
 
-/// One delegated document click listener that copies any CodeBlock's source
-/// through the clipboard effect. Registered once at boot, so every CodeBlock in
-/// the app (the Output box, an emitted code sample) has a working copy button.
-let private copyEnhanceCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ ->
-    Browser.Dom.document.addEventListener (
-      "click",
-      fun ev ->
-        let text = codeTextForClick (box ev)
-
-        if not (isNull (box text)) then
-          effects.WriteToClipboard text
-    ))
-
-// ─── the navigator host seam (Phase 3185) ────────────────────────────────────
-//
-// The navigator's views are pure `Node` trees with MVU-shaped state: a model,
-// messages, a pure update and effects as values. This shell is their runtime.
-// It holds each model, wraps each message, runs each effect as a `Cmd` after
-// the frame that drew it, and draws each view through the one helper below,
-// the same renderer route the panel and intro trees take. Nothing else in the
-// shell renders a navigator view.
+// ─── the page's link policy ─────────────────────────────────────────────────
 
 // The showcase (the demo gallery) is a separate site entry / origin. Use a
 // build-time VITE_SHOWCASE_ORIGIN when set (two-origin production), else fall
@@ -432,196 +390,143 @@ let private pageEgress: Sanitize.EgressPolicy =
   | Some host -> link host docs
   | None -> docs
 
-/// Draw one of the page's own views inside this Feliz shell, its messages going
-/// to `dispatch`, under the page's link policy. Never a model's tree.
-let private drawNode (dispatch: 'Msg -> unit) (node: Node<'Msg>) : ReactElement =
-  ModelTree.draw pageEgress dispatch node |> Rendered.toReact
-
-/// Run a navigator DOM effect after React's synchronous commit (a macrotask,
-/// for the reason `mathEnhanceCmd` gives below), so it sees the frame it
-/// follows.
-let private afterPaint (effect: unit -> unit) : Cmd<'Msg> =
-  Cmd.ofEffect (fun _ -> window.setTimeout (effect, 0) |> ignore)
-
-// ─── the child-component host seam (Phase 2078) ──────────────────────────────
+// ─── effects and resources, as values (Phase 2078) ───────────────────────────
 //
-// The playground's features are `Fuaran.MVU` components: each child module has
-// its own model, messages, a pure `update` returning steps, a `handle` that
-// interprets its effects, and resources for its long-lived subscriptions. This
-// Elmish shell hosts them the way the MVU runtime does, so the shell that
-// replaces it takes each child unchanged: a child's message is wrapped, its
-// effect is either an up-call the page binds to a page message (`Then`) or the
-// child's own interpreted effect (`Do`), a follow-up is processed in the same
-// update, and its resources run while its model lists them.
+// The page is a `Fuaran.MVU` component. Its `update` is pure: what it asks the
+// world to do is an `Effect` value, performed by the page's interpreter (at the
+// end of this file); what it listens to while the model wants it is a
+// `Resource`, started and stopped by the runtime as the model's list changes.
+// Each child component's effects and resources are carried under its own case,
+// and the child's own `handle` / `startResource` performs them.
 
-/// Every effect performed here is handed the same placement: this shell keeps
-/// no step log, so nothing keys on it.
-let private placement: Placement = { Sequence = 0L; Position = 0 }
+/// A page DOM effect that runs after the frame its step draws, so it sees that
+/// frame.
+[<RequireQualifiedAccess>]
+type Paint =
+  /// The Source card keeps its highlight in view.
+  | RevealHighlight
+  /// The Editor re-applies the preview outline on the focused node.
+  | HighlightFocus of Navigator.Model * Session.SessionState
+  /// The transcript catches up with its newest row.
+  | FollowTranscript
 
-/// Perform one interpreted effect as a command.
-let private perform (handled: Handled<Msg>) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    match handled.Perform placement with
-    | Reply run -> run (fun _ msg -> dispatch msg)
-    | Signal run -> run ())
+/// Compared by reference: the runtime compares effects only to judge a parked
+/// step stale, and the page parks none (every decision is allow), while a
+/// session, a tree and an open ask carry no equality of their own.
+[<RequireQualifiedAccess; ReferenceEquality>]
+type Effect =
+  // A child's own effects, performed by the child's `handle`.
+  | Live of Live.Effect
+  | Pair of Pair.Effect
+  | Compare of Compare.Effect
+  | Stats of RunStats.Effect
+  | Parity of HostPreview.Parity.Effect
+  | HostView of HostPreview.Effect
+  /// Empty the running app's state scope (a run starts, or stops).
+  | ResetRunScope
+  | ApplyTheme of dark: bool
+  | PersistDark of dark: bool
+  /// Hand a typed key to the provider's in-tab key store. The one value that
+  /// carries a key: the runtime keeps no record of steps, messages or refusals
+  /// (see `pageHost`), and nothing prints an effect.
+  | StoreKey of providerId: string * key: string
+  /// Copy the tree's share link and write it into the address bar.
+  | Share of Node<obj>
+  /// Upgrade `Math` source to rendered equations, after the frame.
+  | MathEnhance
+  /// Send a present→audience delta over every open live-drive channel.
+  | PresentDelta of LiveDriveMessage list
+  /// Seed a freshly opened ask's scoped store, then redraw its row.
+  | AskSeed of Ask.AskRecord
+  /// An ask's clock: tick it in a second.
+  | AskTick of elicitationId: string * epoch: int
+  /// Gate an ask's answer through its decoder.
+  | AskGate of Ask.AskRecord
+  /// Resume the suspended loop with a Declined outcome for an envelope the page
+  /// could not decode.
+  | DeclineUndecodedAsk
+  /// Resume the suspended loop with an answer's outcome wire.
+  | AnswerAsk of outcomeWire: string
+  /// Raise the loop's abort flag; a pending question is declined so the loop
+  /// can wake and halt.
+  | Abort of pendingAsk: string option
+  | Copy of text: string
+  | DownloadLog of Session.SessionState
+  /// Send a corpus contribution (only ever after its consent).
+  | Contribute of Contribute.Meta * Session.SessionState
+  | AfterPaint of Paint
 
-/// A child's steps in the page's terms: `up` binds the child's up-calls to page
-/// messages, and every other effect is the child's own, interpreted by `handle`.
+[<RequireQualifiedAccess>]
+type Resource =
+  // A child's own resources, started by the child's `startResource`.
+  | Voice of Voice.Resource
+  | Live of Live.Resource
+  | Pair of Pair.Resource
+  | Parity of HostPreview.Parity.Resource
+  /// The self-debug loop of the run in flight.
+  | Agent of AgentRun
+  /// A live panel's scope: a write there redraws the page.
+  | PanelWatch of panelId: string
+  /// An open ask's scoped store: a write there redraws its row.
+  | AskWatch of elicitationId: string
+  /// Run mode's clicks on the running app.
+  | RunClicks
+  /// The working copy button of every CodeBlock on the page.
+  | CopyEnhance
+
+/// A child's steps in the page's terms: `up` binds a child's up-call to a page
+/// message (`Then`), and every other effect is the child's own (`fx`).
 let private lift
   (wrap: 'cmsg -> Msg)
-  (handle: 'ceffect -> Handled<'cmsg>)
+  (fx: 'ceffect -> Effect)
   (up: 'ceffect -> Msg option)
   (steps: Step<'cmsg, 'ceffect> list)
-  : Step<Msg, Handled<Msg>> list =
+  : Step<Msg, Effect> list =
   steps
   |> List.map (
     Step.bind wrap (fun effect ->
       match up effect with
       | Some msg -> Then msg
-      | None -> Do(Handled.mapMsg wrap (handle effect)))
+      | None -> Do(fx effect))
   )
 
 /// A child that binds no up-call.
 let private noUp (_: 'ceffect) : Msg option = None
 
-/// One child's resources in the page's terms, each keyed under the child's own
-/// key and started on demand.
-let private childResources
-  (key: string)
-  (wrap: 'cmsg -> Msg)
-  (start: 'resource -> Started<'cmsg>)
-  (resources: Map<ResourceKey, 'resource>)
-  : (ResourceKey * (unit -> Started<Msg>)) list =
-  resources
-  |> Map.toList
-  |> List.map (fun (k, r) -> ResourceKey.prefix key k, (fun () -> Started.mapMsg wrap (start r)))
+/// An ask's effect in the page's terms: its resolution is a page message.
+let private askStep (effect: Ask.Effect) : Step<Msg, Effect> =
+  match effect with
+  | Ask.Effect.Resolve(id, outcome) -> Then(AskResolved(id, outcome))
+  | Ask.Effect.ScheduleTick(id, epoch) -> Do(Effect.AskTick(id, epoch))
+  | Ask.Effect.Gate record -> Do(Effect.AskGate record)
 
-/// Every resource the children list now.
-let private resourcesOf (model: Model) : Map<ResourceKey, unit -> Started<Msg>> =
-  [ yield! childResources "voice" VoicePane Voice.startResource (Voice.resources model.Voice)
-    yield! childResources "live" LivePane Live.startResource (Live.resources model.Live)
-    yield! childResources "pair" PairPane Pair.startResource (Pair.resources model.Pair)
+/// What the page listens to while its model wants it: each child's resources
+/// under the child's key, and the page's own.
+let private resources (model: Model) : Map<ResourceKey, Resource> =
+  [ yield!
+      Component.prefixResources "voice" Resource.Voice (Voice.resources model.Voice)
+      |> Map.toList
     yield!
-      childResources "parity" ParityPane HostPreview.Parity.startResource (HostPreview.Parity.resources model.Parity)
-    // Each live panel's scope: a write there redraws the page, so the panel
-    // shows it (Phase 2078: was the panel row's own subscription).
-    for panelId in model.Panels.Order ->
-      ResourceKey.named "panel" panelId,
-      fun () ->
-        { Invocation =
-            { Kind = "panel/watch"
-              Args = None
-              Destination = Local }
-          Start =
-            fun emit ->
-              let stop =
-                (StateStore.forScope (Panels.scopeId panelId))
-                  .Subscribe(fun () -> emit "written" (PanelWritten panelId))
-
-              { new System.IDisposable with
-                  member _.Dispose() = stop () } } ]
+      Component.prefixResources "live" Resource.Live (Live.resources model.Live)
+      |> Map.toList
+    yield!
+      Component.prefixResources "pair" Resource.Pair (Pair.resources model.Pair)
+      |> Map.toList
+    yield!
+      Component.prefixResources "parity" Resource.Parity (HostPreview.Parity.resources model.Parity)
+      |> Map.toList
+    match model.Agent with
+    | Some run -> yield ResourceKey.named "agent" (string model.Stats.RunEpoch), Resource.Agent run
+    | None -> ()
+    for panelId in model.Panels.Order do
+      yield ResourceKey.named "panel" panelId, Resource.PanelWatch panelId
+    for KeyValue(id, record) in model.Asks do
+      if record.Outcome.IsNone then
+        yield ResourceKey.named "ask" id, Resource.AskWatch id
+    if model.Run.IsSome then
+      yield ResourceKey.constant "run-clicks", Resource.RunClicks
+    yield ResourceKey.constant "copy-enhance", Resource.CopyEnhance ]
   |> Map.ofList
-
-/// Push a present→audience delta over every open live-drive channel – the
-/// same-machine audience window's and the paired device's – by asking each
-/// child to send it (a no-op for a child whose channel is closed). One command,
-/// and none when there is nothing to send.
-let private presentDeltaCmd (msgs: LiveDriveMessage list) : Cmd<Msg> =
-  if List.isEmpty msgs then
-    Cmd.none
-  else
-    Cmd.ofEffect (fun dispatch ->
-      [ Handled.mapMsg LivePane (Live.handle (Live.Effect.Send msgs))
-        Handled.mapMsg PairPane (Pair.handle (Pair.Effect.Send msgs)) ]
-      |> List.iter (fun handled ->
-        match handled.Perform placement with
-        | Reply run -> run (fun _ msg -> dispatch msg)
-        | Signal run -> run ()))
-
-/// The resources running now, and what stops each: effect state, held here
-/// because a running subscription is something the page must be able to stop.
-let private runningResources: Map<ResourceKey, System.IDisposable> ref =
-  ref Map.empty
-
-/// Bring the running resources in line with what the children list: stop each
-/// one no longer listed, start each one newly listed.
-let private reconcileCmd (wanted: Map<ResourceKey, unit -> Started<Msg>>) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let running = runningResources.Value
-
-    for KeyValue(key, stop) in running do
-      if not (wanted.ContainsKey key) then
-        stop.Dispose()
-
-    let kept = running |> Map.filter (fun key _ -> wanted.ContainsKey key)
-
-    runningResources.Value <-
-      wanted
-      |> Map.fold
-        (fun acc key start ->
-          if Map.containsKey key acc then
-            acc
-          else
-            Map.add key ((start ()).Start(fun _ msg -> dispatch msg)) acc)
-        kept)
-
-/// The keys of the resources a model lists.
-let private resourceKeys (model: Model) : Set<ResourceKey> =
-  resourcesOf model |> Map.keys |> Set.ofSeq
-
-/// The listeners on each held ask's scoped store, by elicitation id: effect
-/// state, held here rather than in the model because a listener is a function
-/// the page must call to stop listening.
-let private askWatchers: Map<string, unit -> unit> ref = ref Map.empty
-
-let private askUnwatch (elicitationId: string) : unit =
-  match Map.tryFind elicitationId askWatchers.Value with
-  | Some stop ->
-    stop ()
-    askWatchers.Value <- Map.remove elicitationId askWatchers.Value
-  | None -> ()
-
-let private askUnwatchAll () : unit =
-  askWatchers.Value |> Map.iter (fun _ stop -> stop ())
-  askWatchers.Value <- Map.empty
-
-/// Open an ask's scoped store: seed its declared default, then redraw the row
-/// on every write into it (the write-back liveness).
-let private askOpenCmd (record: Ask.AskRecord) : Cmd<Msg> =
-  Cmd.ofEffect (fun dispatch ->
-    let id = record.Envelope.ElicitationId
-    Ask.seed record
-    askUnwatch id
-    let stop = Ask.watch id (fun () -> dispatch (AskPane(Ask.Msg.Written id)))
-    askWatchers.Value <- Map.add id stop askWatchers.Value
-    dispatch (AskPane(Ask.Msg.Written id)))
-
-/// Run an ask row's effects.
-let private askEffectsCmd (effects: Ask.Effect list) : Cmd<Msg> =
-  let run (effect: Ask.Effect) : Cmd<Msg> =
-    match effect with
-    | Ask.Effect.Resolve(id, outcome) -> Cmd.ofMsg (AskResolved(id, outcome))
-    | Ask.Effect.ScheduleTick(id, epoch) ->
-      Cmd.ofEffect (fun dispatch ->
-        window.setTimeout ((fun () -> dispatch (AskPane(Ask.Msg.Tick(id, epoch)))), 1000)
-        |> ignore)
-    | Ask.Effect.Gate record ->
-      Cmd.ofEffect (fun dispatch ->
-        let id = record.Envelope.ElicitationId
-
-        match Ask.gate record with
-        | Ok outcome -> dispatch (AskResolved(id, outcome))
-        | Error e -> dispatch (AskPane(Ask.Msg.Refused(id, e))))
-
-  effects |> List.map run |> Cmd.batch
-
-/// A KaTeX enhancement pass – upgrades the deterministic `Math` source fallback
-/// to rendered math (idempotent, guarded). A macrotask (`setTimeout 0`) defers
-/// past React's synchronous commit so the freshly-rendered tree is in the DOM;
-/// unlike `requestAnimationFrame` it still fires in a backgrounded tab. Scheduled
-/// after a tree change.
-let private mathEnhanceCmd: Cmd<Msg> =
-  Cmd.ofEffect (fun _ -> window.setTimeout ((fun () -> MathEnhance.enhanceDocument ()), 0) |> ignore)
 
 /// This tab's current URL fragment, used only to decide whether a deep link
 /// asked for a particular surface. Read once at boot; no listener — arriving at
@@ -635,7 +540,7 @@ let private fullTree (session: Session.SessionState) : LiveDriveMessage list =
   | Some _ -> [ LiveDriveMessage.FullTree(Session.treeJson session) ]
   | None -> []
 
-let private withSession (broadcast: bool) (nextSession: Session.SessionState) (model: Model) : Model * Cmd<Msg> =
+let private withSession (broadcast: bool) (nextSession: Session.SessionState) (model: Model) : Model * Effect list =
   let delta =
     if broadcast && (model.Live.Presenting || Pair.connected model.Pair) then
       Live.liveDriveDelta model.Session nextSession
@@ -645,9 +550,17 @@ let private withSession (broadcast: bool) (nextSession: Session.SessionState) (m
   { model with
       Session = nextSession
       Run = None },
-  Cmd.batch [ mathEnhanceCmd; presentDeltaCmd delta ]
+  Effect.MathEnhance
+  :: (if List.isEmpty delta then
+        []
+      else
+        [ Effect.PresentDelta delta ])
 
-let private initial () : Model * Cmd<Msg> =
+/// The first model, and the effects that boot it: the theme on the document
+/// root before the first paint, and an equation pass in case a permalink
+/// restored a tree carrying one. (A join link's answerer, an audience window's
+/// channel and the copy buttons are resources the first model lists.)
+let private init () : Model * Step<Msg, Effect> list =
   // Restore a shared creation from the URL fragment on load (client-only – the
   // link IS the data). A fresh session otherwise, surfacing any permalink
   // decode/validator refusal in `Error`.
@@ -676,7 +589,7 @@ let private initial () : Model * Cmd<Msg> =
     Live = Live.init (Live.isAudience ())
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
-    AgentRunning = false
+    Agent = None
     Error = permalinkError
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = Brand.initialDark ()
@@ -711,27 +624,13 @@ let private initial () : Model * Cmd<Msg> =
     Contribute = Contribute.empty
     PatternBank = PatternBank.init
     Tools = Disclosure.init },
-  // Register the client-only enhancers once; run an initial KaTeX pass in case a
-  // permalink restored a tree carrying an equation. (An audience window's
-  // subscription and a join link's answerer are resources `init` starts.)
-  Cmd.batch
-    [ copyEnhanceCmd
-      mathEnhanceCmd
-      Cmd.ofEffect (fun _ ->
-        let dark = Brand.initialDark ()
-        ThemeMount.applyTheme dark (Brand.theme dark)) ]
-
-/// The first model, with the resources it already lists running (an audience
-/// window's subscription, a join link's answerer).
-let private init () : Model * Cmd<Msg> =
-  let model, cmd = initial ()
-  model, Cmd.batch [ reconcileCmd (resourcesOf model); cmd ]
+  [ Do(Effect.ApplyTheme(Brand.initialDark ())); Do Effect.MathEnhance ]
 
 // ─── update – the unified loop ───────────────────────────────────────────────
 
-let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
+let rec private update (msg: Msg) (model: Model) : Model * Effect list =
   match msg with
-  | SetPrompt p -> { model with Prompt = p }, Cmd.none
+  | SetPrompt p -> { model with Prompt = p }, []
   // ── run mode ──────────────────────────────────────────────────────────────
   //
   // Entering Run starts a fresh program from the session's current tree;
@@ -743,40 +642,38 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   // so nothing a run's controls wrote reaches the next one.
   | ToggleRun ->
     match model.Run, model.Session.Tree with
-    | Some _, _ -> { model with Run = None }, Cmd.ofEffect (fun _ -> RunMode.resetScope ())
-    | None, None -> model, Cmd.none
+    | Some _, _ -> { model with Run = None }, [ Effect.ResetRunScope ]
+    | None, None -> model, []
     | None, Some tree ->
       { model with
           Run = Some(RunMode.start RunMode.consoleDenialSink tree) },
-      Cmd.ofEffect (fun _ -> RunMode.resetScope ())
+      [ Effect.ResetRunScope ]
   | RunInteract nodeId ->
     match model.Run with
-    | None -> model, Cmd.none
+    | None -> model, []
     | Some run ->
       { model with
           Run = Some(RunMode.step run nodeId "click") },
-      Cmd.none
+      []
   | ToggleTheme ->
     let dark = not model.Dark
 
-    { model with Dark = dark },
-    Cmd.ofEffect (fun _ ->
-      Brand.persistDark dark
-      ThemeMount.applyTheme dark (Brand.theme dark))
+    { model with Dark = dark }, [ Effect.PersistDark dark; Effect.ApplyTheme dark ]
   | VoicePane msg ->
     let voice, steps = Voice.update msg model.Voice
 
+    // Both of the voice child's effects are up-calls: the prompt and the error
+    // line are the page's.
     follow
       { model with Voice = voice }
-      (lift
-        VoicePane
-        Voice.handle
-        (function
-        | Voice.Effect.Prompt prompt -> Some(SetPrompt prompt)
-        | Voice.Effect.Error error ->
-          Some(ReportError(error |> Option.map (fun message -> { Source = "voice"; Message = message }))))
-        steps)
-  | ReportError error -> { model with Error = error }, Cmd.none
+      (steps
+       |> List.map (
+         Step.bind VoicePane (function
+           | Voice.Effect.Prompt prompt -> Then(SetPrompt prompt)
+           | Voice.Effect.Error error ->
+             Then(ReportError(error |> Option.map (fun message -> { Source = "voice"; Message = message }))))
+       ))
+  | ReportError error -> { model with Error = error }, []
   | LivePane msg ->
     let live, steps = Live.update msg model.Live
 
@@ -784,7 +681,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       { model with Live = live }
       (lift
         LivePane
-        Live.handle
+        Effect.Live
         (function
         | Live.Effect.Received m -> Some(LiveReceive m)
         | Live.Effect.Sync -> Some(LivePane(Live.Msg.Send(fullTree model.Session)))
@@ -800,7 +697,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
     match Session.ingest model.Session payload with
     | Session.Ingested(_, next) -> withSession false next model
-    | Session.IngestFailed _ -> model, Cmd.none
+    | Session.IngestFailed _ -> model, []
   | PairPane msg ->
     let pair, steps = Pair.update msg model.Pair
 
@@ -808,7 +705,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       { model with Pair = pair }
       (lift
         PairPane
-        Pair.handle
+        Effect.Pair
         (function
         | Pair.Effect.Received m -> Some(LiveReceive m)
         | Pair.Effect.Sync -> Some(PairPane(Pair.Msg.Send(fullTree model.Session)))
@@ -818,20 +715,18 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     // Loading an example re-points the parity pane at the session tree (a
     // previously picked corpus fixture would otherwise keep overriding it).
     let nextSession = Session.rebase tree model.Session
-    let nextModel, sessionCmd = withSession true nextSession { model with Error = None }
 
-    let nextModel, parityCmd =
+    let nextModel, sessionEffects =
+      withSession true nextSession { model with Error = None }
+
+    let nextModel, parityEffects =
       update (ParityPane HostPreview.Parity.Msg.Reset) nextModel
 
-    nextModel, Cmd.batch [ parityCmd; sessionCmd ]
+    nextModel, parityEffects @ sessionEffects
   | Share ->
     match model.Session.Tree with
-    | Some tree ->
-      model,
-      Cmd.ofEffect (fun _ ->
-        effects.WriteToClipboard(Permalink.shareUrl tree)
-        Permalink.writeToHash tree)
-    | None -> model, Cmd.none
+    | Some tree -> model, [ Effect.Share tree ]
+    | None -> model, []
   | ComparePane msg ->
     let compare, steps = Compare.update msg model.Compare
 
@@ -845,7 +740,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
             | _ -> model.Error }
       (lift
         ComparePane
-        Compare.handle
+        Effect.Compare
         (function
         | Compare.Effect.Requested when model.Prompt.Trim() <> "" && model.KeyPresent ->
           Some(ComparePane(Compare.Msg.Start(providerFor model.ProviderId, model.Model, model.Prompt)))
@@ -854,10 +749,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   | SetKey k ->
     let providerId = model.ProviderId
 
-    { model with KeyPresent = (k <> "") }, Cmd.ofEffect (fun _ -> (keyStoreFor providerId).Set k)
+    { model with KeyPresent = (k <> "") }, [ Effect.StoreKey(providerId, k) ]
   | SelectProvider id ->
     if id = model.ProviderId then
-      model, Cmd.none
+      model, []
     else
       let desc = Byok.descriptorFor id
 
@@ -866,7 +761,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Model = desc.DefaultModel
           KeyPresent = (keyStoreFor desc.Id).Has()
           Error = None },
-      Cmd.none
+      []
   | ClearConversation ->
     let cleared =
       { model with
@@ -884,10 +779,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           Parity = HostPreview.Parity.init
           PanelChecks = Map.empty }
 
-    // A cleared conversation holds no asks, so nothing listens to their stores;
-    // their clocks stop on the epoch the clear moved.
-    let next, cmd = withSession true Session.empty cleared
-    next, Cmd.batch [ cmd; Cmd.ofEffect (fun _ -> askUnwatchAll ()) ]
+    // A cleared conversation holds no asks, so nothing listens to their stores
+    // (their watch resources leave with them); their clocks stop on the epoch
+    // the clear moved.
+    withSession true Session.empty cleared
   | AgentEmit e ->
     // Append the entry to the streamed transcript; a model call's usage feeds
     // the run counters, priced at the model in effect for that call, so a
@@ -902,7 +797,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
         { model with
             Stats =
-              RunStats.update model.AgentRunning (RunStats.Msg.Called(iteration, tIn, tOut, model.Model)) model.Stats
+              RunStats.update model.Agent.IsSome (RunStats.Msg.Called(iteration, tIn, tOut, model.Model)) model.Stats
               |> fst }
       | _ -> model
 
@@ -911,7 +806,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
         // Streamed while the Editor tab was up (a background run, or a refine
         // the visitor tabbed away from) – light the Conversation tab's dot.
         ConvUnseen = model.ConvUnseen || model.WorkspaceTab = WorkspaceTab.Editor },
-    Cmd.none
+    []
   | NavigatorEdit s
   | AgentSession s -> withSession true s model
   | SiteAction action ->
@@ -923,25 +818,31 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     if stepped.SessionChanged then
       withSession true stepped.Session { model with Site = stepped.Site }
     else
-      { model with Site = stepped.Site }, Cmd.none
+      { model with Site = stepped.Site }, []
   | AgentPanels store ->
     // A panel-turn emission advanced the panel store – the transcript's live
     // panel rows re-render from it. A panel may carry Math; re-enhance.
-    { model with Panels = store }, mathEnhanceCmd
+    { model with Panels = store }, [ Effect.MathEnhance ]
   | DemoSend ->
     // The keyless scripted demo (Phase 466): a canned provider drives the REAL
     // loop, streaming a progress panel + a growing findings table into the
     // transcript. No key, no network – a fresh provider per run so the script
     // starts from its first turn every time.
-    if model.AgentRunning then
-      model, Cmd.none
+    if model.Agent.IsSome then
+      model, []
     else
       beginRun
-        (startAgentCmd (Demo.createProvider ()) model.Session model.Panels [] Demo.prompt "scripted-demo" "")
+        { Source = AgentSource.Scripted
+          Session = model.Session
+          Panels = model.Panels
+          PriorMessages = []
+          Prompt = Demo.prompt
+          ModelId = "scripted-demo"
+          SystemSuffix = "" }
         model
   | AgentDone result ->
     { model with
-        AgentRunning = false
+        Agent = None
         AgentMessages = result.FinalMessages
         RefineBaseline =
           (match result.ProviderError with
@@ -954,7 +855,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
               { Source = "agent"
                 Message = e.Message }
           | None -> model.Error },
-    Cmd.none
+    []
   | AskOpened envelopeWire ->
     // The loop already decode-gated the envelope; a failure here is unreachable
     // in practice, but resolve-with-Declined keeps the loop suspension safe.
@@ -962,22 +863,12 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
      | Ok env ->
        let record = Ask.opened env envelopeWire
 
-       { model with
-           Asks = Map.add env.ElicitationId record model.Asks },
-       Cmd.batch [ askOpenCmd record; askEffectsCmd (Ask.start model.Stats.RunEpoch record) ]
-     | Error _ ->
-       model,
-       Cmd.ofEffect (fun _ ->
-         match pendingAskResolve.Value with
-         | Some resolve ->
-           pendingAskResolve.Value <- None
-
-           resolve (
-             Elc.encodeOutcome
-               { ElicitationId = "unknown"
-                 Outcome = ElicitationOutcome.Declined }
-           )
-         | None -> ()))
+       follow
+         { model with
+             Asks = Map.add env.ElicitationId record model.Asks }
+         (Do(Effect.AskSeed record)
+          :: List.map askStep (Ask.start model.Stats.RunEpoch record))
+     | Error _ -> model, [ Effect.DeclineUndecodedAsk ])
   | AskResolved(elicitationId, outcome) ->
     match Map.tryFind elicitationId model.Asks with
     | Some record when record.Outcome.IsNone ->
@@ -994,16 +885,10 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
                   Outcome = Some(Ask.outcomeKindName outcome, wire) }
               model.Asks },
       // Fire the stored continuation – the suspended loop resumes with the
-      // typed outcome as the askUser tool result.
-      Cmd.ofEffect (fun _ ->
-        askUnwatch elicitationId
-
-        match pendingAskResolve.Value with
-        | Some resolve ->
-          pendingAskResolve.Value <- None
-          resolve wire
-        | None -> ())
-    | _ -> model, Cmd.none
+      // typed outcome as the askUser tool result. The ask's watch leaves with
+      // its open state.
+      [ Effect.AnswerAsk wire ]
+    | _ -> model, []
   | StopAgent ->
     // A Stop while a question is pending resolves it as Declined, so the
     // suspended loop can wake, observe the abort flag, and halt cleanly.
@@ -1012,50 +897,39 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       |> Map.toList
       |> List.tryPick (fun (id, r) -> if r.Outcome.IsNone then Some id else None)
 
-    model,
-    Cmd.ofEffect (fun dispatch ->
-      agentAbort.Value <- true
-
-      match pendingAsk with
-      | Some id when pendingAskResolve.Value.IsSome -> dispatch (AskResolved(id, ElicitationOutcome.Declined))
-      | _ -> ())
+    model, [ Effect.Abort pendingAsk ]
   | AskPane msg ->
     let asks, effects = Ask.update model.Stats.RunEpoch msg model.Asks
-    { model with Asks = asks }, askEffectsCmd effects
+    follow { model with Asks = asks } (List.map askStep effects)
   | Stats msg ->
-    let stats, steps = RunStats.update model.AgentRunning msg model.Stats
+    let stats, steps = RunStats.update model.Agent.IsSome msg model.Stats
 
     follow
       { model with Stats = stats }
       (lift
         Stats
-        RunStats.handle
+        Effect.Stats
         (function
         | RunStats.Effect.Stop -> Some StopAgent
         | _ -> None)
         steps)
-  | SourceCard(ProjectionSync.Msg.Select t) -> { model with OutputTab = t }, Cmd.none
-  | SourceCard(ProjectionSync.Msg.Copy text) -> model, Cmd.ofEffect (fun _ -> effects.WriteToClipboard text)
+  | SourceCard(ProjectionSync.Msg.Select t) -> { model with OutputTab = t }, []
+  | SourceCard(ProjectionSync.Msg.Copy text) -> model, [ Effect.Copy text ]
   | Nav msg ->
     let next, effects = Navigator.update model.Session msg model.Nav
 
-    let model, cmds =
-      effects
-      |> List.fold
-        (fun (m, cmds) effect ->
-          match effect with
-          | Navigator.Effect.Edited session ->
-            let m, cmd = update (NavigatorEdit session) m
-            m, cmd :: cmds
-          | Navigator.Effect.Site siteMsg ->
-            let m, cmd = update (SiteUi siteMsg) m
-            m, cmd :: cmds
-          | Navigator.Effect.DownloadLog ->
-            let session = m.Session
-            m, Cmd.ofEffect (fun _ -> Navigator.downloadLog session) :: cmds)
-        ({ model with Nav = next }, [])
-
-    model, Cmd.batch (List.rev cmds)
+    effects
+    |> List.fold
+      (fun (m, done') effect ->
+        match effect with
+        | Navigator.Effect.Edited session ->
+          let m, more = update (NavigatorEdit session) m
+          m, done' @ more
+        | Navigator.Effect.Site siteMsg ->
+          let m, more = update (SiteUi siteMsg) m
+          m, done' @ more
+        | Navigator.Effect.DownloadLog -> m, done' @ [ Effect.DownloadLog m.Session ])
+      ({ model with Nav = next }, [])
   | SelectWorkspaceTab t ->
     { model with
         WorkspaceTab = t
@@ -1065,7 +939,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
              false
            else
              model.ConvUnseen) },
-    Cmd.none
+    []
   // ── the Console pane ──────────────────────────────────────────────────────
   //
   // `Console.run` is pure over the console state and returns the next SESSION
@@ -1078,7 +952,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
     match session with
     | Some next -> withSession true next nextModel
-    | None -> nextModel, Cmd.none
+    | None -> nextModel, []
   // ── the opt-in corpus contribution ────────────────────────────────────────
   //
   // Three legs, and the shape of them is the consent model. The tick is state;
@@ -1091,7 +965,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
           { model.Contribute with
               Consented = agreed
               Status = "" } },
-    Cmd.none
+    []
   | ContributePane Contribute.Msg.Send ->
     // Guarded on the consent AND on a configured sink. Neither guard is the
     // only one — the button is disabled without consent and the whole section
@@ -1102,7 +976,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
       || not Contribute.configured
       || model.Contribute.Sending
     then
-      model, Cmd.none
+      model, []
     else
       let meta: Contribute.Meta =
         { ProviderId = model.ProviderId
@@ -1111,57 +985,53 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
       { model with
           Contribute = { model.Contribute with Sending = true } },
-      Cmd.OfAsync.perform
-        (fun () ->
-          async {
-            match Contribute.prepare meta model.Session with
-            | Error reason -> return ContributionOutcome.Refused reason
-            | Ok bundle -> return! Contribute.browserSink.Post bundle
-          })
-        ()
-        ContributeDone
+      [ Effect.Contribute(meta, model.Session) ]
   | ContributeDone outcome ->
     { model with
         Contribute = Contribute.recorded model.Contribute outcome },
-    Cmd.none
+    []
   | PatternBankPane msg ->
     let bank, picked = PatternBank.update msg model.PatternBank
     let nextModel = { model with PatternBank = bank }
 
     match picked with
     | Some tree -> update (LoadTree tree) nextModel
-    | None -> nextModel, Cmd.none
+    | None -> nextModel, []
   | ToolToggled msg ->
     { model with
         Tools = Disclosure.update msg model.Tools },
-    Cmd.none
+    []
   | ParityPane msg ->
     let parity, steps =
       HostPreview.Parity.update (Session.canonicalWire model.Session) msg model.Parity
 
-    follow { model with Parity = parity } (lift ParityPane HostPreview.Parity.handle noUp steps)
+    follow { model with Parity = parity } (lift ParityPane Effect.Parity noUp steps)
   | HostViewPane msg ->
     let hostView, steps = HostPreview.update msg model.HostView
-    follow { model with HostView = hostView } (lift HostViewPane HostPreview.handle noUp steps)
+    follow { model with HostView = hostView } (lift HostViewPane Effect.HostView noUp steps)
   | VerifyPanel panelId ->
     match Map.tryFind panelId model.Panels.Panels with
     | Some panel ->
       { model with
           PanelChecks = Map.add panelId (Panels.verify panel) model.PanelChecks },
-      Cmd.none
-    | None -> model, Cmd.none
+      []
+    | None -> model, []
   // The redraw that follows this message is the point of it.
-  | PanelWritten _ -> model, Cmd.none
+  | PanelWritten _ -> model, []
   | Send ->
-    if model.AgentRunning || model.Prompt.Trim() = "" then
-      model, Cmd.none
+    if model.Agent.IsSome || model.Prompt.Trim() = "" then
+      model, []
     else
       match Map.tryFind model.ProviderId agenticById with
-      | Some prov when model.KeyPresent ->
-        let prompt = model.Prompt
-
+      | Some _ when model.KeyPresent ->
         beginRun
-          (startAgentCmd prov model.Session model.Panels model.AgentMessages prompt model.Model "")
+          { Source = AgentSource.Provider model.ProviderId
+            Session = model.Session
+            Panels = model.Panels
+            PriorMessages = model.AgentMessages
+            Prompt = model.Prompt
+            ModelId = model.Model
+            SystemSuffix = "" }
           { model with
               Prompt = ""
               // An ordinary Send is not a refinement: retire any captured
@@ -1174,7 +1044,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
               Some
                 { Source = "agent"
                   Message = "Set your API key to send." } },
-        Cmd.none
+        []
   // Phase 715 — the navigator loop's re-prompt. Three differences from `Send`,
   // all of them the point of the feature:
   //
@@ -1197,31 +1067,30 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
 
     match action with
     | Some action -> update (SiteAction action) model
-    | None -> model, Cmd.none
+    | None -> model, []
   | RefinePane msg ->
     let next, sent =
-      Refine.update model.KeyPresent model.AgentRunning model.Session.Tree.IsSome msg model.Refine
+      Refine.update model.KeyPresent model.Agent.IsSome model.Session.Tree.IsSome msg model.Refine
 
     let model = { model with Refine = next }
 
     match sent with
     | Some prompt -> update (RefineFromHere prompt) model
-    | None -> model, Cmd.none
+    | None -> model, []
   | RefineFromHere prompt ->
-    if model.AgentRunning || prompt.Trim() = "" || Option.isNone model.Session.Tree then
-      model, Cmd.none
+    if model.Agent.IsSome || prompt.Trim() = "" || Option.isNone model.Session.Tree then
+      model, []
     else
       match Map.tryFind model.ProviderId agenticById with
-      | Some prov when model.KeyPresent ->
+      | Some _ when model.KeyPresent ->
         beginRun
-          (startAgentCmd
-            prov
-            model.Session
-            model.Panels
-            []
-            (Session.refinePrompt model.Session prompt)
-            model.Model
-            (Session.refineSystemSuffix model.Session))
+          { Source = AgentSource.Provider model.ProviderId
+            Session = model.Session
+            Panels = model.Panels
+            PriorMessages = []
+            Prompt = Session.refinePrompt model.Session prompt
+            ModelId = model.Model
+            SystemSuffix = Session.refineSystemSuffix model.Session }
           { model with
               RefineBaseline = Refine.baselineOf model.Session prompt }
       | _ ->
@@ -1230,37 +1099,33 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
               Some
                 { Source = "agent"
                   Message = "Set your API key to send." } },
-        Cmd.none
+        []
 
 /// Fold a child's steps: a follow-up message is processed now, in this same
-/// update, as the MVU runtime processes one; an effect becomes a command.
-and private follow (model: Model) (steps: Step<Msg, Handled<Msg>> list) : Model * Cmd<Msg> =
-  let model, cmds =
-    steps
-    |> List.fold
-      (fun (m, cmds) step ->
-        match step with
-        | Then msg ->
-          let m, cmd = update msg m
-          m, cmd :: cmds
-        | Do handled -> m, perform handled :: cmds)
-      (model, [])
+/// update, as the MVU runtime processes one in its chain; an effect is kept,
+/// in order, for the interpreter.
+and private follow (model: Model) (steps: Step<Msg, Effect> list) : Model * Effect list =
+  steps
+  |> List.fold
+    (fun (m, effects) step ->
+      match step with
+      | Then msg ->
+        let m, more = update msg m
+        m, effects @ more
+      | Do effect -> m, effects @ [ effect ])
+    (model, [])
 
-  model, Cmd.batch (List.rev cmds)
-
-/// A run begins: the loop starts, the counters move to a new epoch and the
-/// clock starts, and the Conversation comes to the front.
-and private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
-  let started, statsCmd =
-    update
-      (Stats RunStats.Msg.Begin)
-      { model with
-          AgentRunning = true
-          Error = None
-          WorkspaceTab = WorkspaceTab.Conversation
-          ConvUnseen = false }
-
-  started, Cmd.batch [ agentCmd; statsCmd ]
+/// A run begins: its loop starts (the model now lists it), the counters move
+/// to a new epoch and the clock starts, and the Conversation comes to the
+/// front.
+and private beginRun (run: AgentRun) (model: Model) : Model * Effect list =
+  update
+    (Stats RunStats.Msg.Begin)
+    { model with
+        Agent = Some run
+        Error = None
+        WorkspaceTab = WorkspaceTab.Conversation
+        ConvUnseen = false }
 
 
 // A short project intro rendered as a Fuaran tree (exhibit zero – the playground
@@ -1493,39 +1358,26 @@ let private panelRow (panel: Panels.Panel) (check: Panels.VerifyReport option) :
                               OnClick = Action.dispatch (VerifyPanel panel.Id) }
                       yield! checked ] }
             ModelTree.slot ("fl-prb-" + panel.Id) (fun () ->
-              Html.div
-                [ prop.className "fl-panel-body"
-                  prop.children
-                    [ Render.renderWithSourcesInScope
-                        (Panels.scopeId panel.Id)
-                        BindingResolver.empty
-                        panelRuntime
-                        ignore
-                        panel.Tree
-                      |> Rendered.toReact ] ]
-              |> Rendered.ofReact) ] }
+              Render.renderWithSourcesInScope
+                (Panels.scopeId panel.Id)
+                BindingResolver.empty
+                panelRuntime
+                ignore
+                panel.Tree) ] }
 
 /// Run mode (Phase 2078): the posture and the run's records are `Node` views,
 /// and the running app between them is the emission, drawn apart in its own
 /// state scope (`RunMode.draw`) through the page's one model-tree seam. A click
 /// on it reaches the bounded loop through this one listener, on the element
 /// that holds it, which is also the Navigator's highlight scope.
-let private runView (run: RunMode.State) (dispatch: Msg -> unit) : Node<Msg> =
+let private runView (run: RunMode.State) : Node<Msg> =
   Fuaran.box
     "fl-run"
     { Defaults.box with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
         Children =
           [ RunMode.posture
-            ModelTree.slot "fl-run-app" (fun () ->
-              Html.div
-                [ prop.className "fl-preview-root fl-run-surface"
-                  prop.onClick (fun ev ->
-                    match RunMode.interaction (box ev) with
-                    | Some nodeId -> dispatch (RunInteract nodeId)
-                    | None -> ())
-                  prop.children [ RunMode.draw run |> Rendered.toReact ] ]
-              |> Rendered.ofReact)
+            ModelTree.slot Navigator.RunSlot (fun () -> RunMode.draw run)
             RunMode.records run ] }
 
 /// An ask row (Phase 465 §18): the head and the answer controls are `Node`
@@ -1542,17 +1394,12 @@ let private askRow (record: Ask.AskRecord) : Node<Msg> =
         Children =
           [ Ask.head record |> UiNode.mapMsg AskPane
             ModelTree.slot ("fl-ask-body-" + id) (fun () ->
-              Html.div
-                [ prop.className "fl-ask-body"
-                  prop.children
-                    [ Render.renderWithSourcesInScope
-                        (Ask.scopeId id)
-                        BindingResolver.empty
-                        Ask.runtime.Value
-                        ignore
-                        record.Envelope.Tree
-                      |> Rendered.toReact ] ]
-              |> Rendered.ofReact)
+              Render.renderWithSourcesInScope
+                (Ask.scopeId id)
+                BindingResolver.empty
+                Ask.runtime.Value
+                ignore
+                record.Envelope.Tree)
             Ask.foot record |> UiNode.mapMsg AskPane ] }
   |> UiNode.withExtraAttribute "data-fl-ask" (if record.Outcome.IsSome then "resolved" else "open")
 
@@ -1665,7 +1512,7 @@ let private conversationPane (model: Model) : Node<Msg> list =
           Disabled = Some(Binding.Static(Some disabled))
           OnClick = Action.dispatch msg }
 
-  [ RunStats.statusBar model.AgentRunning model.Model model.Stats
+  [ RunStats.statusBar model.Agent.IsSome model.Model model.Stats
     |> UiNode.mapMsg Stats
     transcriptView model
     // The prompt is the form's one field; Send is its own button beside it,
@@ -1675,7 +1522,7 @@ let private conversationPane (model: Model) : Node<Msg> list =
       { Defaults.form with
           SubmitLabel = TextSource.Literal "Send"
           OnSubmit = Action.dispatch Send
-          Disabled = Some(Binding.Static(Some model.AgentRunning))
+          Disabled = Some(Binding.Static(Some model.Agent.IsSome))
           Fields =
             [ { Id = "fl-prompt-text"
                 Label = TextSource.Literal "Describe a UI to build (or an edit to make)"
@@ -1693,20 +1540,20 @@ let private conversationPane (model: Model) : Node<Msg> list =
             [ Fuaran.button
                 "fl-send"
                 { Defaults.button<Msg> with
-                    Label = TextSource.Literal(if model.AgentRunning then "Running…" else "Send")
-                    Disabled = Some(Binding.Static(Some(model.AgentRunning || not model.KeyPresent)))
+                    Label = TextSource.Literal(if model.Agent.IsSome then "Running…" else "Send")
+                    Disabled = Some(Binding.Static(Some(model.Agent.IsSome || not model.KeyPresent)))
                     OnClick = Action.dispatch Send }
               // Client-only voice input (Phase 401) – shown only where the
               // browser supports it.
-              match Voice.micButton model.Prompt model.AgentRunning model.Voice with
+              match Voice.micButton model.Prompt model.Agent.IsSome model.Voice with
               | Some mic -> UiNode.mapMsg VoicePane mic
               | None -> ()
-              ghost "fl-clear" "Clear" (model.AgentRunning || conversationEmpty) ClearConversation
+              ghost "fl-clear" "Clear" (model.Agent.IsSome || conversationEmpty) ClearConversation
               |> UiNode.withTooltip (
                 TextSource.Literal
                   "Clear the conversation, the emitted UI, and the counters – start fresh. Your key and settings stay."
               )
-              if model.AgentRunning then
+              if model.Agent.IsSome then
                 ghost "fl-stop" "◼ Stop" false StopAgent ] }
     match Voice.note model.Voice with
     | Some note -> UiNode.mapMsg VoicePane note
@@ -1716,7 +1563,7 @@ let private conversationPane (model: Model) : Node<Msg> list =
     ghost
       "fl-demo"
       "▶ Watch a scripted agent stream live panels & ask you a typed question – no key needed"
-      model.AgentRunning
+      model.Agent.IsSome
       DemoSend
     |> UiNode.withTooltip (
       TextSource.Literal
@@ -1760,22 +1607,19 @@ let private runToggle (model: Model) : Node<Msg> =
 let private previewTree (tree: Node<obj>) : Node<Msg> =
   // Drawn only when the slot is: never while Run mode holds the preview.
   let renderStatic () =
-    Html.div
-      [ prop.className "fl-preview-root"
-        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
-    |> Rendered.ofReact
+    Render.renderWithSources BindingResolver.empty ignore tree
 
-  ModelTree.slot "fl-preview-tree" renderStatic
+  ModelTree.slot Navigator.PreviewSlot renderStatic
 
-/// `runControls` is `None` for a surface that must not offer Run at all — the
+/// `offersRun` is false for a surface that must not offer Run at all — the
 /// audience window, whose whole contract is that it mirrors the presenter and
-/// authors nothing. Explicit rather than a dead toggle wired to `ignore`: a
-/// control that is present and does nothing is worse than one that is absent.
-let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Node<Msg> =
-  match model.Session.Tree, runControls with
-  | None, _ -> Fuaran.text "fl-preview-empty" "Your generated UI renders here."
-  | Some tree, None -> previewTree tree
-  | Some tree, Some dispatch ->
+/// authors nothing. Absent rather than a dead toggle: a control that is present
+/// and does nothing is worse than one that is absent.
+let private previewPane (offersRun: bool) (model: Model) : Node<Msg> =
+  match model.Session.Tree with
+  | None -> Fuaran.text "fl-preview-empty" "Your generated UI renders here."
+  | Some tree when not offersRun -> previewTree tree
+  | Some tree ->
     Fuaran.box
       "fl-preview"
       { Defaults.box with
@@ -1784,7 +1628,7 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Nod
             [ runToggle model
               match model.Run with
               | None -> previewTree tree
-              | Some run -> runView run dispatch ] }
+              | Some run -> runView run ] }
 
 // The former Inspector pane (the wire JSON in a `<pre>`) is superseded by the
 // Source card's "Wire JSON" tab (2026-07-30 recomposition).
@@ -1893,6 +1737,11 @@ let private topbar (dark: bool) : Node<Msg> =
             // the docs-site masthead lockup.
             Fuaran.markdown "ds-brand-tagline" "The source for generative UI" ] }
 
+/// The mounted page's dispatch, for the one control drawn outside `Node` whose
+/// input is a message: the key field. Set once, when the page mounts; until
+/// then (and in the headless tests, which mount nothing) it drops the message.
+let private pageDispatch: (Msg -> unit) ref = ref ignore
+
 /// The key field: the one control the page draws outside `Node`, in a page
 /// control slot of its own (Phase 2078). The renderer's text control is
 /// controlled, and a controlled input carries what was typed as its `value`
@@ -1904,21 +1753,14 @@ let private topbar (dark: bool) : Node<Msg> =
 /// credential, so it should not enter the browser's saved-form history or be
 /// shipped to a spellcheck service. (A password manager may still offer to
 /// store it — that is the user's own vault, and their call.)
-let private keyField (providerLabel: string) (dispatch: Msg -> unit) : Node<Msg> =
+let private keyField (providerLabel: string) : Node<Msg> =
   ModelTree.control "fl-key" (fun () ->
-    Html.input
-      [ prop.className "fl-key"
-        prop.type' "password"
-        prop.autoComplete "off"
-        prop.spellCheck false
-        prop.placeholder (providerLabel + " key · in-tab only")
-        prop.onChange (fun (v: string) -> dispatch (SetKey v)) ]
-    |> Rendered.ofReact)
+    ElementSeam.keyInput "fl-key" (providerLabel + " key · in-tab only") (fun key -> pageDispatch.Value(SetKey key)))
 
 /// The BYOK connect row – provider + key + the in-tab-only badge. Lives beneath
 /// the intro and above the workspace: pasting a key is a step you take before
 /// building, not brand chrome, so it sits with the work rather than in the header.
-let private connectRow (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
+let private connectRow (model: Model) : Node<Msg> =
   let providerLabel = (Byok.descriptorFor model.ProviderId).Label
 
   Fuaran.box
@@ -1968,7 +1810,7 @@ let private connectRow (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
               TextSource.Literal
                 "The model your key runs – one per provider, the one the evaluation measured best for emitting valid wire JSON."
             )
-            keyField providerLabel dispatch
+            keyField providerLabel
             // The recommended-settings explainer: WHY one model per provider, and
             // what each call already carries (measured posture + caching) so the
             // visitor knows the knobs are set, not unset. The numbers behind
@@ -2079,7 +1921,7 @@ let private audienceView (model: Model) : Node<Msg> =
           [ Fuaran.text
               "fl-audience-banner"
               "🔴 Live audience – this screen is being driven from another window. No server: the UI arrives as data and re-renders live."
-            paneCard "pg-card-preview" "Live preview" [ previewPane None model ] ] }
+            paneCard "pg-card-preview" "Live preview" [ previewPane false model ] ] }
 
 /// A collapsible "tool" panel – progressive disclosure for the secondary
 /// features so the core prompt→preview workspace stays front-and-centre. The
@@ -2155,7 +1997,7 @@ let private editorPane (model: Model) : Node<Msg> =
                   Children =
                     [ Navigator.view model.Nav model.Site model.SiteUi model.Session
                       |> UiNode.mapMsg Nav
-                      Refine.view model.Refine model.Session model.RefineBaseline model.AgentRunning model.KeyPresent
+                      Refine.view model.Refine model.Session model.RefineBaseline model.Agent.IsSome model.KeyPresent
                       |> UiNode.mapMsg RefinePane ] }
             // Phase 718 — the other half of the cross-link. The showcase's
             // Navigator page is the same walk on a canned tree with no key,
@@ -2223,7 +2065,7 @@ let private toolsSection (model: Model) : Node<Msg> =
 
 /// The page, one tree (Phase 2078): the top line, then the main landmark — the
 /// intro, the key, the pairing panel, the two-column workspace and the tools.
-let private pageTree (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
+let private pageTree (model: Model) : Node<Msg> =
   if model.Live.IsAudience then
     audienceView model
   else
@@ -2247,7 +2089,7 @@ let private pageTree (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
                     Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                     Children =
                       [ heroIntro
-                        connectRow model dispatch
+                        connectRow model
                         trustPanel model
                         // Cross-device live-drive (Phase 295 Stage 2) – lifted to the
                         // top so a joiner arriving fresh (or via a ?live=pair link)
@@ -2276,15 +2118,17 @@ let private pageTree (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
                                         paneCard "pg-card-editor" "Editor – walk and edit the tree" [ editorPane model ] ]
                                   column
                                     "pg-col-artefact"
-                                    [ paneCard "pg-card-preview" "Live preview" [ previewPane (Some dispatch) model ]
+                                    [ paneCard "pg-card-preview" "Live preview" [ previewPane true model ]
                                       paneCard "pg-card-source" "Source – the tree as text" [ sourcePane model ] ] ] }
                         toolsSection model
                         match model.Error with
                         | Some e -> Fuaran.text "fl-error" (e.Source + " error: " + e.Message)
                         | None -> () ] } ] }
 
-let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  drawNode dispatch (pageTree model dispatch)
+/// The page's view: one tree, drawn by the mount under the page's runtime and
+/// link policy (`ModelTree.configure`).
+let private view (model: Model) : TreeView<Msg> =
+  Fuaran.UI.MVU.TreeView.ofTree (pageTree model)
 
 // ─── headless test probes (vitest) ───────────────────────────────────────────
 
@@ -2295,7 +2139,7 @@ let probeEmptyModel () : Model =
     Live = Live.init false
     ProviderId = Byok.defaultProviderId
     KeyPresent = false
-    AgentRunning = false
+    Agent = None
     Error = None
     Model = (Byok.descriptorFor Byok.defaultProviderId).DefaultModel
     Dark = false
@@ -2471,7 +2315,7 @@ let probeSummary
       |> Option.defaultValue 0
      Elapsed = model.Stats.Elapsed
      RunEpoch = model.Stats.RunEpoch
-     AgentRunning = model.AgentRunning
+     AgentRunning = model.Agent.IsSome
      KeyPresent = model.KeyPresent
      HasRefineBaseline = model.RefineBaseline.IsSome
      HasSite = model.Site.IsSome
@@ -2517,34 +2361,23 @@ Byok.scrubOnUnload (fun () -> keyStores |> Map.iter (fun _ store -> store.Clear(
 })()""")>]
 let private followTranscript () : unit = jsNative
 
-/// The page's after-paint effects. The Source card keeps its
-/// highlight in view after any frame that moved it (a new cursor path, a new
-/// open tab or a new tree). The Editor re-applies the preview outline after
-/// every frame it is shown in, because the preview re-creates its elements on
-/// a tree change and an outline is a class on one of them. The transcript
-/// catches up with its newest row after any frame that added one.
-let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
-  let next, cmd = update msg model
-
+/// The page's after-paint effects, added to each step's own. The Source card
+/// keeps its highlight in view after any frame that moved it (a new cursor
+/// path, a new open tab or a new tree). The Editor re-applies the preview
+/// outline after every frame it is shown in, because the preview re-creates
+/// its elements on a tree change and an outline is a class on one of them. The
+/// transcript catches up with its newest row after any frame that added one.
+let private paints (model: Model) (next: Model) : Effect list =
   let moved =
     Navigator.cursorPath next.Nav next.Session
     <> Navigator.cursorPath model.Nav model.Session
     || next.OutputTab <> model.OutputTab
     || not (LanguagePrimitives.PhysicalEquality next.Session.Tree model.Session.Tree)
 
-  let reveal =
-    if moved then
-      [ afterPaint ProjectionSync.revealHighlight ]
-    else
-      []
-
-  let outline =
+  [ if moved then
+      Effect.AfterPaint Paint.RevealHighlight
     if next.WorkspaceTab = WorkspaceTab.Editor then
-      [ afterPaint (fun () -> Navigator.highlightFocus next.Nav next.Session) ]
-    else
-      []
-
-  let follow =
+      Effect.AfterPaint(Paint.HighlightFocus(next.Nav, next.Session))
     if
       next.WorkspaceTab = WorkspaceTab.Conversation
       && not (
@@ -2553,23 +2386,360 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
         && LanguagePrimitives.PhysicalEquality next.Asks model.Asks
       )
     then
-      [ afterPaint followTranscript ]
-    else
-      []
+      Effect.AfterPaint Paint.FollowTranscript ]
 
-  // A child's resources start before its effects run, and stop as soon as its
-  // model stops listing them.
-  let resources =
-    if resourceKeys next <> resourceKeys model then
-      [ reconcileCmd (resourcesOf next) ]
-    else
-      []
+/// One step of the page: `update`, then the after-paint effects its frame
+/// needs.
+let private step (msg: Msg) (model: Model) : Model * Step<Msg, Effect> list =
+  let next, effects = update msg model
+  next, (effects @ paints model next) |> List.map Do
 
-  match resources, reveal @ outline @ follow with
-  | [], [] -> next, cmd
-  | resources, effects -> next, Cmd.batch (resources @ cmd :: effects)
+// ─── the interpreter: what each effect and resource does ────────────────────
+
+/// Run `effect` after the frame the step draws: a macrotask, which follows
+/// React's commit and, unlike an animation frame, still fires in a
+/// backgrounded tab.
+let private afterFrame (effect: unit -> unit) : unit = window.setTimeout (effect, 0) |> ignore
+
+let private local (kind: string) : Invocation =
+  { Kind = kind
+    Args = None
+    Destination = Local }
+
+/// Start the unified self-debug loop: each timeline entry, session advance,
+/// question and completion arrives as a message, so the loop streams into the
+/// page as it runs. The loop itself is the injected-ports core in `Agent.fs`;
+/// this wires its sinks to the resource's emitter. The budget is the hidden
+/// backstop (`Agent.defaultBudget`), not a user control. Stopping the resource
+/// raises the abort flag the loop polls.
+let private startAgent (run: AgentRun) : Started<Msg> =
+  { Invocation = local "page/agent"
+    Start =
+      fun emit ->
+        agentAbort.Value <- false
+
+        let provider =
+          match run.Source with
+          | AgentSource.Scripted -> Demo.createProvider ()
+          | AgentSource.Provider id -> Map.find id agenticById
+
+        let deps: Agent.AgentLoopDeps =
+          { Provider = provider
+            Dom = domReader
+            Model = run.ModelId
+            MaxTokens = AgentMaxTokensPerCall
+            Budget = Agent.defaultBudget
+            Emit = fun e -> emit "emit" (AgentEmit e)
+            OnSession = fun s -> emit "session" (AgentSession s)
+            OnPanels = fun p -> emit "panels" (AgentPanels p)
+            ShouldAbort = fun () -> agentAbort.Value
+            WaitForPaint = Agent.waitForPaint
+            Now = Agent.nowMs
+            SystemSuffix = run.SystemSuffix
+            // The askUser seam: suspend the loop on a continuation, open the
+            // ask row (AskOpened), and resume when the row resolves
+            // (AskResolved → the stored continuation fires with the outcome).
+            AskUser =
+              fun envelopeWire ->
+                Async.FromContinuations(fun (ok, _, _) ->
+                  pendingAskResolve.Value <- Some ok
+                  emit "ask" (AskOpened envelopeWire)) }
+
+        Async.StartImmediate(
+          async {
+            let! result = Agent.runAgentLoop run.Session run.Panels run.PriorMessages run.Prompt deps
+            emit "done" (AgentDone result)
+          }
+        )
+
+        { new System.IDisposable with
+            member _.Dispose() = agentAbort.Value <- true } }
+
+/// Resume the suspended loop with `wire`, if it is waiting on a question.
+let private resumeAsk (wire: string) : unit =
+  match pendingAskResolve.Value with
+  | Some resolve ->
+    pendingAskResolve.Value <- None
+    resolve wire
+  | None -> ()
+
+/// Listen for clicks on the document whose target lies inside `selector`;
+/// the returned function stops listening.
+[<Emit("(function(sel, on){var h=function(ev){var t=ev&&ev.target;if(t&&t.closest&&t.closest(sel))on(ev);};document.addEventListener('click',h);return function(){document.removeEventListener('click',h);};})($0, $1)")>]
+let private listenClicksWithin (selector: string) (on: obj -> unit) : unit -> unit = jsNative
+
+/// Listen for every click on the document; the returned function stops.
+[<Emit("(function(on){document.addEventListener('click',on);return function(){document.removeEventListener('click',on);};})($0)")>]
+let private listenClicks (on: obj -> unit) : unit -> unit = jsNative
+
+let private stopping (stop: unit -> unit) : System.IDisposable =
+  { new System.IDisposable with
+      member _.Dispose() = stop () }
+
+let private signal (kind: string) (perform: unit -> unit) : Handled<Msg> =
+  { Invocation = local kind
+    Perform = fun _ -> Signal perform }
+
+let private reply (kind: string) (perform: Deliver<Msg> -> unit) : Handled<Msg> =
+  { Invocation = local kind
+    Perform = fun _ -> Reply perform }
+
+let private handle (effect: Effect) : Handled<Msg> =
+  match effect with
+  | Effect.Live e -> Handled.mapMsg LivePane (Live.handle e)
+  | Effect.Pair e -> Handled.mapMsg PairPane (Pair.handle e)
+  | Effect.Compare e -> Handled.mapMsg ComparePane (Compare.handle e)
+  | Effect.Stats e -> Handled.mapMsg Stats (RunStats.handle e)
+  | Effect.Parity e -> Handled.mapMsg ParityPane (HostPreview.Parity.handle e)
+  | Effect.HostView e -> Handled.mapMsg HostViewPane (HostPreview.handle e)
+  | Effect.ResetRunScope -> signal "page/reset-run-scope" RunMode.resetScope
+  | Effect.ApplyTheme dark -> signal "page/apply-theme" (fun () -> ThemeMount.applyTheme dark (Brand.theme dark))
+  | Effect.PersistDark dark -> signal "page/persist-dark" (fun () -> Brand.persistDark dark)
+  | Effect.StoreKey(providerId, key) -> signal "page/store-key" (fun () -> (keyStoreFor providerId).Set key)
+  | Effect.Share tree ->
+    signal "page/share" (fun () ->
+      effects.WriteToClipboard(Permalink.shareUrl tree)
+      Permalink.writeToHash tree)
+  | Effect.MathEnhance -> signal "page/math-enhance" (fun () -> afterFrame MathEnhance.enhanceDocument)
+  | Effect.PresentDelta msgs ->
+    // Over every open channel, the same-machine audience window's and the
+    // paired device's: each child sends it, or does nothing when closed.
+    signal "page/present-delta" (fun () ->
+      let send (handled: Handled<'m>) =
+        match handled.Perform { Sequence = 0L; Position = 0 } with
+        | Signal run -> run ()
+        | Reply _ -> ()
+
+      send (Live.handle (Live.Effect.Send msgs))
+      send (Pair.handle (Pair.Effect.Send msgs)))
+  | Effect.AskSeed record ->
+    let id = record.Envelope.ElicitationId
+
+    reply "page/ask-seed" (fun deliver ->
+      Ask.seed record
+      deliver "written" (AskPane(Ask.Msg.Written id)))
+  | Effect.AskTick(id, epoch) ->
+    reply "page/ask-tick" (fun deliver ->
+      window.setTimeout ((fun () -> deliver "tick" (AskPane(Ask.Msg.Tick(id, epoch)))), 1000)
+      |> ignore)
+  | Effect.AskGate record ->
+    let id = record.Envelope.ElicitationId
+
+    reply "page/ask-gate" (fun deliver ->
+      match Ask.gate record with
+      | Ok outcome -> deliver "resolved" (AskResolved(id, outcome))
+      | Error e -> deliver "refused" (AskPane(Ask.Msg.Refused(id, e))))
+  | Effect.DeclineUndecodedAsk ->
+    signal "page/decline-undecoded-ask" (fun () ->
+      resumeAsk (
+        Elc.encodeOutcome
+          { ElicitationId = "unknown"
+            Outcome = ElicitationOutcome.Declined }
+      ))
+  | Effect.AnswerAsk wire -> signal "page/answer-ask" (fun () -> resumeAsk wire)
+  | Effect.Abort pendingAsk ->
+    reply "page/abort" (fun deliver ->
+      agentAbort.Value <- true
+
+      match pendingAsk with
+      | Some id when pendingAskResolve.Value.IsSome ->
+        deliver "declined" (AskResolved(id, ElicitationOutcome.Declined))
+      | _ -> ())
+  | Effect.Copy text -> signal "page/copy" (fun () -> effects.WriteToClipboard text)
+  | Effect.DownloadLog session -> signal "page/download-log" (fun () -> Navigator.downloadLog session)
+  | Effect.Contribute(meta, session) ->
+    reply "page/contribute" (fun deliver ->
+      Async.StartImmediate(
+        async {
+          let! outcome =
+            match Contribute.prepare meta session with
+            | Error reason -> async { return ContributionOutcome.Refused reason }
+            | Ok bundle -> Contribute.browserSink.Post bundle
+
+          deliver "done" (ContributeDone outcome)
+        }
+      ))
+  | Effect.AfterPaint paint ->
+    signal "page/after-paint" (fun () ->
+      afterFrame (
+        match paint with
+        | Paint.RevealHighlight -> ProjectionSync.revealHighlight
+        | Paint.HighlightFocus(nav, session) -> fun () -> Navigator.highlightFocus nav session
+        | Paint.FollowTranscript -> followTranscript
+      ))
+
+let private start (_: ResourceKey) (resource: Resource) : Started<Msg> =
+  match resource with
+  | Resource.Voice r -> Started.mapMsg VoicePane (Voice.startResource r)
+  | Resource.Live r -> Started.mapMsg LivePane (Live.startResource r)
+  | Resource.Pair r -> Started.mapMsg PairPane (Pair.startResource r)
+  | Resource.Parity r -> Started.mapMsg ParityPane (HostPreview.Parity.startResource r)
+  | Resource.Agent run -> startAgent run
+  | Resource.PanelWatch panelId ->
+    { Invocation = local "page/panel-watch"
+      Start =
+        fun emit ->
+          (StateStore.forScope (Panels.scopeId panelId)).Subscribe(fun () -> emit "written" (PanelWritten panelId))
+          |> stopping }
+  | Resource.AskWatch id ->
+    { Invocation = local "page/ask-watch"
+      Start =
+        fun emit ->
+          Ask.watch id (fun () -> emit "written" (AskPane(Ask.Msg.Written id)))
+          |> stopping }
+  | Resource.RunClicks ->
+    { Invocation = local "page/run-clicks"
+      Start =
+        fun emit ->
+          listenClicksWithin ("[data-fuaran-node-id='" + Navigator.RunSlot + "']") (fun ev ->
+            match RunMode.interaction ev with
+            | Some nodeId -> emit "click" (RunInteract nodeId)
+            | None -> ())
+          |> stopping }
+  | Resource.CopyEnhance ->
+    // One delegated listener copies any CodeBlock's source through the
+    // clipboard effect, so every CodeBlock on the page (the Output box, an
+    // emitted code sample) has a working copy button.
+    { Invocation = local "page/copy-enhance"
+      Start =
+        fun _ ->
+          listenClicks (fun ev ->
+            let text = codeTextForClick ev
+
+            if not (isNull (box text)) then
+              effects.WriteToClipboard text)
+          |> stopping }
+
+/// A kind the page registers: what it is, and the message kinds an answer of
+/// it may be. Every effect and resource the page performs names one, and the
+/// runtime refuses a step whose kind is unregistered, so this list is the
+/// page's whole effect vocabulary.
+let private kind (id: string) (shape: Fuaran.MVU.Shape) (answers: Trust) (replies: string list) : EffectKind =
+  { Id = id
+    Shape = shape
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = answers
+    Replies = replies }
+
+let private kinds: EffectKind list =
+  let page = FirstParty
+  let foreign = Untrusted "a channel or frame outside this tab"
+  let model = Untrusted "the model provider"
+
+  // The page's own signals: performed, never answered.
+  ([ "reset-run-scope"
+     "apply-theme"
+     "persist-dark"
+     "store-key"
+     "share"
+     "math-enhance"
+     "present-delta"
+     "decline-undecoded-ask"
+     "answer-ask"
+     "copy"
+     "download-log"
+     "after-paint" ]
+   |> List.map (fun id -> kind ("page/" + id) Shape.Signal page []))
+  @ [ // The page's own calls.
+      kind "page/ask-seed" Call page [ "written" ]
+      kind "page/ask-tick" Call page [ "tick" ]
+      kind "page/ask-gate" Call page [ "resolved"; "refused" ]
+      kind "page/abort" Call page [ "declined" ]
+      kind "page/contribute" Call page [ "done" ]
+      // The page's own resources.
+      kind "page/agent" Stream model [ "emit"; "session"; "panels"; "ask"; "done" ]
+      kind "page/panel-watch" Stream page [ "written" ]
+      kind "page/ask-watch" Stream page [ "written" ]
+      kind "page/run-clicks" Stream page [ "click" ]
+      kind "page/copy-enhance" Stream page []
+      // The children's effects (an up-call's kind is never performed: the page
+      // binds it to a message first).
+      kind "live/send" Shape.Signal page []
+      kind "live/open-audience" Shape.Signal page []
+      kind "live/await-audience" Call page [ "sync" ]
+      kind "live/received" Shape.Signal page []
+      kind "live/sync" Shape.Signal page []
+      kind "pair/accept-answer" Call page [ "failed" ]
+      kind "pair/send" Shape.Signal page []
+      kind "pair/received" Shape.Signal page []
+      kind "pair/sync" Shape.Signal page []
+      kind "compare/run" Call model [ "finished" ]
+      kind "compare/requested" Shape.Signal page []
+      kind "run-stats/wait" Call page [ "elapsed" ]
+      kind "run-stats/stop" Shape.Signal page []
+      kind "parity/post" Shape.Signal page []
+      kind "parity/post-to" Shape.Signal page []
+      kind "host-preview/reveal" Shape.Signal page []
+      // The children's resources.
+      kind "voice/recognition" Stream page [ "heard"; "failed"; "ended" ]
+      kind "live/presenter" Stream page []
+      kind "live/audience" Stream foreign [ "received" ]
+      kind "pair/offerer" Stream foreign [ "state"; "offer" ]
+      kind "pair/answerer" Stream foreign [ "received"; "state"; "answer"; "failed" ]
+      kind "parity/listener" Stream foreign [ "ready"; "rendered" ] ]
+
+let private interpreter: Interpreter<Msg, Effect, Resource> =
+  Interpreter.create kinds handle start
+
+/// What the runtime tells the developer, worded so that no message and no
+/// effect value is ever printed: a step's message may be `SetKey`, and an
+/// effect may be `StoreKey`.
+let private describe (report: Report<Msg, Effect, Resource>) : string option =
+  let refusal (r: Refusal<Effect>) =
+    match r with
+    | Denied reason -> "denied: " + reason
+    | UpdateThrew ex -> "update threw: " + ex.Message
+    | ChainTooLong limit -> sprintf "its chain passed %d messages" limit
+    | Unregistered kind -> "unregistered kind " + kind
+    | Refusal.PerformerThrew(_, ex) -> "a performer threw: " + ex.Message
+    | Stale -> "stale"
+    | Rejected -> "rejected"
+    | Cancelled -> "cancelled"
+
+  match report with
+  | Report.StepRefused(step, r) ->
+    Some(sprintf "playground: step %d was refused (%s)" (StepOf.sequence step) (refusal r))
+  | Report.PerformerThrew(cause, _, ex) -> Some(sprintf "playground: an effect of step %d threw: %s" cause ex.Message)
+  | ResourceLost(key, _, ex) -> Some(sprintf "playground: the resource %A could not start: %s" key ex.Message)
+  | StopThrew(key, ex) -> Some(sprintf "playground: stopping the resource %A threw: %s" key ex.Message)
+  | ResourcesThrew ex -> Some("playground: the page's resources threw: " + ex.Message)
+  | EnvelopeNotAccepted(ReplyUndeclared(kind, reply), _, _) ->
+    Some(sprintf "playground: a performer of %s handed over a %s, which the kind does not declare" kind reply)
+  | EnvelopeNotAccepted _
+  | Yielded _ -> None
+
+/// The browser host, holding nothing it was handed: no step log, no refusal
+/// list and no record sink, so no message the page dispatched (the key field's
+/// `SetKey` among them) outlives the step that folds it.
+let private pageHost: Host<Model, Msg, Effect, Resource, TreeView<Msg>> =
+  { Fuaran.MVU.Browser.Live.host ignore with
+      Fuel =
+        { Fuel.defaults with
+            Log = 0
+            Refusals = 0 }
+      Record = ignore
+      Report =
+        fun report ->
+          match describe report with
+          | Some sentence -> console.error sentence
+          | None -> () }
+
+let private page: Component<unit, Model, Msg, Effect, Resource, TreeView<Msg>> =
+  { Init = init
+    Update = fun _ msg model -> step msg model
+    Resources = resources
+    View = view }
 
 if hasMountRoot "fuaran-live-fs-root" then
-  Program.mkProgram init updateRevealing view
-  |> Program.withReactSynchronous "fuaran-live-fs-root"
-  |> Program.run
+  let mounted =
+    Fuaran.UI.MVU.Live.treesWith
+      (ModelTree.configure pageEgress)
+      "fuaran-live-fs-root"
+      Fuaran.MVU.React.Attach.Fresh
+      pageHost
+      page
+      interpreter
+      ()
+
+  pageDispatch.Value <- fun msg -> mounted.Dispatch msg |> ignore

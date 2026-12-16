@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    fuaran-live (F#) – the playground, built entirely in Fuaran: an Elmish app
-    that renders its own chrome as a `Fuaran.UI` tree through the F#
+    fuaran-live (F#) – the playground, built entirely in Fuaran: a Fuaran.MVU
+    component whose view is ONE `Fuaran.UI` tree, drawn through the F#
     `Fuaran.UI.Renderer` – the same renderer that draws the user's emitted tree.
 
     The language tier is consumed as PUBLISHED packages at the versions
@@ -19,8 +19,8 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <DefineConstants Condition="'$(Configuration)' != 'Release'">FABLE_COMPILER;DEBUG</DefineConstants>
     <DefineConstants Condition="'$(Configuration)' == 'Release'">FABLE_COMPILER</DefineConstants>
-    <!-- Feliz 3.x + Fable.Elmish are pre-F#-10-nullness libraries; the renderer
-         and the fuaran samples disable nullness for the same reason. -->
+    <!-- The React interop beneath the renderer predates F# 10 nullness; the
+         renderer and the fuaran samples disable nullness for the same reason. -->
     <Nullable>disable</Nullable>
     <WarningLevel>0</WarningLevel>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
@@ -75,6 +75,7 @@
     <Compile Include="WebRtc.fs" />
     <Compile Include="Pair.fs" />
     <!-- Phase 2078 — the one seam a model's tree sits inside the page's tree by. -->
+    <Compile Include="ElementSeam.fs" />
     <Compile Include="ModelTree.fs" />
     <!-- The pattern bank's engine and seed catalogues (Phase 2081): ONE
          definition, generic over the message type, which the showcase project
@@ -174,11 +175,6 @@
     <PackageReference Include="Fuaran.UI.AiWire" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Renderer" Version="$(FuaranUIVersion)" />
-    <!-- Feliz interop for the renderer (Phase 2903): since 0.110.0 (Phase 2514)
-         the renderer returns its own opaque RenderedElement, and this package's
-         Rendered.toReact turns it into a Feliz ReactElement at the boundary
-         where a Feliz child is needed. Identity at runtime. -->
-    <PackageReference Include="Fuaran.UI.Renderer.Feliz" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.Ops" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.OpStream.Abstractions" Version="$(FuaranUIVersion)" />
     <PackageReference Include="Fuaran.UI.OpStream.Replay" Version="$(FuaranUIVersion)" />
@@ -200,6 +196,12 @@
          resources for its long-lived subscriptions), so the shell that hosts
          them can take each as a child without rewriting it. -->
     <PackageReference Include="Fuaran.MVU" Version="$(FuaranMvuVersion)" />
+    <!-- The page itself is a Fuaran.MVU component whose view is a tree, mounted
+         by Fuaran.UI.MVU's Live.treesWith on the React binding (Fuaran.MVU.React)
+         with the browser host (Fuaran.MVU.Browser), as the showcase is. -->
+    <PackageReference Include="Fuaran.MVU.React" Version="$(FuaranMvuVersion)" />
+    <PackageReference Include="Fuaran.MVU.Browser" Version="$(FuaranMvuVersion)" />
+    <PackageReference Include="Fuaran.UI.MVU" Version="$(FuaranUIVersion)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -208,9 +210,6 @@
          and can sit below it (NU1605). -->
     <PackageReference Include="FSharp.Core" Version="$(FSharpCoreVersion)" />
     <PackageReference Include="Fable.Core" Version="$(FableCoreVersion)" />
-    <PackageReference Include="Fable.Elmish" Version="$(FableElmishVersion)" />
-    <PackageReference Include="Fable.Elmish.React" Version="$(FableElmishReactVersion)" />
-    <PackageReference Include="Feliz" Version="$(FelizVersion)" />
     <!-- The Fuaran.Core spine, at FuaranCoreVersion — which MUST equal the Core
          version the tier's nuspec declares: these are direct pins on packages
          the tier also depends on, so a lower number downgrades the tier's own

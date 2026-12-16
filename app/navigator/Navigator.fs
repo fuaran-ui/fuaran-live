@@ -133,8 +133,19 @@ let propSummary (node: Node<obj>) : string =
 })($0, $1)""")>]
 let private highlight (nodeId: string) (scopeSelector: string) : bool = jsNative
 
-/// The CSS selector of the live-preview container the highlight is scoped to.
-let previewScope = ".fl-preview-root"
+/// The page's slot the session tree is drawn in (Phase 2078).
+[<Literal>]
+let PreviewSlot = "fl-preview-tree"
+
+/// The page's slot Run mode draws the running app in, in the preview's place.
+[<Literal>]
+let RunSlot = "fl-run-app"
+
+/// The CSS selector of the live-preview container the highlight is scoped to:
+/// the slot the page draws the session tree in, or Run mode's in its place.
+/// (A literal, so `test/previewReaderScope.test.ts` reads it from the source.)
+let previewScope =
+  "[data-fuaran-node-id='fl-preview-tree'], [data-fuaran-node-id='fl-run-app']"
 
 // ─── the tab's state ─────────────────────────────────────────────────────────
 //

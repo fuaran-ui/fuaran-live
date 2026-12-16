@@ -325,7 +325,13 @@ test('the transcript follows its newest row, and leaves a reader who scrolled up
   await expect.poll(async () => (await scrollOf(transcript)).fromEnd).toBeLessThanOrEqual(24);
 
   // The reader scrolls up to read, and answers from the keyboard.
-  await transcript.hover();
+  // The pointer goes to the middle of the scroll area itself: `hover()` on the
+  // list scrolls the list by a few pixels first, and a wheel that lands before
+  // that settles stops short of the top by as much.
+  const area = page.locator('#fl-transcript .fuaran-scrollarea');
+  await area.scrollIntoViewIfNeeded();
+  const box = (await area.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -100_000);
   await expect.poll(async () => (await scrollOf(transcript)).fromTop).toBe(0);
   await send.evaluate((b) => (b as HTMLElement).focus({ preventScroll: true }));

@@ -136,7 +136,8 @@ module PatternBank =
       "pb-query"
       "Describe the shape you want"
       "The node kind you want to produce, and the holes you can fill."
-      [ Fuaran.filters "pb-query-controls" (produce :: List.map provide groups) ]
+      [ Fuaran.filters "pb-query-controls" (produce :: List.map provide groups)
+        |> Exhibit.part "pills" ]
 
   // ── the results ──────────────────────────────────────────────────────────
   let private resultCard (model: Model) (p: Pattern<unit>) : Node<Msg> =
@@ -148,10 +149,12 @@ module PatternBank =
           Heading = Some(TextSource.Literal p.Title)
           Children =
             [ Fuaran.markdown ("pb-result-summary-" + p.Id) p.Summary
+              |> Exhibit.part "pb-summary"
               Fuaran.markdown
                 ("pb-result-needs-" + p.Id)
                 ("needs " + (holeNames p |> List.distinct |> String.concat ", "))
               |> Node.withRole StyleRole.Caption
+              |> Exhibit.part "pb-needs"
               (if chosen then
                  Fuaran.primaryButton
                else
@@ -161,20 +164,18 @@ module PatternBank =
                     Label = TextSource.Literal(if chosen then "Instantiated below" else "Instantiate")
                     OnClick = Action.dispatch (Msg.Select p.Id) } ] }
     |> (if chosen then Node.withTone ToneVariant.Brand else id)
+    |> Exhibit.part (if chosen then "pb-result pb-result-on" else "pb-result")
 
   let private resultsPanel (model: Model) (matches: Pattern<unit> list) : Node<Msg> =
-    Exhibit.panelTree
+    Exhibit.sectionTree
       "pb-results"
       (sprintf "%d patterns match" (List.length matches))
-      "no model · no server · 0 ms"
-      [ if List.isEmpty matches then
+      [ Fuaran.text "pb-results-note" "no model · no server · 0 ms"
+        |> Exhibit.part "pb-latency"
+        if List.isEmpty matches then
           Fuaran.markdown "pb-empty" "Nothing matches – turn on more context above."
         else
-          Fuaran.gridLayout
-            "pb-results-grid"
-            { Defaults.gridLayout<Msg> with
-                Cols = 3
-                Children = [ for p in matches -> resultCard model p ] } ]
+          Exhibit.tilesTree "pb-results-grid" 16.0 [ for p in matches -> resultCard model p ] ]
 
   // ── the selected pattern preview ─────────────────────────────────────────
   let private previewPanel (model: Model) : Node<Msg> =
@@ -201,6 +202,7 @@ module PatternBank =
        + Fuaran.Showcase.Pillars.playgroundOrigin
        + "), this is what happens before you reach for a model: look up a known-good pattern by its structure, get a real app instantly, then edit or prompt from there.")
     |> Node.withSurface SurfaceRole.Sunken
+    |> Exhibit.part "pb-live-note"
 
   let private honestyNotes: string list =
     [ "The search is the real Fuaran.Core signature-search engine (findBySignature), compiled to JavaScript via Fable – the same engine that powers the shipped Fuaran.UI.FastPath package. It is deterministic and total: a pattern is matched by its structure (the node kind it produces + the holes it requires), never guessed, and it resolves in-memory with no model call and no network."

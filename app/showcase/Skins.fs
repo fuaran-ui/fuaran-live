@@ -296,9 +296,10 @@ let private view (model: Model) : TreeView<Msg> =
                       OnClick = Action.dispatch (Msg.Pick i) }
 
                 if i = model.Active then
-                  Fuaran.primaryButton (sprintf "sk-skin-%d" i) spec
+                  Fuaran.secondaryButton (sprintf "sk-skin-%d" i) spec
+                  |> Exhibit.part "chip chip-on"
                 else
-                  Fuaran.secondaryButton (sprintf "sk-skin-%d" i) spec ] }
+                  Fuaran.secondaryButton (sprintf "sk-skin-%d" i) spec |> Exhibit.part "chip" ] }
 
   let brandEditor =
     Fuaran.box
@@ -324,6 +325,7 @@ let private view (model: Model) : TreeView<Msg> =
                           Help = Some(TextSource.Literal brandValue)
                           Rule = None
                           Affordance = None } ] }
+              |> Exhibit.part "quiet-submit"
               match model.Brand with
               | Some _ ->
                 Fuaran.tertiaryButton
@@ -339,6 +341,7 @@ let private view (model: Model) : TreeView<Msg> =
       { Defaults.fact with
           Label = TextSource.Literal "The app's JSON has not changed:"
           Value = TextSource.Literal(shortHash treeHash + "…") }
+    |> Exhibit.part "sk-hash"
 
   let stage =
     Fuaran.box
@@ -374,7 +377,8 @@ let private view (model: Model) : TreeView<Msg> =
                 Exhibit.pointsTree
                   "sk-audit-list"
                   [ for label, f in bad -> ContrastReadBack.flagText f + " — “" + label + "”" ] ] }
-    |> Node.withSurface SurfaceRole.Sunken
+    |> Node.withSurface SurfaceRole.Region
+    |> Node.withAppearance Appearance.Outline
 
   Exhibit.frameTree
     "sk"
@@ -382,8 +386,12 @@ let private view (model: Model) : TreeView<Msg> =
     (Exhibit.ledeTree
       "sk-lede"
       "One app, re-skinned live across five design systems and any brand you paste in – and it never emitted a single pixel value. Watch the auditor catch a contrast violation the moment you create one.")
-    [ themeRail
-      brandEditor
+    [ Fuaran.box
+        "sk-controls"
+        { Defaults.box with
+            Layout = LayoutMode.Flex(Orientation.Horizontal, true, Some 12)
+            Role = BoxRole.Group
+            Children = [ themeRail; brandEditor ] }
       hashCaption
       stage
       auditor

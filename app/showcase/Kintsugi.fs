@@ -484,6 +484,7 @@ let private senseRow (s: Sense) : Node<Msg> =
           [ yield
               Fuaran.badge ("k-sense-mark-" + key) { Label = TextSource.Literal(if s.Ok then "✓" else "✗") }
               |> Node.withTone (if s.Ok then ToneVariant.Success else ToneVariant.Critical)
+              |> Exhibit.part "k-mark"
             yield Fuaran.text ("k-sense-label-" + key) s.Label
             if not s.Ok then
               yield Fuaran.markdown ("k-sense-signal-" + key) ("`" + s.Signal + "`") ] }
@@ -511,10 +512,7 @@ let private controls (model: Model) : Node<Msg> =
   let broken = model.Fault <> Fault.Healthy
 
   let sabotageButton (f: Fault) =
-    (if model.Fault = f then
-       Fuaran.primaryButton
-     else
-       Fuaran.secondaryButton)
+    Fuaran.secondaryButton
       ("k-sab-" + faultKey f)
       { Defaults.button with
           Label = TextSource.Literal(sabotageLabel f)
@@ -524,11 +522,12 @@ let private controls (model: Model) : Node<Msg> =
                Some(Binding.Static(Some true))
              else
                None) }
+    |> Exhibit.part (if model.Fault = f then "k-sab k-sab-on" else "k-sab")
 
   Fuaran.box
     "k-controls"
     { Defaults.box with
-        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 16)
         Role = BoxRole.Group
         Children =
           [ Fuaran.box

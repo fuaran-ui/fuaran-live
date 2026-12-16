@@ -620,6 +620,7 @@ let private controlCard (ix: int) (seen: SeenControl) : Node<Msg> =
                 (p + "-head")
                 [ Fuaran.badge (p + "-shape") { Label = TextSource.Literal seen.Shape }
                   |> Node.withTone ToneVariant.Info
+                  |> Exhibit.part "ar-tag"
                   Fuaran.badge
                     (p + "-flag")
                     { Label = TextSource.Literal(if writable then "may be set" else "readable only") }
@@ -629,7 +630,9 @@ let private controlCard (ix: int) (seen: SeenControl) : Node<Msg> =
                     else
                       ToneVariant.Warning
                   )
-                  Fuaran.badge (p + "-tag") { Label = TextSource.Literal("<" + seen.Tag + ">") } ]
+                  |> Exhibit.part "ar-tag"
+                  Fuaran.badge (p + "-tag") { Label = TextSource.Literal("<" + seen.Tag + ">") }
+                  |> Exhibit.part "ar-element" ]
             match seen.Description with
             | Some text -> yield caption (p + "-desc") text
             | None -> ()
@@ -639,6 +642,7 @@ let private controlCard (ix: int) (seen: SeenControl) : Node<Msg> =
                 { Defaults.table<Msg> with
                     Headers = [ TextSource.Literal "value now" ]
                     Rows = [ [ TextSource.Literal seen.ValueNow ] ] }
+              |> Exhibit.part "table ar-table ar-now"
             yield
               Fuaran.tableWithColumns
                 (p + "-phrases")
@@ -648,6 +652,7 @@ let private controlCard (ix: int) (seen: SeenControl) : Node<Msg> =
                     Headers = [ "effect"; "phrases it declares" ] |> List.map TextSource.Literal
                     Rows =
                       [ for phrase, effect in seen.Commands -> [ TextSource.Literal effect; TextSource.Literal phrase ] ] }
+              |> Exhibit.part "table ar-table ar-phrases"
             if not (List.isEmpty seen.Aliases) then
               yield
                 Fuaran.table
@@ -657,8 +662,9 @@ let private controlCard (ix: int) (seen: SeenControl) : Node<Msg> =
                       Rows =
                         [ for alias, canonical in seen.Aliases ->
                             [ TextSource.Literal alias; TextSource.Literal canonical ] ] }
+                |> Exhibit.part "table ar-table ar-aliases"
             match seen.Values with
-            | Some raw -> yield Fuaran.codeBlock (p + "-values") "json" raw
+            | Some raw -> yield Fuaran.codeBlock (p + "-values") "json" raw |> Exhibit.part "code-light"
             | None ->
               yield
                 caption (p + "-none") "No declared bound — the absence says it; there is no \"unconstrained\" marker."
@@ -673,9 +679,11 @@ let private controlCard (ix: int) (seen: SeenControl) : Node<Msg> =
                           "text"
                           (attributeLines
                            |> List.map (fun (name, value) -> name + "=\"" + value + "\"")
-                           |> String.concat "\n") ] } ] }
+                           |> String.concat "\n") ] }
+              |> Exhibit.part "wire" ] }
   |> Node.withSurface SurfaceRole.Region
   |> Node.withAppearance Appearance.Outline
+  |> Exhibit.part "ar-card"
 
 let private view (model: Model) : TreeView<Msg> =
   let pagePanel =
@@ -726,12 +734,9 @@ let private view (model: Model) : TreeView<Msg> =
                       (if found = 1 then "" else "s")
                       (model.Reads + 1)
                       (if model.Reads = 0 then "" else "s")
-                  ) } ]
-        Fuaran.gridLayout
-          "ar-controls"
-          { Defaults.gridLayout<Msg> with
-              Cols = 2
-              Children = model.Seen |> List.mapi controlCard } ]
+                  ) }
+            |> Exhibit.part "ar-readcount" ]
+        Exhibit.tilesTree "ar-controls" 19.0 (model.Seen |> List.mapi controlCard) ]
 
   let registryFacts =
     let registeredLine =

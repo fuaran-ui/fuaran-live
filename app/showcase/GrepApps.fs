@@ -376,10 +376,13 @@ let private view (model: Model) : TreeView<Msg> =
                       Label = TextSource.Literal c.Label
                       OnClick = Action.dispatch (Msg.Toggle c.Key) }
 
-                if Set.contains c.Key model.Active then
-                  Fuaran.primaryButton ("gy-chip-" + c.Key) spec
-                else
-                  Fuaran.secondaryButton ("gy-chip-" + c.Key) spec ] }
+                Fuaran.secondaryButton ("gy-chip-" + c.Key) spec
+                |> Exhibit.part (
+                  if Set.contains c.Key model.Active then
+                    "chip chip-on gy-chip"
+                  else
+                    "chip gy-chip"
+                ) ] }
 
   let termField =
     Fuaran.filters
@@ -387,6 +390,7 @@ let private view (model: Model) : TreeView<Msg> =
       [ { Name = "term"
           Label = TextSource.Literal "bound-to:"
           Kind = FormFieldKind.textControl (Binding.Static(Some model.Term), Msg.SetTerm >> Action.dispatch) } ]
+    |> Exhibit.part "gy-term"
 
   let reveal =
     if List.isEmpty activeChips && termTrim = "" then
@@ -414,21 +418,18 @@ let private view (model: Model) : TreeView<Msg> =
         "%d of %d apps match – the results below are the live apps, matched nodes highlighted"
         (List.length shown)
         (List.length corpus))
-    |> Node.withRole StyleRole.Caption
 
   let wall =
-    Fuaran.box
+    Exhibit.tilesTree
       "gy-wall"
-      { Defaults.box with
-          Layout = LayoutMode.Grid(3, None, Some 12)
-          Role = BoxRole.Group
-          Children =
-            [ for (app, (_, ids)) in shown ->
-                Fuaran.card
-                  ("gy-thumb-" + app.Id)
-                  { Defaults.card with
-                      Heading = Some(TextSource.Literal app.Name)
-                      Children = [ highlight (Set.ofList ids) app.Tree |> Node.mapMsg (fun () -> Msg.NoOp) ] } ] }
+      15.0
+      [ for (app, (_, ids)) in shown ->
+          Fuaran.card
+            ("gy-thumb-" + app.Id)
+            { Defaults.card with
+                Heading = Some(TextSource.Literal app.Name)
+                Children = [ highlight (Set.ofList ids) app.Tree |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+          |> Exhibit.part "gy-thumb" ]
 
   Exhibit.frameTree
     "gy"

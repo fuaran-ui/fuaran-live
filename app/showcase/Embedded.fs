@@ -141,38 +141,39 @@ let private verdictRow (url: string, why: string) : TextSource list =
 // ─── the panels ──────────────────────────────────────────────────────────────
 
 let private frameCard (id: string) (heading: string) (note: string) (node: Node<unit>) : Node<unit> =
-  Fuaran.card
+  Fuaran.box
     id
-    { Defaults.card with
-        Heading = Some(TextSource.Literal heading)
-        Children = [ Fuaran.text (id + "-note") note |> Node.withRole StyleRole.Caption; node ] }
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+        Role = BoxRole.Group
+        Children =
+          [ Fuaran.text (id + "-head") heading |> Exhibit.part "eb-head"
+            Fuaran.text (id + "-note") note |> Exhibit.part "eb-note"
+            node ] }
 
 let private framesPanel: Node<unit> =
   Exhibit.panelTree
     "eb-frames-panel"
     "One guest, three permission sets"
     "Every frame below carries the same source and the same title. The only thing that differs is the permissions list — a closed vocabulary of four relaxations, omitted from the wire when empty."
-    [ Fuaran.box
+    [ Exhibit.fitTilesTree
         "eb-frames"
-        { Defaults.box with
-            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 16)
-            Role = BoxRole.Group
-            Children =
-              [ frameCard
-                  "eb-card-locked"
-                  "permissions: [] — total denial"
-                  "The default a careless author gets. No script runs, so the guest's static fallback text is what you see, and its form cannot submit."
-                  locked
-                frameCard
-                  "eb-card-scripted"
-                  "permissions: [AllowScripts]"
-                  "Script runs — the guest overwrites its own fallback. Its origin reads back opaque: it has been given an origin of its own that matches nothing, so it shares no storage, no cookies and no same-origin access with this page."
-                  scripted
-                frameCard
-                  "eb-card-forms"
-                  "permissions: [AllowScripts, AllowForms]"
-                  "Now the submit navigates the frame. Two relaxations, each named, each one thing — that is the whole of what widening a sandbox looks like here."
-                  scriptedForms ] } ]
+        17.0
+        [ frameCard
+            "eb-card-locked"
+            "permissions: [] — total denial"
+            "The default a careless author gets. No script runs, so the guest's static fallback text is what you see, and its form cannot submit."
+            locked
+          frameCard
+            "eb-card-scripted"
+            "permissions: [AllowScripts]"
+            "Script runs — the guest overwrites its own fallback. Its origin reads back opaque: it has been given an origin of its own that matches nothing, so it shares no storage, no cookies and no same-origin access with this page."
+            scripted
+          frameCard
+            "eb-card-forms"
+            "permissions: [AllowScripts, AllowForms]"
+            "Now the submit navigates the frame. Two relaxations, each named, each one thing — that is the whole of what widening a sandbox looks like here."
+            scriptedForms ] ]
 
 let private verdictTones: Map<string, ToneVariant> =
   Map.ofList [ Framed, ToneVariant.Success; Dropped, ToneVariant.Critical ]
@@ -195,7 +196,8 @@ let private gatePanel: Node<unit> =
                 "Verdict"
                 "Emitted source, or the refusal recorded" ]
               |> List.map TextSource.Literal
-            Rows = candidates |> List.map verdictRow } ]
+            Rows = candidates |> List.map verdictRow }
+      |> Exhibit.part "table eb-table" ]
 
 let private wirePanel: Node<unit> =
   Exhibit.panelTree
@@ -210,13 +212,13 @@ let private notAMountPanel: Node<unit> =
     "eb-not-mount-panel"
     "Why this is not a Mount"
     ""
-    [ Fuaran.markdown
+    [ Exhibit.proseTree
         "eb-not-mount-1"
         "Mount composes a guest that COOPERATES: it has a scope id, a declared message channel, a capability request list, and a host-side loader that produced its tree. A third-party page has none of those and could not acquire them. Widening Mount to admit an uncooperative third party would weaken every guarantee Mount makes, so the two contracts stay two kinds — bidirectional cooperation on one side, default-deny isolation on the other."
-      Fuaran.markdown
+      Exhibit.proseTree
         "eb-not-mount-2"
         "It is equally not a Media variant. Media fetches an asset and DISPLAYS it; Embed fetches a document and lets it EXECUTE. That is a different question about trust, and it gets a different kind and its own egress class."
-      Fuaran.markdown
+      Exhibit.proseTree
         "eb-not-mount-3"
         "Four relaxations, closed. A top-level-navigation relaxation would let a framed document navigate the page that framed it — the drive-by redirect — and a downloads relaxation would put a file-save prompt in a third party's hands. Neither is admitted and neither is reserved. Popups, modals, pointer lock, presentation and orientation lock have no recorded demand and ARE reserved, as names a later admission would take. That is why this is an enum and not a bag of booleans." ]
 

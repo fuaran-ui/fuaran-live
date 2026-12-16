@@ -374,6 +374,7 @@ let private coverageView (coverage: CoverageReport) : Node<'msg> =
                 Fuaran.markdown
                   ("byot-cov-" + id + "-list")
                   (items |> List.map (fun i -> "- " + i) |> String.concat "\n") ] }
+    |> Exhibit.part "section byot-cov"
 
   let code (s: string) = "`" + s.Replace("`", "'") + "`"
 
@@ -477,9 +478,9 @@ let private chip (id: string) (label: string) (on: bool) (msg: Msg) : Node<Msg> 
         OnClick = Action.dispatch msg }
 
   if on then
-    Fuaran.primaryButton id spec
+    Fuaran.secondaryButton id spec |> Exhibit.part "chip chip-on"
   else
-    Fuaran.secondaryButton id spec
+    Fuaran.secondaryButton id spec |> Exhibit.part "chip"
 
 let private chips (id: string) (children: Node<Msg> list) : Node<Msg> =
   Fuaran.box
@@ -590,7 +591,8 @@ let private view (model: Model) : TreeView<Msg> =
           "css"
           (match bridge with
            | Ok r -> r.Css
-           | Error _ -> "/* The bridge refused the scope and emitted nothing. */") ]
+           | Error _ -> "/* The bridge refused the scope and emitted nothing. */")
+        |> Exhibit.part "code-light" ]
 
   let coveragePanel =
     Exhibit.panelTree

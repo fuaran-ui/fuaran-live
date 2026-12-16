@@ -517,7 +517,7 @@ let private dashboardTree (basis: CostBasis) (r: Results) : Node<unit> =
 
   let providerGrid =
     Fuaran.gridLayout
-      "ev-prov"
+      "ev-providers"
       { Defaults.gridLayout<unit> with
           Cols = 3
           Children =

@@ -218,7 +218,7 @@ let private sheetTable (t: Table) : Node<'msg> =
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-/// Which number of a source row a field edits.
+/// Which number of a source row a cell edits.
 [<RequireQualifiedAccess>]
 type private Measure =
   | Units
@@ -311,28 +311,55 @@ let private pageView (model: Model) : Node<Msg> =
   let pipelineJson = DataFrameCodec.encodePipeline pipeline
   let sourceJson = ColumnCodec.encode (DataSource.Embedded src)
 
-  // ── the editable source sheet: one number field per cell ──────────────────
-  let numberField (i: int) (r: Row) (measure: Measure) (name: string) (value: float) =
-    field
-      (sprintf "ls-cell-%d-%s" i name)
-      (sprintf "%s %s · %s" r.Region r.Product name)
-      (FormFieldKind.numberControl (Binding.Static(Some value), (fun v -> Action.dispatch (Msg.SetCell(i, measure, v)))))
-      None
+  // ── the editable source sheet: the table itself, its numbers typed cells ───
+  let cellNum (v: CellValue) : float =
+    match v with
+    | CellValue.Numeric n -> n
+    | _ -> nan
+
+  let rowIndex (r: Map<string, obj>) : int =
+    Map.tryFind "row" r |> Option.map unbox<int> |> Option.defaultValue -1
+
+  let rowText (name: string) (r: Map<string, obj>) : string =
+    Map.tryFind name r |> Option.map string |> Option.defaultValue ""
+
+  let rowFloat (name: string) (r: Map<string, obj>) : float =
+    Map.tryFind name r |> Option.map unbox<float> |> Option.defaultValue 0.0
+
+  let measureColumn (name: string) (measure: Measure) =
+    Column.numeric name (rowFloat name)
+    |> Column.editable (fun r v -> Action.dispatch (Msg.SetCell(rowIndex r, measure, cellNum v)))
 
   let sourceEditor =
     panel
       "ls-source"
       "Source data – edit any number"
-      [ Fuaran.form
-          "ls-source-form"
-          { Defaults.form with
-              SubmitLabel = TextSource.Literal "Restore the original numbers"
-              OnSubmit = Action.dispatch Msg.RestoreRows
-              Fields =
-                [ for i, r in List.indexed model.Rows do
-                    numberField i r Measure.Units "units" (float r.Units)
-                    numberField i r Measure.Revenue "revenue" r.Revenue
-                    numberField i r Measure.Cost "cost" r.Cost ] } ]
+      [ Fuaran.grid
+          "ls-source-sheet"
+          (fun (i: int, r: Row) ->
+            Map.ofList
+              [ "row", box i
+                "region", box r.Region
+                "product", box r.Product
+                "units", box (float r.Units)
+                "revenue", box r.Revenue
+                "cost", box r.Cost ])
+          { Defaults.grid<int * Row, Msg> with
+              Source = Binding.Static(Some(Seq.ofList (List.indexed model.Rows)))
+              RowKey = rowIndex >> string
+              Editable = true
+              Columns =
+                [ Column.text "region" (rowText "region")
+                  Column.text "product" (rowText "product")
+                  measureColumn "units" Measure.Units
+                  measureColumn "revenue" Measure.Revenue
+                  measureColumn "cost" Measure.Cost ] }
+        |> Exhibit.part "ls-sheet"
+        Fuaran.secondaryButton
+          "ls-source-restore"
+          { Defaults.button<Msg> with
+              Label = TextSource.Literal "Restore the original numbers"
+              OnClick = Action.dispatch Msg.RestoreRows } ]
 
   // ── the pipeline panel (the formulas + toggles) ────────────────────────────
   let step (id: string) (name: string) (formula: string) (on: bool) (set: bool -> Msg) =
@@ -351,6 +378,7 @@ let private pageView (model: Model) : Node<Msg> =
                 [ step "ls-step-derive" "derive" "margin = (revenue − cost) / revenue" model.Derive Msg.SetDerive
                   step "ls-step-filter" "filter" "keep rows where units ≥ minUnits" model.Filter Msg.SetFilter
                   step "ls-step-group" "groupBy" "region → Σ revenue, Σ units, mean margin" model.Group Msg.SetGroup ] }
+        |> Exhibit.part "quiet-submit ls-steps"
         // Its own form: a form's Disabled covers every field in it, and the
         // threshold is the one control the filter step's toggle switches off.
         Fuaran.form
@@ -374,7 +402,8 @@ let private pageView (model: Model) : Node<Msg> =
                       150.0
                       (Some 5.0)
                       None)
-                    None ] } ]
+                    None ] }
+        |> Exhibit.part "quiet-submit ls-threshold" ]
 
   // ── the result (Fuaran dashboard when grouped, else the raw sheet) ─────────
   let resultView =
@@ -426,7 +455,7 @@ let private pageView (model: Model) : Node<Msg> =
       "Every number here is computed live by a pipeline that is itself data on the wire. Edit an input and watch it recompute; open the wire and the formulas are right there in the JSON – the computation is a value, not code.")
     [ Fuaran.gridLayoutTemplated
         "ls-grid"
-        "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))"
+        "minmax(0, 1.2fr) minmax(0, 1fr)"
         { Defaults.gridLayout with
             Children = [ sourceEditor; pipelinePanel ] }
       resultPanel

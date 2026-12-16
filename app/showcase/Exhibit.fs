@@ -52,11 +52,19 @@ type Claim =
 
 // ─── pure Fuaran.UI tree builders (never BoxRole.Main) ──────────────────────
 
-/// Name which part of the page frame a node is (`data-px`). `app.css` keeps the
-/// site's own type, rules and spacing on these names: the renderer's defaults
-/// for a section, a caption or a badge are a different design from this site's.
-let private part (name: string) (node: Node<'msg>) : Node<'msg> =
-  node |> Node.withExtraAttribute "data-px" name
+/// Name which part of a page a node is (`data-px`). `app.css` keeps the site's
+/// own type, rules and spacing on these names: the renderer's defaults for a
+/// section, a caption or a badge are a different design from this site's. The
+/// frame's parts have plain names (`title`, `panel`); a page's own parts carry
+/// its prefix (`bz-stall`), so one rule never reaches another page. Names add
+/// up, space-separated, so a rule matches one with `[data-px~='name']`.
+let part (name: string) (node: Node<'msg>) : Node<'msg> =
+  let names =
+    match node.ExtraAttributes |> Option.bind (Map.tryFind "data-px") with
+    | Some current -> current + " " + name
+    | None -> name
+
+  node |> Node.withExtraAttribute "data-px" names
 
 /// Collapsible canonical wire JSON drawer built purely from `Fuaran.disclosure`
 /// and `Fuaran.codeBlock`.
@@ -146,6 +154,45 @@ let panelTree (id: string) (title: string) (note: string) (children: Node<'msg> 
   |> Node.withSurface SurfaceRole.Region
   |> Node.withAppearance Appearance.Outline
   |> part "panel"
+
+/// A titled part of a page that draws no frame: a heading over its children.
+/// A panel is a raised card; a section only groups.
+let sectionTree (id: string) (title: string) (children: Node<'msg> list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 12)
+        Role = BoxRole.Section
+        Heading = Some(TextSource.Literal title)
+        Children = children }
+  |> part "section"
+
+/// `sectionTree` with a quiet note under its heading, as `panelTree` has.
+let sectionNoteTree (id: string) (title: string) (note: string) (children: Node<'msg> list) : Node<'msg> =
+  sectionTree id title ((Fuaran.markdown (id + "-note") note |> part "note") :: children)
+
+let private tiles (repeat: string) (id: string) (minRem: float) (children: Node<'msg> list) : Node<'msg> =
+  Fuaran.box
+    id
+    { Defaults.box<'msg> with
+        Layout =
+          BoxLayout.Grid(1, Some(sprintf "repeat(%s, minmax(min(100%%, %srem), 1fr))" repeat (string minRem)), Some 12)
+        Role = BoxRole.Group
+        Children = children }
+  |> part "tiles"
+
+/// Equal tiles in a row: as many `minRem`-wide columns as fit, each stretched to
+/// share the width. A short last row keeps the columns of the rows above it.
+let tilesTree (id: string) (minRem: float) (children: Node<'msg> list) : Node<'msg> =
+  tiles "auto-fill" id minRem children
+
+/// Equal tiles in a row, as `tilesTree`, except that fewer tiles than columns
+/// stretch to fill the row.
+let fitTilesTree (id: string) (minRem: float) (children: Node<'msg> list) : Node<'msg> =
+  tiles "auto-fit" id minRem children
+
+/// A paragraph of a panel's running text: quiet, and narrow enough to read.
+let proseTree (id: string) (text: string) : Node<'msg> = Fuaran.markdown id text |> part "prose"
 
 /// How many rows of each table a derivation disclosure shows: Show Your
 /// Working's stepped view, and the renderer's own disclosure the shell switches

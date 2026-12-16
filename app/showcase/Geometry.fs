@@ -534,7 +534,7 @@ let private view (model: Model) : TreeView<Msg> =
       "geo-how-panel"
       "One algebra, one operation, applied everywhere"
       ""
-      [ Exhibit.pointsTree "geo-steps" howSteps ]
+      [ Exhibit.pointsTree "geo-steps" howSteps |> Exhibit.part "geo-steps" ]
 
   let currentBitsNodes =
     match circle with
@@ -558,7 +558,8 @@ let private view (model: Model) : TreeView<Msg> =
                 [ TextSource.Literal "Blade"
                   TextSource.Literal "Coefficient"
                   TextSource.Literal "Bits" ]
-              Rows = rows } ]
+              Rows = rows }
+        |> Exhibit.part "table table-compact geo-bits" ]
     | None -> []
 
   let example = computedExample ()
@@ -589,6 +590,7 @@ let private view (model: Model) : TreeView<Msg> =
                "%d of %d coefficients equal the published bits, computed in this browser from the published inputs."
                matchCount
                example.Length)
+           |> Exhibit.part "geo-match"
            Fuaran.table
              "geo-ex-bits"
              { Defaults.table<Msg> with
@@ -597,7 +599,8 @@ let private view (model: Model) : TreeView<Msg> =
                      TextSource.Literal "Computed here"
                      TextSource.Literal "Published"
                      TextSource.Literal "Verdict" ]
-                 Rows = exampleRows } ])
+                 Rows = exampleRows }
+           |> Exhibit.part "table table-compact geo-bits geo-ex" ])
 
   let wireDrawer =
     Exhibit.wireDrawerTree

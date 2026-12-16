@@ -507,7 +507,8 @@ let private pageView (model: Model) : TreeView<Msg> =
               + steps (chartSteps method) ])
         Fuaran.text "dc-pipeline-bytes-label" "The table's pipeline, as the wire carries it:"
         |> Node.withRole StyleRole.Caption
-        Fuaran.codeBlock "dc-pipeline-bytes" "json" (pipelineBytes (scoring method)) ]
+        Fuaran.codeBlock "dc-pipeline-bytes" "json" (pipelineBytes (scoring method))
+        |> Exhibit.part "code-light" ]
 
   let atKnots =
     Exhibit.panelTree
@@ -521,7 +522,8 @@ let private pageView (model: Model) : TreeView<Msg> =
       "dc-bytes"
       "The knots, as bytes"
       "The control's value, as the canonical bytes it wrote. This list, and nothing else, is what the pipeline reads."
-      [ Fuaran.codeBlock "dc-knot-bytes" "json" (knotBytes knots) ]
+      [ Fuaran.codeBlock "dc-knot-bytes" "json" (knotBytes knots)
+        |> Exhibit.part "code-light" ]
 
   let keyboard =
     Exhibit.panelTree
@@ -532,7 +534,8 @@ let private pageView (model: Model) : TreeView<Msg> =
           "dc-keys-table"
           { Defaults.table with
               Headers = [ TextSource.Literal "Key"; TextSource.Literal "What it does" ]
-              Rows = [ for key, what in keyboardKeys -> [ TextSource.Literal key; TextSource.Literal what ] ] } ]
+              Rows = [ for key, what in keyboardKeys -> [ TextSource.Literal key; TextSource.Literal what ] ] }
+        |> Exhibit.part "table table-compact keys" ]
 
   let refusal =
     let said (id: string) (text: string) : Node<Msg> = Fuaran.text ("dc-refusal-" + id) text

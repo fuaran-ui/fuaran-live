@@ -309,6 +309,7 @@ let private view (model: Model) : TreeView<Msg> =
                     Help = None
                     Rule = None
                     Affordance = None } ] }
+        |> Exhibit.part "quiet-submit"
         Fuaran.box
           "ll-presets"
           { Defaults.box with
@@ -321,7 +322,8 @@ let private view (model: Model) : TreeView<Msg> =
                     (sprintf "ll-preset-%d" i)
                     { Defaults.button with
                         Label = TextSource.Literal label
-                        OnClick = Action.dispatch (Msg.Preset offset) }) }
+                        OnClick = Action.dispatch (Msg.Preset offset) }
+                  |> Exhibit.part "chip") }
         Fuaran.box
           "ll-stored-row"
           { Defaults.box with
@@ -333,11 +335,13 @@ let private view (model: Model) : TreeView<Msg> =
                     { Defaults.fact with
                         Label = TextSource.Literal "epoch seconds"
                         Value = TextSource.Literal(string model.Epoch) }
+                  |> Exhibit.part "fact-inline"
                   Fuaran.factSpec
                     "ll-stored-iso"
                     { Defaults.fact with
                         Label = TextSource.Literal "the same instant, ISO-8601 UTC"
-                        Value = TextSource.Literal(isoUtc model.Epoch) } ] }
+                        Value = TextSource.Literal(isoUtc model.Epoch) }
+                  |> Exhibit.part "fact-inline" ] }
         Fuaran.disclosure
           "ll-wire"
           { Defaults.disclosure<Msg> with
@@ -347,7 +351,8 @@ let private view (model: Model) : TreeView<Msg> =
                     "ll-wire-note"
                     "The real canonical encoding of the tree every panel below renders. Search it for a month name or a city – you won't find one. The dates are the epoch number; the countdown is a signed unit count; the locale selector is the word Ambient."
                   |> Node.withRole StyleRole.Caption
-                  Fuaran.codeBlock "ll-wire-code" "json" wire ] } ]
+                  Fuaran.codeBlock "ll-wire-code" "json" wire ] }
+        |> Exhibit.part "wire" ]
 
   // ── the lens picker ──
   let lensPicker =
@@ -367,32 +372,38 @@ let private view (model: Model) : TreeView<Msg> =
                       OnClick = Action.dispatch (Msg.Toggle l.Tag) }
 
                 if Set.contains l.Tag model.Enabled then
-                  Fuaran.primaryButton ("ll-lens-" + l.Tag) spec
+                  Fuaran.secondaryButton ("ll-lens-" + l.Tag) spec |> Exhibit.part "chip chip-on"
                 else
-                  Fuaran.secondaryButton ("ll-lens-" + l.Tag) spec ] }
+                  Fuaran.secondaryButton ("ll-lens-" + l.Tag) spec |> Exhibit.part "chip" ] }
+    |> Exhibit.part "section"
 
   // ── the comparative panels (same tree, one resolution per enabled lens) ──
   let panels =
-    Fuaran.gridLayoutTemplated
+    Exhibit.tilesTree
       "ll-grid"
-      "repeat(auto-fill, minmax(min(17rem, 100%), 1fr))"
-      { Defaults.gridLayout<Msg> with
-          Cols = 3
-          Children =
-            [ for l in roster do
-                if Set.contains l.Tag model.Enabled then
-                  Fuaran.box
-                    ("ll-card-" + l.Tag)
-                    { Defaults.box with
-                        Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
-                        Role = BoxRole.Section
-                        Heading = Some(TextSource.Literal l.Place)
-                        Children =
-                          [ Fuaran.markdown ("ll-card-note-" + l.Tag) (sprintf "`%s` — %s" l.Tag l.Note)
-                            |> Node.withRole StyleRole.Caption
-                            throughLens l.Tag model.Epoch unit count |> Node.mapMsg (fun () -> Msg.NoOp) ] }
-                  |> Node.withSurface SurfaceRole.Region
-                  |> Node.withAppearance Appearance.Outline ] }
+      20.0
+      [ for l in roster do
+          if Set.contains l.Tag model.Enabled then
+            Fuaran.box
+              ("ll-card-" + l.Tag)
+              { Defaults.box with
+                  Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
+                  Role = BoxRole.Section
+                  Children =
+                    [ Fuaran.box
+                        ("ll-card-head-" + l.Tag)
+                        { Defaults.box with
+                            Layout = LayoutMode.Flex(Orientation.Horizontal, false, Some 10)
+                            Role = BoxRole.Group
+                            Children =
+                              [ Fuaran.text ("ll-card-place-" + l.Tag) l.Place |> Exhibit.part "ll-place"
+                                Fuaran.text ("ll-card-tag-" + l.Tag) l.Tag |> Exhibit.part "ll-tag" ] }
+                      |> Exhibit.part "ll-head"
+                      Fuaran.text ("ll-card-note-" + l.Tag) l.Note |> Exhibit.part "ll-note"
+                      throughLens l.Tag model.Epoch unit count |> Node.mapMsg (fun () -> Msg.NoOp) ] }
+            |> Node.withSurface SurfaceRole.Region
+            |> Node.withAppearance Appearance.Outline
+            |> Exhibit.part "ll-card" ]
 
   Exhibit.frameTree
     "ll"

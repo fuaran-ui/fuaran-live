@@ -564,7 +564,7 @@ let private view (model: HostModel) : TreeView<HostMsg> =
               HostMsg.ToggleDark
               [ StudioDrawer.trigger model.Studio |> Fuaran.UI.Node.mapMsg HostMsg.Studio ]
             if model.Studio.Open then
-              StudioDrawer.view model.Dark model.Studio
+              StudioDrawer.view model.Dark (model.Route <> Pages.Route.DemoPage "colour-designer") model.Studio
               |> Fuaran.UI.Node.mapMsg HostMsg.Studio
             yield!
               StudioDrawer.banner model.Studio

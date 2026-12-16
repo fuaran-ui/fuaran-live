@@ -782,7 +782,10 @@ let private exportPane (model: Model) : Node<Msg> =
                         Msg.SelectExport ] }
             Fuaran.codeBlock "ds-studio-export-text" language (exportText model.Export model) ] }
 
-let private expert (model: Model) : Node<Msg> =
+/// The Expert tab. `embedDesigner` is false on the colour designer's own
+/// exhibit page, where a second copy of the designer's view would repeat every
+/// one of its element ids (the view's ids are the package's own, fixed).
+let private expert (embedDesigner: bool) (model: Model) : Node<Msg> =
   Fuaran.box
     "ds-studio-expert"
     { Defaults.box<Msg> with
@@ -805,7 +808,12 @@ let private expert (model: Model) : Node<Msg> =
                               (Msg.SetImportText >> Action.dispatch)
                             ) } ] }
             exportPane model
-            Studio.view model.Studio |> Node.mapMsg Msg.Studio ] }
+            if embedDesigner then
+              Studio.view model.Studio |> Node.mapMsg Msg.Studio
+            else
+              Fuaran.text
+                "ds-studio-expert-note"
+                "The full designer is this page's exhibit. What it designs stays in the exhibit; import its recipe here to style the gallery." ] }
 
 let private sourceLine (model: Model) : string =
   match model.Source with
@@ -834,7 +842,7 @@ let resetButton: Node<Msg> =
         OnClick = Action.dispatch Msg.Reset }
 
 /// The drawer itself (rendered only while open).
-let view (dark: bool) (model: Model) : Node<Msg> =
+let view (dark: bool) (embedDesigner: bool) (model: Model) : Node<Msg> =
   let tabHeader label =
     { Defaults.tabHeader with
         Label = TextSource.Literal label }
@@ -877,7 +885,7 @@ let view (dark: bool) (model: Model) : Node<Msg> =
                   ActiveIndex = Binding.Static(Some(if model.Tab = Tab.Expert then 1 else 0))
                   OnSelect = Some(Msg.SelectTab >> Action.dispatch)
                   TabHeaders = Some [ tabHeader "Guided"; tabHeader "Expert" ]
-                  Children = [ guided dark model; expert model ] } ] }
+                  Children = [ guided dark model; expert embedDesigner model ] } ] }
 
 /// The banner a shared link, an unsaved edit or a refused link shows above the
 /// page, drawer open or not: Save or Revert, with nothing in the masthead.

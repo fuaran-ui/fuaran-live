@@ -436,3 +436,17 @@ test('a ?studio= link previews for the session and Save alone stores it', async 
     'ultramarine',
   );
 });
+
+test('on the colour designer’s own page the drawer repeats none of its ids', async ({ page }) => {
+  await page.goto('/index.html#/demo/colour-designer');
+  await expect(page.locator('main h1, main h2').first()).toBeVisible({ timeout: 20_000 });
+  await openStudio(page);
+  await page.getByRole('tab', { name: 'Expert' }).click();
+  await expect(page.locator("[data-fuaran-node-id='ds-studio-expert-note']")).toBeVisible();
+  const repeated = await page.evaluate(() => {
+    const seen = new Map<string, number>();
+    for (const e of document.querySelectorAll('[id]')) seen.set(e.id, (seen.get(e.id) ?? 0) + 1);
+    return [...seen].filter(([, n]) => n > 1).map(([id]) => id);
+  });
+  expect(repeated).toEqual([]);
+});

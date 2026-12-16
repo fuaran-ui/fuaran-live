@@ -499,16 +499,16 @@ body {
 .fl-tl-ask {
   display: block;
 }
-.fl-ask {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+[data-fuaran-node-id^='fl-ask-row-'] {
   padding: 0.75rem;
   border: 1px solid var(--fuaran-color-accent, #1e4754);
   border-radius: 8px;
   background: var(--fl-surface);
 }
-.fl-ask-resolved {
+[data-fuaran-node-id^='fl-ask-row-'] > * {
+  gap: 0.6rem;
+}
+[data-fuaran-node-id^='fl-ask-row-'][data-fl-ask='resolved'] {
   border-color: var(--fl-border);
   opacity: 0.92;
 }
@@ -517,7 +517,7 @@ body {
   border-radius: 6px;
   padding: 0.6rem;
 }
-.fl-ask-resolved .fl-ask-body {
+[data-fl-ask='resolved'] .fl-ask-body {
   pointer-events: none;
   opacity: 0.8;
 }
@@ -552,6 +552,10 @@ body {
 }
 [data-fuaran-node-id='fl-pair-entry-head'] > * {
   align-items: center;
+}
+[data-fuaran-node-id='fl-pair-entry-title'] {
+  font-size: 0.9rem;
+  margin-right: 0.2rem;
 }
 [data-fuaran-node-id='fl-pair-cancel'],
 [data-fuaran-node-id$='-copy'][data-fuaran-node-id^='fl-pair-'] {
@@ -598,11 +602,25 @@ body {
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
 }
-/* The children's one-line notes: small print under the control they explain. */
+/* The children's one-line notes: small print under the control they explain.
+   The status figures and the notes keep the grey the page always drew them in
+   (the literal values the page's own rules used, so the type does not move). */
 [data-fuaran-node-id='fl-voice-note'],
 [data-fuaran-node-id='fl-livedrive-note'],
 [data-fuaran-node-id='fl-pair-note'] {
   font-size: 0.76rem;
+}
+[data-fuaran-node-id='fl-voice-note'],
+[data-fuaran-node-id='fl-livedrive-note'],
+[data-fuaran-node-id='fl-pair-note'],
+[data-fuaran-node-id^='fl-status-'].fuaran-emphasis-quiet {
+  color: #666;
+}
+.fl-dark [data-fuaran-node-id='fl-voice-note'],
+.fl-dark [data-fuaran-node-id='fl-livedrive-note'],
+.fl-dark [data-fuaran-node-id='fl-pair-note'],
+.fl-dark [data-fuaran-node-id^='fl-status-'].fuaran-emphasis-quiet {
+  color: #aaa;
 }
 [data-fuaran-node-id='fl-compare-intro'] {
   font-size: 0.85rem;
@@ -610,11 +628,21 @@ body {
 [data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'] {
   font-size: 0.8rem;
 }
+/* Valid reads green and invalid red, as the two lines always did. */
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'].fuaran-tone-success {
+  color: var(--fuaran-tone-success-fg);
+}
+[data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-validity'].fuaran-tone-critical {
+  color: var(--fuaran-tone-critical-fg);
+}
 [data-fuaran-node-id='fl-status'] > * {
   align-items: center;
 }
 [data-fuaran-node-id='fl-status-stop'] {
   margin-left: auto;
+}
+[data-fuaran-node-id='fl-status-live'] {
+  color: var(--fuaran-tone-brand-fg);
 }
 
 /* ── BYOK trust + spend panel (Phase 115) ── */
@@ -869,86 +897,67 @@ body {
 }
 
 /* ── dual-host wire-parity pane (Phase 85 surfaced in-app) ── */
-.fl-parity-intro {
+/* The host-fidelity preview (Phase 2078: a Node view; its tree is drawn apart). */
+[data-fuaran-node-id='fl-hp-sentence'] {
+  font-size: 0.9em;
+}
+[data-fuaran-node-id='fl-hp-meaning'] {
+  font-size: 0.85em;
+}
+[data-fuaran-node-id^='fl-hp-listed-'] button {
+  text-align: left;
+}
+[data-fuaran-node-id^='fl-hp-sp-']:not([data-fuaran-node-id$='-line'])
+  [data-fuaran-node-id^='fl-hp-sp-']:not([data-fuaran-node-id$='-line']) {
+  padding-left: 1.2rem;
+}
+
+[data-fuaran-node-id='fl-parity-intro'] {
   font-size: 0.8rem;
   color: var(--fl-muted);
-  margin: 0 0 0.6rem;
 }
-.fl-parity-verdict {
+[data-fuaran-node-id='fl-parity-verdict'] {
   font-size: 0.85rem;
-  font-weight: 600;
   padding: 0.4rem 0.6rem;
   border-radius: 6px;
-  margin-bottom: 0.6rem;
-}
-.fl-parity-ok {
-  color: var(--fuaran-tone-success-fg, #060);
-  background: var(--fuaran-tone-success-bg, #ecfdf5);
-  border: 1px solid var(--fuaran-tone-success-border, #6ee7b7);
-}
-.fl-parity-bad {
-  color: var(--fuaran-tone-critical-fg, #900);
-  background: var(--fuaran-tone-critical-bg, #fef2f2);
-  border: 1px solid var(--fuaran-tone-critical-border, #fca5a5);
-}
-.fl-parity-pending {
   color: var(--fl-muted);
   background: var(--fl-bg);
   border: 1px solid var(--fl-border);
 }
-.fl-parity-recheck {
-  margin-bottom: 0.6rem;
+[data-fuaran-node-id='fl-parity-verdict'].fuaran-tone-success {
+  color: var(--fuaran-tone-success-fg, #060);
+  background: var(--fuaran-tone-success-bg, #ecfdf5);
+  border-color: var(--fuaran-tone-success-border, #6ee7b7);
 }
-.fl-parity-picker {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.6rem;
+[data-fuaran-node-id='fl-parity-verdict'].fuaran-tone-critical {
+  color: var(--fuaran-tone-critical-fg, #900);
+  background: var(--fuaran-tone-critical-bg, #fef2f2);
+  border-color: var(--fuaran-tone-critical-border, #fca5a5);
 }
-.fl-parity-picker-label {
+[data-fuaran-node-id='fl-parity-select'] {
   font-size: 0.8rem;
-  color: var(--fl-muted);
 }
-.fl-parity-select {
-  font-size: 0.8rem;
-  padding: 0.25rem 0.4rem;
-  border: 1px solid var(--fl-border);
-  border-radius: 6px;
-  background: var(--fl-surface);
-  color: inherit;
-}
-.fl-parity-desc {
+[data-fuaran-node-id='fl-parity-desc'] {
   font-size: 0.75rem;
   color: var(--fl-muted);
-  margin: 0 0 0.6rem;
 }
-.fl-parity-wire-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-  margin-bottom: 0.6rem;
-}
-.fl-parity-wire {
+[data-fuaran-node-id='fl-parity-wire-pair'] > * > * {
+  flex: 1 1 0;
   min-width: 0;
 }
-.fl-parity-wire-title {
-  margin: 0 0 0.3rem;
+[data-fuaran-node-id$='-title'][data-fuaran-node-id^='fl-parity-wire-'] {
   font-size: 0.72rem;
-  font-weight: 600;
   color: var(--fl-muted);
 }
-.fl-parity-wire-bytes {
+[data-fuaran-node-id$='-bytes'][data-fuaran-node-id^='fl-parity-wire-'] pre {
   margin: 0;
-  padding: 0.4rem 0.5rem;
   font-size: 0.68rem;
   max-height: 8rem;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  border: 1px solid var(--fl-border);
-  border-radius: 4px;
-  background: var(--fl-bg);
 }
+/* The two host frames: the mount seam, still drawn as HTML. */
 .fl-parity-hosts {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -976,9 +985,6 @@ body {
   .fl-parity-hosts {
     grid-template-columns: 1fr;
   }
-  .fl-parity-wire-pair {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ── The Pattern Bank fast path (Phase 512 – deterministic findBySignature) ──
@@ -991,9 +997,56 @@ body {
   padding-top: var(--fuaran-space-md, 0.75rem);
   border-top: 1px solid var(--fuaran-surface-rule);
 }
+[data-fuaran-node-id='fl-pb-intro'] {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+/* The kinds and the context groups are small pills, as they always were: the
+   chosen kind filled, a provided group outlined in the accent. */
+[data-fuaran-node-id^='fl-pb-kind-'] > .fuaran-button,
+[data-fuaran-node-id^='fl-pb-group-'] > .fuaran-button {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--fl-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.72rem;
+}
+/* A solid button paints its wrapper too; the pill alone is the mark. */
+[data-fuaran-node-id^='fl-pb-kind-'],
+[data-fuaran-node-id^='fl-pb-group-'] {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+[data-fuaran-node-id^='fl-pb-kind-'].fuaran-appearance-solid > .fuaran-button {
+  background: var(--fl-accent);
+  border-color: var(--fl-accent);
+  color: #fff;
+}
+/* Dark text on the mist accent: white on it fails the contrast floor. */
+.fl-dark [data-fuaran-node-id^='fl-pb-kind-'].fuaran-appearance-solid > .fuaran-button {
+  color: var(--fl-accent-fg);
+}
+[data-fuaran-node-id^='fl-pb-group-'].fuaran-appearance-solid > .fuaran-button {
+  background: transparent;
+  border-color: var(--fl-accent);
+  color: var(--fl-accent);
+}
+[data-fuaran-node-id='fl-pb-kinds'] > *,
+[data-fuaran-node-id='fl-pb-groups'] > * {
+  gap: 0.3rem;
+}
+[data-fuaran-node-id='fl-pb-count'] {
+  font-size: 0.7rem;
+  font-family: var(--ds-font-mono);
+  opacity: 0.7;
+}
 [data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region {
   position: relative;
-  padding: var(--fuaran-space-xs, 0.35rem) var(--fuaran-space-sm, 0.6rem);
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.4rem;
   cursor: pointer;
 }
 [data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region:hover {
@@ -1005,6 +1058,8 @@ body {
   min-height: 0;
   background: none;
   color: var(--fl-fg);
+  font: inherit;
+  font-size: 0.8rem;
   font-weight: 600;
   text-align: start;
 }
@@ -1012,6 +1067,8 @@ body {
   content: '';
   position: absolute;
   inset: 0;
+  /* Above the summary, whose opacity makes it a layer of its own. */
+  z-index: 1;
   border-radius: inherit;
 }
 [data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-title'] > .fuaran-button:focus-visible {
@@ -1023,7 +1080,8 @@ body {
   outline-offset: 1px;
 }
 [data-fuaran-node-id^='fl-pb-item-'][data-fuaran-node-id$='-summary'] {
-  font-size: 0.78rem;
+  font-size: 0.72rem;
+  opacity: 0.7;
 }
 
 /* ── the page's rows of small controls stay rows on a phone (Phase 2078) ──
@@ -1033,7 +1091,11 @@ body {
    node ids, so a model's tree keeps the renderer's behaviour. */
 @media (max-width: 640px) {
   [data-fuaran-node-id='fl-status'] > *,
+  [data-fuaran-node-id='fl-pair-entry-head'] > *,
   [data-fuaran-node-id='fl-pb-kinds'] > *,
+  [data-fuaran-node-id='fl-hp-hosts'] > *,
+  [data-fuaran-node-id='fl-run-toggle'] > *,
+  [data-fuaran-node-id^='fl-prh-'] > *,
   [data-fuaran-node-id='fl-pb-groups'] > *,
   [data-fuaran-node-id='fl-console-examples'] > *,
   [data-fuaran-node-id^='fl-console-entry-'][data-fuaran-node-id$='-line'] > *,
@@ -1054,36 +1116,39 @@ body {
   display: block;
   padding: 0.4rem 0;
 }
-.fl-panel {
+/* A live panel's row (Phase 2078: a Node view, keyed by node id). */
+[data-fuaran-node-id^='fl-pr-'] {
   border: 1px solid var(--fuaran-color-border, #e2e2e8);
   border-left: 3px solid var(--fuaran-color-accent, #4c5bd4);
   border-radius: 0.6rem;
   background: var(--fuaran-color-elevated, #fff);
   overflow: hidden;
 }
-.fl-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.55rem;
+[data-fuaran-node-id^='fl-prh-'] {
   padding: 0.45rem 0.7rem;
   border-bottom: 1px dashed var(--fuaran-color-border, #e2e2e8);
   font-size: 0.78rem;
 }
-.fl-panel-title {
+[data-fuaran-node-id^='fl-prh-'] > * {
+  align-items: baseline;
+  gap: 0.55rem;
+}
+[data-fuaran-node-id^='fl-prt-'] {
   font-weight: 700;
 }
-.fl-panel-id {
+[data-fuaran-node-id^='fl-pri-'],
+[data-fuaran-node-id^='fl-prc-'] {
   font-family: var(--ds-font-mono);
   font-size: 0.72rem;
   color: var(--fuaran-color-text-muted, #5a5a66);
 }
-.fl-panel-chain {
-  font-family: var(--ds-font-mono);
-  font-size: 0.72rem;
+[data-fuaran-node-id^='fl-prc-'] {
   color: var(--fuaran-color-accent, #4c5bd4);
 }
-.fl-panel-verify {
+[data-fuaran-node-id^='fl-prv-'] {
+  margin-left: auto;
+}
+[data-fuaran-node-id^='fl-prv-'] button {
   font: inherit;
   font-size: 0.72rem;
   padding: 0.1rem 0.5rem;
@@ -1092,20 +1157,13 @@ body {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  margin-left: auto;
 }
-.fl-panel-verify:hover {
+[data-fuaran-node-id^='fl-prv-'] button:hover {
   border-color: var(--fuaran-color-accent, #4c5bd4);
 }
-.fl-panel-badge {
+[data-fuaran-node-id^='fl-prk-'] {
   font-size: 0.72rem;
   font-weight: 700;
-}
-.fl-panel-ok {
-  color: var(--fuaran-color-success, #2f9e5f);
-}
-.fl-panel-bad {
-  color: var(--fuaran-color-critical, #c8452f);
 }
 .fl-panel-body {
   padding: 0.6rem 0.7rem;
@@ -1166,6 +1224,104 @@ body {
   color: var(--fuaran-color-text-muted);
   font-size: 1.02rem;
   margin: 0.2rem 0 0;
+}
+/* The intro is a dashboard of its own, and a dashboard's section draws a
+   bordered, padded box; the intro never had one. */
+[data-fuaran-node-id='pg-hero-block'] > .fuaran-box-section {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* ── the page's own buttons, drawn as they always were (Phase 2078) ──
+   A page button is a renderer button, which brings its own weight, size,
+   padding and fill. The page kept two looks, and each node keeps its own:
+   the outlined control (`.fl-btn ghost` before), and the bare control the
+   browser drew for the mic, the present and the pair buttons. */
+[data-fuaran-node-id='fl-pair-join'] > .fuaran-button,
+[data-fuaran-node-id='fl-status-stop'] > .fuaran-button {
+  font: inherit;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--fl-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fl-fg);
+}
+[data-fuaran-node-id='fl-pair-start'] > .fuaran-button,
+[data-fuaran-node-id='fl-present'] > .fuaran-button,
+[data-fuaran-node-id='fl-mic'] > .fuaran-button {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--fuaran-color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fl-fg);
+  font-size: 13.3333px;
+  font-weight: 400;
+}
+[data-fuaran-node-id='fl-mic'] > .fuaran-button {
+  padding: 0.5rem 0.85rem;
+  font-size: 0.85rem;
+}
+[data-fuaran-node-id='fl-pair-start'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-present'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-mic'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-pair-join'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-status-stop'] > .fuaran-button:disabled {
+  background: transparent;
+  color: var(--fl-fg);
+  opacity: 0.5;
+}
+/* While live, the mic and the present button carry the critical tone, as
+   their `-live` classes drew them. */
+[data-fuaran-node-id='fl-present'].fuaran-tone-critical > .fuaran-button,
+[data-fuaran-node-id='fl-mic'].fuaran-tone-critical > .fuaran-button {
+  border-color: var(--fuaran-tone-critical-fg);
+  color: var(--fuaran-tone-critical-fg);
+  font-weight: 600;
+}
+
+/* The Source card's language tabs are small boxed tabs, as the Output box's
+   were: the chosen one in the brand tint. */
+[data-fl-source] .fuaran-layout-tabs {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+[data-fl-source] .fuaran-tabs-bar {
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+}
+[data-fl-source] .fuaran-tab {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #ddd;
+  border-radius: 6px 6px 0 0;
+  background: #f4f4f4;
+  color: var(--fl-fg);
+  font-size: 0.8rem;
+}
+[data-fl-source] .fuaran-tabs-panels {
+  padding: 0;
+}
+[data-fl-source] .fuaran-tabs-panel {
+  padding: 0.6rem 0 0;
+}
+[data-fl-source] .fuaran-tab::after {
+  display: none;
+}
+[data-fl-source] .fuaran-tab-active {
+  background: var(--fuaran-tone-brand-bg);
+  border-color: var(--fuaran-tone-brand-border);
+  font-weight: 600;
+}
+.fl-dark [data-fl-source] .fuaran-tab {
+  background: var(--fl-bg);
+  border-color: var(--fl-border);
+}
+.fl-dark [data-fl-source] .fuaran-tab-active {
+  background: var(--fl-surface);
 }
 
 /* ── connect row (provider + key + BYOK badge) – beneath the intro, above the
@@ -1513,13 +1669,16 @@ body {
    it is — the default-deny effect registry working as designed, on a page whose
    whole subject is what a generated app may and may not do. */
 
-.fl-run-toggle {
-  display: flex;
-  gap: 0.25rem;
-  margin: 0 0 0.7rem;
+/* The preview's Inspect / Run pair (Phase 2078: a Node view). The active face
+   is the disabled one, drawn filled rather than faded. */
+[data-fuaran-node-id='fl-preview'] > * {
+  gap: 0.7rem;
 }
-
-.fl-run-tab {
+[data-fuaran-node-id='fl-run-toggle'] > * {
+  gap: 0.25rem;
+}
+[data-fuaran-node-id^='fl-run-tab-'] button {
+  font: inherit;
   border: 1px solid var(--fl-border);
   background: transparent;
   color: var(--fl-muted);
@@ -1528,22 +1687,60 @@ body {
   font-size: 0.78rem;
   cursor: pointer;
 }
-
-.fl-run-tab.is-active {
+[data-fuaran-node-id^='fl-run-tab-'][data-fl-active='true'] button {
   background: var(--fl-accent);
   border-color: var(--fl-accent);
   color: var(--fl-accent-fg);
   cursor: default;
+  opacity: 1;
+}
+[data-fuaran-node-id='fl-preview-empty'] {
+  color: #888;
+  font-style: italic;
 }
 
 /* The posture and the run's two records are `Node` views (Phase 2078), and the
    running app between them is the emission; the page frames the three boxes,
    and sets the data in them in mono: a `$state` key and its value, and a
    step's head (an event on a node id). */
-.fl-run {
-  display: flex;
-  flex-direction: column;
+[data-fuaran-node-id='fl-run'] > * {
   gap: 0.7rem;
+}
+/* The posture's two badges and the records' titles keep the type they had as
+   HTML: mono, small, the titles muted and tracked. */
+[data-fuaran-node-id='fl-run-posture'] .fuaran-badge {
+  font-family: var(--ds-font-mono);
+  font-size: 0.72rem;
+  font-weight: 400;
+  border-radius: 999px;
+  padding: 0.12rem 0.55rem;
+  border: 1px solid var(--fl-border);
+}
+[data-fuaran-node-id='fl-run-posture-yes'] .fuaran-badge {
+  color: var(--fuaran-tone-positive-fg, #2f6b4f);
+  background: var(--fuaran-tone-positive-bg, #e2ece4);
+}
+[data-fuaran-node-id='fl-run-posture-no'] .fuaran-badge {
+  color: var(--fl-error-fg);
+  background: var(--fl-error-bg);
+}
+[data-fuaran-node-id='fl-run-state-title'],
+[data-fuaran-node-id='fl-run-journal-title'] {
+  font-family: var(--ds-font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--fl-muted);
+}
+[data-fuaran-node-id='fl-run-state-empty'],
+[data-fuaran-node-id='fl-run-journal-empty'] {
+  font-size: 0.78rem;
+}
+/* The Source card's Copy: small, quiet, the page's own face. */
+[data-fuaran-node-id='fl-ps-copy'] > .fuaran-button {
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--fl-muted);
 }
 .fl-run-surface,
 [data-fuaran-node-id='fl-run-state'],

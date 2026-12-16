@@ -133,7 +133,7 @@ async function harness() {
   const active = P.targets.head[0];
   const CountedHostPreview = (props: { tree: unknown }) => {
     counts.hostPreview++;
-    return HP.HostPreviewPane(props);
+    return draw(HP.view(HP.init, props.tree));
   };
 
   // One page render, composed as `App.view` composes these three surfaces.

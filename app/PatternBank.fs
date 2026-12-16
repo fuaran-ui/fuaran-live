@@ -108,7 +108,7 @@ module PatternBank =
     Fuaran.box
       nodeId
       { Defaults.box with
-          Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+          Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 5)
           Children = children }
 
   /// A match, drawn as a card: its title over its summary. The title is the
@@ -160,7 +160,6 @@ module PatternBank =
 
                     choice ("fl-pb-group-" + group) on ((if on then "✓ " else "") + label) (Msg.Toggle group) ]
               Fuaran.text "fl-pb-count" (sprintf "%d match · deterministic · 0 ms" (List.length found))
-              |> Node.withRole StyleRole.Caption
               Fuaran.scrollArea
                 "fl-pb-list"
                 { Defaults.scrollArea with

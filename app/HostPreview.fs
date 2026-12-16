@@ -53,10 +53,12 @@ module Fuaran.Live.HostPreview
 open Fable.Core
 open Fable.Core.JsInterop
 open Feliz
+open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
 open Fuaran.UI.Renderer.Feliz
+open Fuaran.MVU
 
 module Introspect = Fuaran.UI.Ops.Introspect
 module Decode = Fuaran.UI.Ops.JsonDecode
@@ -540,9 +542,6 @@ let private scope = ".fl-host-preview-root"
 /// The attribute the renderer stamps on every node it renders.
 let private renderedAttr = "data-fuaran-node-id"
 
-/// The attribute the speech outline stamps on each of its entries.
-let private speechAttr = "data-speech-node-id"
-
 [<Emit("""(function(id, scopeSel, attr){
   try {
     var root = document.querySelector(scopeSel);
@@ -566,106 +565,477 @@ let honesty =
 let speechHonesty =
   "This is a declared-fidelity simulation: it shows the speech class the published render-fidelity manifest declares for each node's kind, not what a screen reader or any speech projection would actually say."
 
-let private degradedList (items: (string * string) list) (attr: string) : ReactElement =
-  match items with
-  | [] -> Html.none
-  | _ ->
-    Html.ul
-      [ prop.children
-          [ for (targetId, text) in items ->
-              Html.li
-                [ Html.button
-                    [ prop.style [ style.textAlign.left ]
-                      prop.onClick (fun _ -> reveal targetId scope attr)
-                      prop.text text ] ] ] ]
+// ─── the pane (Phase 2078: a `Node` view over a model) ─────────────────────
 
-let rec private speechOutline (s: SpeechNode) : ReactElement =
-  let line = s.Id + " (" + s.Kind + ") - " + describeSpeech s
+/// The pane's own state: the render tier the switcher chose (None: the
+/// manifest's first).
+type Model = { Chosen: string option }
 
-  let nested =
-    match s.Children with
-    | [] -> []
-    | children -> [ Html.ul [ prop.children (children |> List.map speechOutline) ] ]
+let init: Model = { Chosen = None }
 
-  Html.li
-    [ prop.custom (speechAttr, s.Id)
-      prop.children (Html.span [ prop.text line ] :: nested) ]
+[<RequireQualifiedAccess>]
+type Msg =
+  /// The switcher chose a tier.
+  | Choose of hostId: string
+  /// A listed node was picked: outline it where the pane draws it.
+  | Reveal of nodeId: string * speech: bool
 
-[<ReactComponent>]
-let HostPreviewPane (tree: Node<obj> option) : ReactElement =
-  let chosen, setChosen = React.useState (None: string option)
+[<RequireQualifiedAccess>]
+type Effect =
+  /// Outline a node where the pane draws it, and scroll it into view.
+  | Reveal of nodeId: string * speech: bool
 
-  match bundled, tree with
-  | Error e, _ -> Html.div [ prop.className "fl-error"; prop.text ("Fidelity manifest unreadable: " + e) ]
-  | Ok _, None ->
+let update (msg: Msg) (model: Model) : Model * Step<Msg, Effect> list =
+  match msg with
+  | Msg.Choose id -> { model with Chosen = Some id }, []
+  | Msg.Reveal(id, speech) -> model, [ Do(Effect.Reveal(id, speech)) ]
+
+/// The speech outline's node ids, and the pane's own.
+let private speechEntryId (nodeId: string) : string = "fl-hp-sp-" + nodeId
+
+[<Literal>]
+let private SpeechScope = "[data-fuaran-node-id='fl-hp-speech']"
+
+let handle (effect: Effect) : Handled<Msg> =
+  match effect with
+  | Effect.Reveal(id, speech) ->
+    { Invocation =
+        { Kind = "host-preview/reveal"
+          Args = None
+          Destination = Local }
+      Perform =
+        fun _ ->
+          Signal(fun () ->
+            if speech then
+              reveal (speechEntryId id) SpeechScope renderedAttr
+            else
+              reveal id scope renderedAttr) }
+
+/// The tree, dressed for the tier, drawn as any model's tree is: apart, by
+/// the renderer's own default runtime. The one part of the pane outside `Node`.
+let private drawn (manifest: Manifest) (hostId: string) (root: Node<obj>) : Node<Msg> =
+  ModelTree.slot "fl-host-preview-root" (fun () ->
     Html.div
-      [ prop.className "fl-empty"
-        prop.text "Generate or load a tree to preview it per host." ]
+      [ prop.className "fl-host-preview-root"
+        prop.children
+          [ Render.renderWithSources BindingResolver.empty ignore (dress manifest hostId root)
+            |> Rendered.toReact ] ]
+    |> Rendered.ofReact)
+
+let private listed (id: string) (items: (string * string) list) (speech: bool) : Node<Msg> list =
+  match items with
+  | [] -> []
+  | _ ->
+    [ Fuaran.box
+        id
+        { Defaults.box with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 2)
+            Children =
+              [ for i, (targetId, text) in List.indexed items ->
+                  Fuaran.button
+                    (sprintf "%s-%d" id i)
+                    { Defaults.button<Msg> with
+                        Label = TextSource.Literal text
+                        OnClick = Action.dispatch (Msg.Reveal(targetId, speech)) } ] } ]
+
+let rec private speechOutline (s: SpeechNode) : Node<Msg> =
+  Fuaran.box
+    (speechEntryId s.Id)
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 2)
+        Children =
+          Fuaran.text (speechEntryId s.Id + "-line") (s.Id + " (" + s.Kind + ") - " + describeSpeech s)
+          :: (s.Children |> List.map speechOutline) }
+
+let private note (id: string) (text: string) : Node<Msg> = Fuaran.text id text
+
+/// The pane: the switcher over the manifest's tiers, the honest sentence, the
+/// summary, the clickable list and the tree as the chosen tier shows it.
+let view (model: Model) (tree: Node<obj> option) : Node<Msg> =
+  match bundled, tree with
+  | Error e, _ ->
+    Fuaran.text "fl-hp-error" ("Fidelity manifest unreadable: " + e)
+    |> Node.withTone ToneVariant.Critical
+  | Ok _, None -> note "fl-hp-empty" "Generate or load a tree to preview it per host."
   | Ok manifest, Some root ->
     match manifest.Hosts with
-    | [] ->
-      Html.div
-        [ prop.className "fl-empty"
-          prop.text "The fidelity manifest declares no render tier to preview." ]
+    | [] -> note "fl-hp-empty" "The fidelity manifest declares no render tier to preview."
     | first :: _ ->
       let hostId =
-        match chosen with
+        match model.Chosen with
         | Some id when manifest.Hosts |> List.exists (fun h -> h.Id = id) -> id
         | _ -> first.Id
 
       let host = manifest.Hosts |> List.find (fun h -> h.Id = hostId)
 
       let switcher =
-        Html.div
-          [ prop.role "radiogroup"
-            prop.ariaLabel "Preview host"
-            prop.style [ style.display.flex; style.gap (length.px 6); style.flexWrap.wrap ]
-            prop.children
-              [ for h in manifest.Hosts ->
-                  Html.button
-                    [ prop.role "radio"
-                      prop.ariaChecked (h.Id = hostId)
-                      prop.title h.Meaning
-                      prop.style [ style.fontWeight (if h.Id = hostId then 700 else 400) ]
-                      prop.onClick (fun _ -> setChosen (Some h.Id))
-                      prop.text h.Id ] ] ]
+        Fuaran.box
+          "fl-hp-hosts"
+          { Defaults.box with
+              Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 6)
+              Children =
+                [ for h in manifest.Hosts ->
+                    Fuaran.button
+                      ("fl-hp-host-" + h.Id)
+                      { Defaults.button<Msg> with
+                          Label = TextSource.Literal h.Id
+                          Tooltip = Some(TextSource.Literal h.Meaning)
+                          OnClick = Action.dispatch (Msg.Choose h.Id) }
+                    |> Node.withAccessibility (
+                      Some
+                        { Defaults.Accessibility.empty with
+                            Role = Some(Fuaran.UI.HostPrelude.AriaRole.Custom "radio") }
+                    )
+                    |> Node.withExtraAttribute "aria-checked" (if h.Id = hostId then "true" else "false")
+                    |> (if h.Id = hostId then
+                          Node.withEmphasis Emphasis.Loud
+                        else
+                          id) ] }
+        |> Node.withAccessibility (
+          Some
+            { Defaults.Accessibility.empty with
+                Role = Some(Fuaran.UI.HostPrelude.AriaRole.Custom "radiogroup")
+                Label = Some(Binding.Static(Some "Preview host")) }
+        )
 
       let body =
         if hostId = SpeechHostId then
-          match annotateSpeech manifest root with
-          | None -> None
-          | Some preview ->
-            Some(
-              speechHonesty,
-              speechSummary preview,
-              degradedList
-                [ for s in preview.Listed -> s.Id, sprintf "%s (%s): %s" s.Id s.Kind (describeSpeech s) ]
-                speechAttr,
-              Html.ul [ prop.children [ speechOutline preview.Root ] ]
-            )
+          annotateSpeech manifest root
+          |> Option.map (fun preview ->
+            speechHonesty,
+            speechSummary preview,
+            listed
+              "fl-hp-listed"
+              [ for s in preview.Listed -> s.Id, sprintf "%s (%s): %s" s.Id s.Kind (describeSpeech s) ]
+              true,
+            Fuaran.box
+              "fl-hp-speech"
+              { Defaults.box with
+                  Children = [ speechOutline preview.Root ] })
         else
-          match annotate manifest root hostId with
-          | None -> None
-          | Some preview ->
-            Some(
-              honesty,
-              summary preview,
-              degradedList
-                [ for d in preview.Degraded -> wrapperId d.Id, sprintf "%s (%s): %s" d.Id d.Kind (describe d.Fidelity) ]
-                renderedAttr,
-              Render.renderWithSources BindingResolver.empty ignore (dress manifest hostId root)
-              |> Rendered.toReact
-            )
+          annotate manifest root hostId
+          |> Option.map (fun preview ->
+            honesty,
+            summary preview,
+            listed
+              "fl-hp-listed"
+              [ for d in preview.Degraded -> wrapperId d.Id, sprintf "%s (%s): %s" d.Id d.Kind (describe d.Fidelity) ]
+              false,
+            drawn manifest hostId root)
 
       match body with
-      | None -> Html.none
-      | Some(sentence, line, listed, rendered) ->
-        Html.div
-          [ prop.className "fl-host-preview"
-            prop.children
-              [ Html.p [ prop.style [ style.fontSize (length.em 0.9) ]; prop.text sentence ]
-                switcher
-                Html.p [ prop.style [ style.fontSize (length.em 0.85) ]; prop.text host.Meaning ]
-                Html.p [ prop.custom ("aria-live", "polite"); prop.text line ]
-                listed
-                Html.div [ prop.className "fl-host-preview-root"; prop.children [ rendered ] ] ] ]
+      | None -> Fuaran.box "fl-host-preview" Defaults.box
+      | Some(sentence, line, listedNodes, shown) ->
+        Fuaran.box
+          "fl-host-preview"
+          { Defaults.box with
+              Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 8)
+              Children =
+                [ yield note "fl-hp-sentence" sentence
+                  yield switcher
+                  yield note "fl-hp-meaning" host.Meaning
+                  yield
+                    note "fl-hp-summary" line
+                    |> Node.withAccessibility (
+                      Some
+                        { Defaults.Accessibility.empty with
+                            LiveRegion = Some LiveRegionKind.Polite }
+                    )
+                  yield! listedNodes
+                  yield shown ] }
+
+// ─── dual-host wire parity (Phase 85 surfaced in-app; a child, Phase 2078) ──
+
+/// The same wire, decoded and rendered by two independent hosts, each in its
+/// own frame, each reporting what it re-encoded.
+module Parity =
+
+
+  /// Whether the build carries the two host pages (`VITE_DUAL_HOST`).
+  let enabled: bool =
+    let flag: string =
+      emitJsExpr () "(import.meta.env && import.meta.env.VITE_DUAL_HOST) || ''"
+
+    flag = "1" || flag = "true"
+
+  /// One corpus demo input (see src/hosts/parityFixtures.ts, which inlines the
+  /// real wire-format-fixtures files at build time). `wire` is posted to both
+  /// hosts; `expected` is the canonical bytes each host's re-encoding must
+  /// equal. The two differ exactly for the WIRE_FORMAT §16 lenient-accept
+  /// shorthands, where normalising is the point of the demo.
+  type Fixture =
+    abstract id: string
+    abstract label: string
+    abstract lenient: bool
+    abstract wire: string
+    abstract expected: string
+    abstract description: string
+
+  [<Import("parityFixtures", "../src/hosts/parityFixtures")>]
+  let fixtures: Fixture array = jsNative
+
+  /// One render host's report: did it decode, and what canonical bytes did it
+  /// re-encode the decoded tree to (None when the decode failed).
+  type HostReport = { Ok: bool; Canonical: string option }
+
+  type Model =
+    {
+      /// The latest report from each host, None until it reports.
+      Ts: HostReport option
+      Fs: HostReport option
+      /// The selected corpus input, or None for the session's own tree.
+      Fixture: Fixture option
+    }
+
+  let init: Model = { Ts = None; Fs = None; Fixture = None }
+
+  [<RequireQualifiedAccess>]
+  type Msg =
+    /// Post the current input to both hosts again.
+    | Run
+    /// A host frame mounted and is listening.
+    | Ready of host: string
+    /// A host rendered, and reports its re-encoding.
+    | Rendered of host: string * ok: bool * canonical: string option
+    /// The picker chose an input ("" is the session's own tree).
+    | Select of fixtureId: string
+    /// The session's tree was replaced or cleared: back to it, reports reset.
+    | Reset
+
+  [<RequireQualifiedAccess>]
+  type Effect =
+    /// Post a wire to both host frames.
+    | Post of wire: string
+    /// Post a wire to one host frame.
+    | PostTo of host: string * wire: string
+
+  [<RequireQualifiedAccess>]
+  type Resource =
+    /// The window listener the host frames report to.
+    | Listener
+
+  /// The drive: the wire posted to both hosts and the canonical bytes each must
+  /// re-encode it to. A selected fixture wins over the session's tree
+  /// (`sessionWire`); for the session's tree the two coincide.
+  let input (sessionWire: string option) (model: Model) : (string * string) option =
+    match model.Fixture with
+    | Some f -> Some(f.wire, f.expected)
+    | None -> sessionWire |> Option.map (fun wire -> wire, wire)
+
+  let private post (sessionWire: string option) (model: Model) : Step<Msg, Effect> list =
+    match input sessionWire model with
+    | Some(wire, _) -> [ Do(Effect.Post wire) ]
+    | None -> []
+
+  /// Fold a message. `sessionWire`: the session tree's canonical wire now.
+  let update (sessionWire: string option) (msg: Msg) (model: Model) : Model * Step<Msg, Effect> list =
+    match msg with
+    | Msg.Run ->
+      let model = { model with Ts = None; Fs = None }
+      model, post sessionWire model
+    | Msg.Ready host ->
+      model,
+      (match input sessionWire model with
+       | Some(wire, _) -> [ Do(Effect.PostTo(host, wire)) ]
+       | None -> [])
+    | Msg.Rendered(host, ok, canonical) ->
+      let report = Some { Ok = ok; Canonical = canonical }
+
+      (if host = "ts" then
+         { model with Ts = report }
+       else
+         { model with Fs = report }),
+      []
+    | Msg.Select id ->
+      let model =
+        { Ts = None
+          Fs = None
+          Fixture = fixtures |> Array.tryFind (fun f -> f.id = id) }
+
+      model, post sessionWire model
+    | Msg.Reset -> init, post sessionWire init
+
+  [<Literal>]
+  let private TsFrameId = "fl-parity-ts-frame"
+
+  [<Literal>]
+  let private FsFrameId = "fl-parity-fs-frame"
+
+  /// Post `{kind:"fuaran:render", wire}` to a host frame by element id (nothing
+  /// when the frame is absent: the host pages were not built).
+  [<Emit("(function(){var f=document.getElementById($0);if(f&&f.contentWindow)f.contentWindow.postMessage({kind:'fuaran:render',wire:$1},'*');})()")>]
+  let private postTo (frameId: string) (wire: string) : unit = jsNative
+
+  let private invocation (kind: string) : Invocation =
+    { Kind = "parity/" + kind
+      Args = None
+      Destination = Local }
+
+  let handle (effect: Effect) : Handled<Msg> =
+    match effect with
+    | Effect.Post wire ->
+      { Invocation = invocation "post"
+        Perform =
+          fun _ ->
+            Signal(fun () ->
+              postTo TsFrameId wire
+              postTo FsFrameId wire) }
+    | Effect.PostTo(host, wire) ->
+      { Invocation = invocation "post-to"
+        Perform = fun _ -> Signal(fun () -> postTo (if host = "ts" then TsFrameId else FsFrameId) wire) }
+
+  /// The listener is held only while the build carries the host pages.
+  let resources (_: Model) : Map<ResourceKey, Resource> =
+    if enabled then
+      Map.ofList [ ResourceKey.constant "listener", Resource.Listener ]
+    else
+      Map.empty
+
+  [<Emit("(function(on){var h=function(ev){var d=ev&&ev.data;if(d)on(d);};window.addEventListener('message',h);return function(){window.removeEventListener('message',h);};})($0)")>]
+  let private listen (on: obj -> unit) : unit -> unit = jsNative
+
+  let startResource (resource: Resource) : Started<Msg> =
+    match resource with
+    | Resource.Listener ->
+      { Invocation = invocation "listener"
+        Start =
+          fun emit ->
+            let stop =
+              listen (fun data ->
+                match data?kind with
+                | "fuaran:ready" -> emit "ready" (Msg.Ready(string data?host))
+                | "fuaran:rendered" ->
+                  let canonical =
+                    let c = data?canonical
+                    if isNull (box c) then None else Some(string c)
+
+                  emit "rendered" (Msg.Rendered(string data?host, unbox data?ok, canonical))
+                | _ -> ())
+
+            { new System.IDisposable with
+                member _.Dispose() = stop () } }
+
+  let private verdict (sessionWire: string option) (model: Model) : Node<Msg> =
+    let line (tone: ToneVariant option) (text: string) =
+      Fuaran.text "fl-parity-verdict" text
+      |> Node.withEmphasis Emphasis.Loud
+      |> (match tone with
+          | Some t -> Node.withTone t
+          | None -> id)
+
+    match input sessionWire model with
+    | None ->
+      line None "Load an example, generate a UI, or pick a corpus fixture – both hosts render it side by side below."
+    | Some(wire, expected) ->
+      match model.Ts, model.Fs with
+      | Some ts, Some fs ->
+        if
+          ts.Ok
+          && fs.Ok
+          && ts.Canonical.IsSome
+          && ts.Canonical = fs.Canonical
+          && ts.Canonical = Some expected
+        then
+          // Two distinct green claims: a canonical input round-trips to its own
+          // bytes; a §16 shorthand input is NORMALISED to the same canonical form.
+          if wire = expected then
+            line (Some ToneVariant.Success) "✓ Both hosts agree – byte-identical canonical re-encoding"
+          else
+            line (Some ToneVariant.Success) "✓ Both hosts agree – §16 shorthand normalised to identical canonical bytes"
+        elif not ts.Ok || not fs.Ok then
+          line
+            (Some ToneVariant.Critical)
+            (sprintf "✗ Decode failed on %s" (if not ts.Ok then "the TypeScript host" else "the F# host"))
+        elif ts.Canonical = fs.Canonical then
+          line (Some ToneVariant.Critical) "✗ Hosts agree with each other but diverge from the expected canonical bytes"
+        else
+          line (Some ToneVariant.Critical) "✗ Hosts diverge – canonical re-encodings differ"
+      | _ -> line None "Rendering in both hosts…"
+
+  let private wireBlock (id: string) (title: string) (bytes: string) : Node<Msg> =
+    Fuaran.box
+      id
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 4)
+          Children =
+            [ Fuaran.text (id + "-title") title |> Node.withEmphasis Emphasis.Loud
+              Fuaran.codeBlock (id + "-bytes") "json" bytes ] }
+
+  /// The two host frames: the mount seam, outside `Node`.
+  let private frames: Node<Msg> =
+    let frame (title: string) (frameId: string) (src: string) =
+      Html.div
+        [ prop.className "fl-parity-host"
+          prop.children
+            [ Html.h3 [ prop.className "fl-parity-host-title"; prop.text title ]
+              Html.iframe
+                [ prop.id frameId
+                  prop.className "fl-parity-frame"
+                  prop.src src
+                  prop.title title ] ] ]
+
+    ModelTree.slot "fl-parity-hosts" (fun () ->
+      Html.div
+        [ prop.className "fl-parity-hosts"
+          prop.children
+            [ frame "F# host – Fuaran.UI.Renderer (Fable)" FsFrameId "fable-host.html"
+              frame "TypeScript host – @fuaran-ui/renderer" TsFrameId "ts-host.html" ] ]
+      |> Rendered.ofReact)
+
+  /// The pane. `sessionWire`: the session tree's canonical wire now.
+  let view (sessionWire: string option) (model: Model) : Node<Msg> =
+    let picker =
+      Fuaran.select
+        "fl-parity-select"
+        { Defaults.select<Msg> with
+            Label = TextSource.Literal "Input:"
+            Source =
+              Binding.Static(
+                Some
+                  [ yield
+                      { Label = TextSource.Literal "Current tree (session)"
+                        Value = "" }
+                    for f in fixtures ->
+                      { Label = TextSource.Literal f.label
+                        Value = f.id } ]
+              )
+            Value = Some(Binding.Static(Some(model.Fixture |> Option.map (fun f -> f.id) |> Option.defaultValue "")))
+            OnChange = Some(fun v -> Action.dispatch (Msg.Select(Option.defaultValue "" v))) }
+
+    let fixtureDetail =
+      match model.Fixture with
+      | None -> []
+      | Some f ->
+        [ yield Fuaran.text "fl-parity-desc" (sprintf "%s (corpus fixture %s)" f.description f.id)
+          if f.lenient then
+            // The §16 demo's before/after: the shorthand posted to both hosts,
+            // and the canonical form both must re-encode it to.
+            yield
+              Fuaran.box
+                "fl-parity-wire-pair"
+                { Defaults.box with
+                    Layout = BoxLayout.Flex(Orientation.Horizontal, false, Some 12)
+                    Children =
+                      [ wireBlock "fl-parity-wire-in" "Shorthand input (posted to both hosts)" f.wire
+                        wireBlock "fl-parity-wire-out" "Canonical form (both hosts re-encode to)" f.expected ] } ]
+
+    Fuaran.box
+      "fl-parity"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
+          Children =
+            [ yield
+                Fuaran.text
+                  "fl-parity-intro"
+                  "The same wire JSON, decoded and rendered by two independent conformant hosts – the F# (Fable) Fuaran.UI.Renderer and the @fuaran-ui TypeScript renderer. Each re-encodes what it decoded; byte-identical output proves the wire format is implementation-independent. The corpus inputs are real wire-format-fixtures conformance files, including §16 lenient shorthands both hosts must normalise identically."
+              yield picker
+              yield! fixtureDetail
+              yield verdict sessionWire model
+              yield
+                Fuaran.secondaryButton
+                  "fl-parity-recheck"
+                  { Defaults.button<Msg> with
+                      Label = TextSource.Literal "Re-check parity"
+                      Disabled = Some(Binding.Static(Some (input sessionWire model).IsNone))
+                      OnClick = Action.dispatch Msg.Run }
+              yield frames ] }

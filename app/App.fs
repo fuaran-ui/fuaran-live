@@ -1258,8 +1258,6 @@ and private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
 
   started, Cmd.batch [ agentCmd; statsCmd ]
 
-// The chrome header is now the branded `topbar` (Feliz) defined near the view –
-// brand mark + BYOK badge + provider/key controls + theme toggle.
 
 // A short project intro rendered as a Fuaran tree (exhibit zero – the playground
 // chrome is Fuaran too). Mirrors the showcase landing's intro so a visitor who
@@ -1822,48 +1820,52 @@ let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
 
 // ─── view ────────────────────────────────────────────────────────────────────
 
-let private topbar (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  // Identical to the showcase top line – same logo (word "fuaran"), same tagline,
-  // same theme toggle (the .ds-* classes + their CSS are copied into app.css) –
-  // so the two entries of the site read as one product.
-  Html.header
-    [ prop.className "ds-topbar"
-      prop.children
-        [ Html.div
-            [ prop.className "ds-brand"
-              prop.children
-                [ Html.img
-                    [ prop.className "ds-brand-mark ds-brand-mark-light"
-                      prop.src "brand/fuaran-mark.svg"
-                      prop.alt "Fuaran" ]
-                  // The real Mist dark-mode mark; CSS display-toggles the pair
-                  // off the shared dark selectors (retires the filter hack).
-                  Html.img
-                    [ prop.className "ds-brand-mark ds-brand-mark-dark"
-                      prop.src "brand/fuaran-mark-mist.svg"
-                      prop.alt ""
-                      prop.ariaHidden true ]
-                  Html.span [ prop.className "ds-brand-word"; prop.text "fuaran" ] ] ]
-          Html.button
-            [ prop.className "ds-theme-toggle"
-              prop.title (
-                if model.Dark then
-                  "Switch to light theme"
-                else
-                  "Switch to dark theme"
-              )
-              prop.ariaLabel (
-                if model.Dark then
-                  "Switch to light theme"
-                else
-                  "Switch to dark theme"
-              )
-              prop.onClick (fun _ -> dispatch ToggleTheme)
-              prop.text (if model.Dark then "☀" else "☾") ]
-          // The tagline sits on its own line beneath the logo (wraps via
-          // .ds-topbar flex-wrap) – mirrored from the docs-site masthead lockup;
-          // a change to either side re-applies to the other.
-          Html.p [ prop.className "ds-brand-tagline"; prop.text "The source for generative UI" ] ] ]
+/// The top line (Phase 2078): the gallery's lockup, node for node – the same
+/// ids, styled once in the shared brand layer – so the two entries of the site
+/// read as one product. The mark is the Mist asset in the dark theme.
+let private topbar (dark: bool) : Node<Msg> =
+  let toggleLabel =
+    if dark then
+      "Switch to light theme"
+    else
+      "Switch to dark theme"
+
+  Fuaran.box
+    "ds-topbar"
+    { Defaults.box with
+        // The gaps are the brand layer's (`.55rem .75rem`, and `.8rem` in the
+        // lockup), so the boxes declare none of their own.
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+        Role = BoxRole.Header
+        Children =
+          [ Fuaran.box
+              "ds-brand"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, false, None)
+                  Children =
+                    [ Fuaran.image
+                        "ds-brand-mark"
+                        (if dark then
+                           "brand/fuaran-mark-mist.svg"
+                         else
+                           "brand/fuaran-mark.svg")
+                        "Fuaran"
+                      Fuaran.text "ds-brand-word" "fuaran" ] }
+            Fuaran.secondaryButton
+              "ds-theme-toggle"
+              { Defaults.button<Msg> with
+                  Label = TextSource.Literal(if dark then "\u2600" else "\u263E")
+                  OnClick = Action.dispatch ToggleTheme }
+            |> UiNode.withAccessibility (
+              Some
+                { Defaults.Accessibility.empty with
+                    Role = Some AriaRole.Button
+                    Label = Some(Binding.Static(Some toggleLabel)) }
+            )
+            |> UiNode.withTooltip (TextSource.Literal toggleLabel)
+            // The tagline sits on its own line beneath the logo – mirrored from
+            // the docs-site masthead lockup.
+            Fuaran.markdown "ds-brand-tagline" "The source for generative UI" ] }
 
 /// The BYOK connect row – provider + key + the in-tab-only badge. Lives beneath
 /// the intro and above the workspace: pasting a key is a step you take before
@@ -2151,7 +2153,7 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
         )
         prop.children
           [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
-            topbar model dispatch
+            topbar model.Dark |> drawNode dispatch
             Html.div [ prop.className "pg-hero"; prop.children [ drawNode ignore heroIntro ] ]
             connectRow model dispatch
             trustPanel model

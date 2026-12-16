@@ -17,7 +17,7 @@
      2. Brand tokens          (--fuaran-color-*, --ds-*, type/space/radius)
      3. Light re-bind         (the full --fuaran-* reference contract)
      4. Dark re-bind          (:root[data-theme="dark"], :root.ds-dark)
-     5. Brand components      (.ds-topbar / .ds-brand / .ds-theme-toggle)
+     5. Brand components      (the ds-topbar lockup, by node id)
      6. Code + highlight theme (.hljs-* — inert until a host loads hljs)
 
    Dark switching: the dual selector serves both estate mechanisms —
@@ -433,71 +433,46 @@
 }
 
 /* ─── 5. Brand components ──────────────────────────────────────────────────
-   The lockup + theme toggle, defined once. Class names continue the .ds-*
-   vocabulary the live surfaces already use; fuaran-ui.io's masthead adopts
-   them. Markup shape:
+   The lockup + theme toggle, defined once. Both entries draw the top line as
+   a Fuaran tree, so the rules are keyed to its node ids (a node's id is on
+   its wrapper; the element you see is inside it):
 
-     <div class="ds-topbar">
-       <a class="ds-brand" href="…">
-         <img class="ds-brand-mark ds-brand-mark-light" src=".../fuaran-mark.svg" alt="Fuaran">
-         <img class="ds-brand-mark ds-brand-mark-dark" src=".../fuaran-mark-mist.svg" alt="" aria-hidden="true">
-         <span class="ds-brand-word">fuaran</span>
-       </a>
-       …nav…
-       <button class="ds-theme-toggle" …>☾</button>
-     </div>
-     <p class="ds-brand-tagline">The source for generative UI</p>
+     ds-topbar          Box, role Header, a wrapping row
+       ds-brand         Box: the mark and the word
+         ds-brand-mark  Image (the Mist mark in the dark theme)
+         ds-brand-word  the word "fuaran"
+       ds-theme-toggle  Button
+       ds-brand-tagline the tagline, on its own row beneath the logo
    */
 
-.ds-topbar {
-  display: flex;
-  align-items: center;
+[data-fuaran-node-id='ds-topbar'] > .fuaran-layout-stack {
+  flex-direction: row;
   flex-wrap: wrap; /* lets the tagline take its own row beneath the logo */
+  align-items: center;
   gap: 0.55rem 0.75rem;
 }
 
-.ds-topbar .ds-brand {
+[data-fuaran-node-id='ds-topbar'] [data-fuaran-node-id='ds-brand'] {
   flex: 1;
   min-width: 0;
-}
-
-.ds-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  text-decoration: none;
-  color: inherit;
   padding-bottom: 0.25rem;
 }
 
-.ds-brand:hover {
-  text-decoration: none;
+[data-fuaran-node-id='ds-brand'] > .fuaran-layout-stack {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.8rem;
 }
 
-.ds-brand-mark {
+[data-fuaran-node-id='ds-brand-mark'] img,
+img[data-fuaran-node-id='ds-brand-mark'],
+[data-fuaran-node-id='ds-brand-mark'] {
   width: 3rem;
   height: 3rem;
   display: block;
 }
 
-/* Dark mark = the real Mist asset, not a filter approximation. The two <img>
-   swap keeps the toggle-driven theme in charge (a <picture> media query
-   would track the OS, not the toggle). */
-.ds-brand-mark-dark {
-  display: none;
-}
-
-:root[data-theme='dark'] .ds-brand-mark-light,
-:root.ds-dark .ds-brand-mark-light {
-  display: none;
-}
-
-:root[data-theme='dark'] .ds-brand-mark-dark,
-:root.ds-dark .ds-brand-mark-dark {
-  display: block;
-}
-
-.ds-brand-word {
+[data-fuaran-node-id='ds-brand-word'] {
   font-family: var(--ds-font-serif);
   font-style: italic;
   font-weight: 500;
@@ -507,42 +482,73 @@
   color: var(--fuaran-color-brand);
 }
 
-.ds-brand-tagline {
-  flex-basis: 100%; /* its own row when inside the .ds-topbar flex row */
+/* The wordmark is the site's name, not a link in running text. */
+[data-fuaran-node-id='ds-brand-word'] .fuaran-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+[data-fuaran-node-id='ds-brand-tagline'] {
+  flex-basis: 100%;
   margin: 0;
   font-family: var(--ds-font-mono);
   font-size: 0.74rem;
   font-weight: 500;
+  font-style: normal;
   letter-spacing: 0.28em;
   text-transform: uppercase;
   color: var(--fuaran-color-text-muted);
 }
 
+[data-fuaran-node-id='ds-brand-tagline'] .fuaran-markdown,
+[data-fuaran-node-id='ds-brand-tagline'] .fuaran-markdown p {
+  margin: 0;
+  color: inherit;
+}
+
 @media (max-width: 560px) {
-  .ds-brand-tagline {
+  [data-fuaran-node-id='ds-brand-tagline'] {
     display: none;
   }
 }
 
-.ds-theme-toggle {
+/* The toggle stands at the row's end, so its tooltip opens towards the row's
+   start: opened the other way it reaches past the window and widens the page.
+   A click leaves the button focused; only a keyboard focus keeps it open. */
+[data-fuaran-node-id='ds-topbar'] .fuaran-tooltip {
+  inset-inline: auto 0;
+}
+
+[data-fuaran-node-id='ds-theme-toggle']:not(:hover):not(:has(:focus-visible)) > .fuaran-tooltip {
+  visibility: hidden;
+}
+
+[data-fuaran-node-id='ds-theme-toggle'] {
   flex: none;
+  border: 0;
+  font-size: 1.05rem;
+}
+
+[data-fuaran-node-id='ds-theme-toggle'] > .fuaran-button {
   width: 2.75rem;
   height: 2.75rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   border: var(--ds-border);
   border-radius: 0.6rem;
   background: var(--fuaran-color-elevated);
   color: var(--fuaran-color-brand);
+  font-family: inherit;
   font-size: 1.05rem;
+  font-weight: 400;
   line-height: 1;
   cursor: pointer;
-  font-family: inherit;
   transition: border-color var(--ds-transition);
 }
 
-.ds-theme-toggle:hover {
+[data-fuaran-node-id='ds-theme-toggle'] > .fuaran-button:hover {
   border-color: var(--fuaran-color-accent);
 }
 

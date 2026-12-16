@@ -52,12 +52,10 @@ module Fuaran.Live.HostPreview
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Feliz
 open Fuaran.Core
 open Fuaran.UI
 open Fuaran.UI.Types
 open Fuaran.UI.Renderer
-open Fuaran.UI.Renderer.Feliz
 open Fuaran.MVU
 
 module Introspect = Fuaran.UI.Ops.Introspect
@@ -536,8 +534,12 @@ let dress (manifest: Manifest) (hostId: string) (node: Node<obj>) : Node<obj> =
     go node
   | _ -> node
 
-/// The CSS selector of the host preview's render scope.
-let private scope = ".fl-host-preview-root"
+/// The page's slot the dressed tree is drawn in.
+[<Literal>]
+let private PreviewSlot = "fl-host-preview-root"
+
+/// The CSS selector of the host preview's render scope: its slot.
+let private scope = "[data-fuaran-node-id='" + PreviewSlot + "']"
 
 /// The attribute the renderer stamps on every node it renders.
 let private renderedAttr = "data-fuaran-node-id"
@@ -614,13 +616,8 @@ let handle (effect: Effect) : Handled<Msg> =
 /// The tree, dressed for the tier, drawn as any model's tree is: apart, by
 /// the renderer's own default runtime. The one part of the pane outside `Node`.
 let private drawn (manifest: Manifest) (hostId: string) (root: Node<obj>) : Node<Msg> =
-  ModelTree.slot "fl-host-preview-root" (fun () ->
-    Html.div
-      [ prop.className "fl-host-preview-root"
-        prop.children
-          [ Render.renderWithSources BindingResolver.empty ignore (dress manifest hostId root)
-            |> Rendered.toReact ] ]
-    |> Rendered.ofReact)
+  ModelTree.slot PreviewSlot (fun () ->
+    Render.renderWithSources BindingResolver.empty ignore (dress manifest hostId root))
 
 let private listed (id: string) (items: (string * string) list) (speech: bool) : Node<Msg> list =
   match items with
@@ -961,26 +958,28 @@ module Parity =
             [ Fuaran.text (id + "-title") title |> Node.withEmphasis Emphasis.Loud
               Fuaran.codeBlock (id + "-bytes") "json" bytes ] }
 
-  /// The two host frames: the mount seam, outside `Node`.
+  /// The two host frames: each titled box is `Node`, and the frame in it, a
+  /// page the vocabulary cannot draw, is the page's own control.
   let private frames: Node<Msg> =
-    let frame (title: string) (frameId: string) (src: string) =
-      Html.div
-        [ prop.className "fl-parity-host"
-          prop.children
-            [ Html.h3 [ prop.className "fl-parity-host-title"; prop.text title ]
-              Html.iframe
-                [ prop.id frameId
-                  prop.className "fl-parity-frame"
-                  prop.src src
-                  prop.title title ] ] ]
+    let frame (id: string) (title: string) (frameId: string) (src: string) =
+      Fuaran.box
+        id
+        { Defaults.box with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
+            Children =
+              [ Fuaran.heading
+                  (id + "-title")
+                  { Level = 3
+                    Text = TextSource.Literal title }
+                ModelTree.control frameId (fun () -> ElementSeam.frame frameId "fl-parity-frame" src title) ] }
 
-    ModelTree.slot "fl-parity-hosts" (fun () ->
-      Html.div
-        [ prop.className "fl-parity-hosts"
-          prop.children
-            [ frame "F# host – Fuaran.UI.Renderer (Fable)" FsFrameId "fable-host.html"
-              frame "TypeScript host – @fuaran-ui/renderer" TsFrameId "ts-host.html" ] ]
-      |> Rendered.ofReact)
+    Fuaran.box
+      "fl-parity-hosts"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 12)
+          Children =
+            [ frame "fl-parity-host-fs" "F# host – Fuaran.UI.Renderer (Fable)" FsFrameId "fable-host.html"
+              frame "fl-parity-host-ts" "TypeScript host – @fuaran-ui/renderer" TsFrameId "ts-host.html" ] }
 
   /// The pane. `sessionWire`: the session tree's canonical wire now.
   let view (sessionWire: string option) (model: Model) : Node<Msg> =

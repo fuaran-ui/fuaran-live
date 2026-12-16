@@ -8,8 +8,9 @@
 // the reader named `.fl-preview` and the preview no longer drew that class.
 //
 // This reads the source rather than a browser: `App.js` boots the page when it
-// is imported. The selector must be a single class the page draws around the
-// session tree.
+// is imported. The page's tree is all `Node` now (round E), so the selector
+// names the node ids of the slots the page draws the session tree in: each must
+// be a slot `App.fs` places, by the name `Navigator.fs` gives it.
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -25,18 +26,30 @@ function readerSelector(): string {
   const arg = call![1]!;
   if (arg.startsWith('"')) return JSON.parse(arg) as string;
   expect(arg).toBe('Navigator.previewScope');
-  const named = read('app/navigator/Navigator.fs').match(/let previewScope = ("[^"]+")/);
+  const named = read('app/navigator/Navigator.fs').match(/let previewScope =\s*("[^"]+")/);
   expect(named, 'Navigator.fs names the preview scope').not.toBeNull();
   return JSON.parse(named![1]!) as string;
 }
 
 describe('the agent reads the preview it draws', () => {
-  it('the reader is scoped to a class the session tree is drawn inside', () => {
+  it('the reader is scoped to the slots the session tree is drawn in', () => {
     const selector = readerSelector();
-    expect(selector).toMatch(/^\.[a-z][a-z0-9-]*$/);
-    const drawn = [...read('app/App.fs').matchAll(/prop\.className "([^"]+)"/g)].flatMap((m) =>
-      (m[1] ?? '').split(' '),
-    );
-    expect(drawn).toContain(selector.slice(1));
+    const ids = selector.split(',').map((part) => {
+      const m = part.trim().match(/^\[data-fuaran-node-id='([a-z][a-z0-9-]*)'\]$/);
+      expect(m, `"${part.trim()}" names one node id`).not.toBeNull();
+      return m![1]!;
+    });
+    expect(ids.length).toBeGreaterThan(0);
+
+    const navigator = read('app/navigator/Navigator.fs');
+    const app = read('app/App.fs');
+    const slotNames = [...navigator.matchAll(/\[<Literal>\]\s*let (\w+) = "([^"]+)"/g)];
+    for (const id of ids) {
+      const named = slotNames.find((m) => m[2] === id);
+      expect(named, `Navigator.fs names the slot "${id}"`).toBeDefined();
+      expect(app, `App.fs draws the slot "${id}"`).toContain(
+        `ModelTree.slot Navigator.${named![1]}`,
+      );
+    }
   });
 });

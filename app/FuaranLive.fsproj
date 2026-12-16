@@ -75,6 +75,7 @@
     <Compile Include="WebRtc.fs" />
     <Compile Include="Pair.fs" />
     <!-- Phase 2078 — the one seam a model's tree sits inside the page's tree by. -->
+    <Compile Include="ElementSeam.fs" />
     <Compile Include="ModelTree.fs" />
     <!-- The pattern bank's engine and seed catalogues (Phase 2081): ONE
          definition, generic over the message type, which the showcase project

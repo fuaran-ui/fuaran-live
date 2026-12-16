@@ -496,6 +496,29 @@ let private childResources
   |> Map.toList
   |> List.map (fun (k, r) -> ResourceKey.prefix key k, (fun () -> Started.mapMsg wrap (start r)))
 
+/// Listen for clicks on the document whose target lies inside `selector`;
+/// the returned function stops listening.
+[<Emit("(function(sel, on){var h=function(ev){var t=ev&&ev.target;if(t&&t.closest&&t.closest(sel))on(ev);};document.addEventListener('click',h);return function(){document.removeEventListener('click',h);};})($0, $1)")>]
+let private listenClicksWithin (selector: string) (on: obj -> unit) : unit -> unit = jsNative
+
+/// Run mode's clicks: while a run is shown, a click on the running app reaches
+/// the bounded loop as an interaction on the node it landed on.
+let private runClicks: Started<Msg> =
+  { Invocation =
+      { Kind = "page/run-clicks"
+        Args = None
+        Destination = Local }
+    Start =
+      fun emit ->
+        let stop =
+          listenClicksWithin ("[data-fuaran-node-id='" + Navigator.RunSlot + "']") (fun ev ->
+            match RunMode.interaction ev with
+            | Some nodeId -> emit "click" (RunInteract nodeId)
+            | None -> ())
+
+        { new System.IDisposable with
+            member _.Dispose() = stop () } }
+
 /// Every resource the children list now.
 let private resourcesOf (model: Model) : Map<ResourceKey, unit -> Started<Msg>> =
   [ yield! childResources "voice" VoicePane Voice.startResource (Voice.resources model.Voice)
@@ -519,7 +542,9 @@ let private resourcesOf (model: Model) : Map<ResourceKey, unit -> Started<Msg>> 
                   .Subscribe(fun () -> emit "written" (PanelWritten panelId))
 
               { new System.IDisposable with
-                  member _.Dispose() = stop () } } ]
+                  member _.Dispose() = stop () } }
+    if model.Run.IsSome then
+      yield ResourceKey.constant "run-clicks", (fun () -> runClicks) ]
   |> Map.ofList
 
 /// Push a present→audience delta over every open live-drive channel – the
@@ -1493,39 +1518,26 @@ let private panelRow (panel: Panels.Panel) (check: Panels.VerifyReport option) :
                               OnClick = Action.dispatch (VerifyPanel panel.Id) }
                       yield! checked ] }
             ModelTree.slot ("fl-prb-" + panel.Id) (fun () ->
-              Html.div
-                [ prop.className "fl-panel-body"
-                  prop.children
-                    [ Render.renderWithSourcesInScope
-                        (Panels.scopeId panel.Id)
-                        BindingResolver.empty
-                        panelRuntime
-                        ignore
-                        panel.Tree
-                      |> Rendered.toReact ] ]
-              |> Rendered.ofReact) ] }
+              Render.renderWithSourcesInScope
+                (Panels.scopeId panel.Id)
+                BindingResolver.empty
+                panelRuntime
+                ignore
+                panel.Tree) ] }
 
 /// Run mode (Phase 2078): the posture and the run's records are `Node` views,
 /// and the running app between them is the emission, drawn apart in its own
 /// state scope (`RunMode.draw`) through the page's one model-tree seam. A click
 /// on it reaches the bounded loop through this one listener, on the element
 /// that holds it, which is also the Navigator's highlight scope.
-let private runView (run: RunMode.State) (dispatch: Msg -> unit) : Node<Msg> =
+let private runView (run: RunMode.State) : Node<Msg> =
   Fuaran.box
     "fl-run"
     { Defaults.box with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
         Children =
           [ RunMode.posture
-            ModelTree.slot "fl-run-app" (fun () ->
-              Html.div
-                [ prop.className "fl-preview-root fl-run-surface"
-                  prop.onClick (fun ev ->
-                    match RunMode.interaction (box ev) with
-                    | Some nodeId -> dispatch (RunInteract nodeId)
-                    | None -> ())
-                  prop.children [ RunMode.draw run |> Rendered.toReact ] ]
-              |> Rendered.ofReact)
+            ModelTree.slot Navigator.RunSlot (fun () -> RunMode.draw run)
             RunMode.records run ] }
 
 /// An ask row (Phase 465 §18): the head and the answer controls are `Node`
@@ -1542,17 +1554,12 @@ let private askRow (record: Ask.AskRecord) : Node<Msg> =
         Children =
           [ Ask.head record |> UiNode.mapMsg AskPane
             ModelTree.slot ("fl-ask-body-" + id) (fun () ->
-              Html.div
-                [ prop.className "fl-ask-body"
-                  prop.children
-                    [ Render.renderWithSourcesInScope
-                        (Ask.scopeId id)
-                        BindingResolver.empty
-                        Ask.runtime.Value
-                        ignore
-                        record.Envelope.Tree
-                      |> Rendered.toReact ] ]
-              |> Rendered.ofReact)
+              Render.renderWithSourcesInScope
+                (Ask.scopeId id)
+                BindingResolver.empty
+                Ask.runtime.Value
+                ignore
+                record.Envelope.Tree)
             Ask.foot record |> UiNode.mapMsg AskPane ] }
   |> UiNode.withExtraAttribute "data-fl-ask" (if record.Outcome.IsSome then "resolved" else "open")
 
@@ -1760,22 +1767,19 @@ let private runToggle (model: Model) : Node<Msg> =
 let private previewTree (tree: Node<obj>) : Node<Msg> =
   // Drawn only when the slot is: never while Run mode holds the preview.
   let renderStatic () =
-    Html.div
-      [ prop.className "fl-preview-root"
-        prop.children [ Render.renderWithSources BindingResolver.empty ignore tree |> Rendered.toReact ] ]
-    |> Rendered.ofReact
+    Render.renderWithSources BindingResolver.empty ignore tree
 
-  ModelTree.slot "fl-preview-tree" renderStatic
+  ModelTree.slot Navigator.PreviewSlot renderStatic
 
-/// `runControls` is `None` for a surface that must not offer Run at all — the
+/// `offersRun` is false for a surface that must not offer Run at all — the
 /// audience window, whose whole contract is that it mirrors the presenter and
-/// authors nothing. Explicit rather than a dead toggle wired to `ignore`: a
-/// control that is present and does nothing is worse than one that is absent.
-let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Node<Msg> =
-  match model.Session.Tree, runControls with
-  | None, _ -> Fuaran.text "fl-preview-empty" "Your generated UI renders here."
-  | Some tree, None -> previewTree tree
-  | Some tree, Some dispatch ->
+/// authors nothing. Absent rather than a dead toggle: a control that is present
+/// and does nothing is worse than one that is absent.
+let private previewPane (offersRun: bool) (model: Model) : Node<Msg> =
+  match model.Session.Tree with
+  | None -> Fuaran.text "fl-preview-empty" "Your generated UI renders here."
+  | Some tree when not offersRun -> previewTree tree
+  | Some tree ->
     Fuaran.box
       "fl-preview"
       { Defaults.box with
@@ -1784,7 +1788,7 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Nod
             [ runToggle model
               match model.Run with
               | None -> previewTree tree
-              | Some run -> runView run dispatch ] }
+              | Some run -> runView run ] }
 
 // The former Inspector pane (the wire JSON in a `<pre>`) is superseded by the
 // Source card's "Wire JSON" tab (2026-07-30 recomposition).
@@ -1906,14 +1910,7 @@ let private topbar (dark: bool) : Node<Msg> =
 /// store it — that is the user's own vault, and their call.)
 let private keyField (providerLabel: string) (dispatch: Msg -> unit) : Node<Msg> =
   ModelTree.control "fl-key" (fun () ->
-    Html.input
-      [ prop.className "fl-key"
-        prop.type' "password"
-        prop.autoComplete "off"
-        prop.spellCheck false
-        prop.placeholder (providerLabel + " key · in-tab only")
-        prop.onChange (fun (v: string) -> dispatch (SetKey v)) ]
-    |> Rendered.ofReact)
+    ElementSeam.keyInput "fl-key" (providerLabel + " key · in-tab only") (fun key -> dispatch (SetKey key)))
 
 /// The BYOK connect row – provider + key + the in-tab-only badge. Lives beneath
 /// the intro and above the workspace: pasting a key is a step you take before
@@ -2079,7 +2076,7 @@ let private audienceView (model: Model) : Node<Msg> =
           [ Fuaran.text
               "fl-audience-banner"
               "🔴 Live audience – this screen is being driven from another window. No server: the UI arrives as data and re-renders live."
-            paneCard "pg-card-preview" "Live preview" [ previewPane None model ] ] }
+            paneCard "pg-card-preview" "Live preview" [ previewPane false model ] ] }
 
 /// A collapsible "tool" panel – progressive disclosure for the secondary
 /// features so the core prompt→preview workspace stays front-and-centre. The
@@ -2276,7 +2273,7 @@ let private pageTree (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
                                         paneCard "pg-card-editor" "Editor – walk and edit the tree" [ editorPane model ] ]
                                   column
                                     "pg-col-artefact"
-                                    [ paneCard "pg-card-preview" "Live preview" [ previewPane (Some dispatch) model ]
+                                    [ paneCard "pg-card-preview" "Live preview" [ previewPane true model ]
                                       paneCard "pg-card-source" "Source – the tree as text" [ sourcePane model ] ] ] }
                         toolsSection model
                         match model.Error with

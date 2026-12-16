@@ -2482,11 +2482,40 @@ let private hasMountRoot (_id: string) : bool = jsNative
 // narrows the window.
 Byok.scrubOnUnload (fun () -> keyStores |> Map.iter (fun _ store -> store.Clear()))
 
-/// The navigator's two after-paint effects. The Source card keeps its
+/// The transcript's catch-up after paint. The scroll area follows the end
+/// itself, but it hears its own scroll as the reader's: a row that lands in
+/// the frame between its scroll and that scroll's event reads as "the reader
+/// scrolled away", and it stops following. So the page follows too, and only
+/// the reader's own input — a wheel, a touch, a key or a press on the area —
+/// says where the reader is. A reader who scrolled up is left where they are
+/// until they come back to the end. A row that grows after its frame (a live
+/// panel drawing its own tree) is followed as it grows.
+[<Emit("""(function(){
+  var w = document.getElementById('fl-transcript');
+  var a = w && w.querySelector('.fuaran-scrollarea');
+  if (!a) return;
+  var f = a.__flFollow;
+  if (!f) {
+    f = a.__flFollow = { pinned: true, input: 0 };
+    var heard = function(){ f.input = Date.now(); };
+    ['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach(function(e){ a.addEventListener(e, heard, { passive: true }); });
+    a.addEventListener('scroll', function(){
+      if (Date.now() - f.input < 1000) { f.pinned = a.scrollHeight - a.scrollTop - a.clientHeight <= 24; }
+    }, { passive: true });
+    if (typeof ResizeObserver !== 'undefined' && a.firstElementChild) {
+      new ResizeObserver(function(){ if (f.pinned) { a.scrollTop = a.scrollHeight; } }).observe(a.firstElementChild);
+    }
+  }
+  if (f.pinned) { a.scrollTop = a.scrollHeight; }
+})()""")>]
+let private followTranscript () : unit = jsNative
+
+/// The page's after-paint effects. The Source card keeps its
 /// highlight in view after any frame that moved it (a new cursor path, a new
 /// open tab or a new tree). The Editor re-applies the preview outline after
 /// every frame it is shown in, because the preview re-creates its elements on
-/// a tree change and an outline is a class on one of them.
+/// a tree change and an outline is a class on one of them. The transcript
+/// catches up with its newest row after any frame that added one.
 let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   let next, cmd = update msg model
 
@@ -2508,6 +2537,19 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       []
 
+  let follow =
+    if
+      next.WorkspaceTab = WorkspaceTab.Conversation
+      && not (
+        LanguagePrimitives.PhysicalEquality next.AgentTimeline model.AgentTimeline
+        && LanguagePrimitives.PhysicalEquality next.Panels model.Panels
+        && LanguagePrimitives.PhysicalEquality next.Asks model.Asks
+      )
+    then
+      [ afterPaint followTranscript ]
+    else
+      []
+
   // A child's resources start before its effects run, and stop as soon as its
   // model stops listing them.
   let resources =
@@ -2516,7 +2558,7 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       []
 
-  match resources, reveal @ outline with
+  match resources, reveal @ outline @ follow with
   | [], [] -> next, cmd
   | resources, effects -> next, Cmd.batch (resources @ cmd :: effects)
 

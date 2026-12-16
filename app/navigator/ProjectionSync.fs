@@ -206,6 +206,9 @@ let private emptyText =
 /// the Editor's walk through `idPath` (root first). Only the open tab's pane is
 /// built, so a closed tab projects nothing.
 let view (wire: string option) (active: Projection.Target) (idPath: string list) : Node<Msg> =
+  // A cursor on the root names the whole text: highlighting all of it says
+  // nothing, so the card reads as it does before a walk and says how to start.
+  let idPath = if List.length idPath <= 1 then [] else idPath
   let targets = Projection.targets
   let activeIndex = targets |> List.findIndex (fun (t, _) -> t = active)
 

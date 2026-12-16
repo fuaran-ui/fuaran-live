@@ -24,18 +24,9 @@
   color-scheme: light;
 }
 
-/* The dark theme's aliases: the page sets `fl-dark` on the document root. */
+/* The dark theme: the brand layer's dark re-bind moves every token the aliases
+   above read, so they follow it. The page sets `fl-dark` on the document root. */
 .fl-dark {
-  --fl-bg: #0c1216; /* deepest – page ground */
-  --fl-surface: #10171b; /* Dark surface – raised panes */
-  --fl-fg: #dce3e5;
-  --fl-muted: #93a2ab;
-  --fl-border: #26333b;
-  --fl-accent: #62a5be; /* Mist – accent on dark */
-  --fl-accent-fg: #0c1216; /* dark text on the mist accent */
-  --fl-error-bg: #3a1712;
-  --fl-error-fg: #f0a99c;
-  --fl-code-bg: #080d10;
   color-scheme: dark;
 }
 
@@ -51,12 +42,7 @@ body {
 }
 
 body {
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: var(--ds-font-body);
 }
 
 /* (Markdown-anchor styling moved to the shared brand layer.) */

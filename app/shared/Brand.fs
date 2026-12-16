@@ -1,8 +1,8 @@
 module Fuaran.Live.Brand
 
 // ============================================================================
-//  The Fuaran brand module – the single home for the loch / mist / paper / ink
-//  palette as a rendered-node Theme, plus the persisted light/dark preference.
+//  The Fuaran brand module – the single home for the brand palette (Mineral &
+//  Copper) as a rendered-node Theme, plus the persisted light/dark preference.
 //  Chrome and content re-colour from ONE definition: the shell applies
 //  `Brand.theme dark` via `ThemeMount`, and the visitor's choice is honoured
 //  across visits (an explicit choice first, then the OS setting).
@@ -50,120 +50,261 @@ let private toneState
     DisabledFg = ColorVar.Hex disabledFg
     DisabledBorder = ColorVar.Hex disabledBorder }
 
-// The brand tone-state matrices. The shared slots (hover-bg/fg, active-bg/fg,
-// focus-border, disabled-bg/fg/border, focus-ring-width/offset/color) MUST
-// stay byte-identical to app/brand/fuaran-brand.css (locked by
-// test/brandThemeParity.test.ts).
+/// The code pane is deep loch in both themes: held while the recipe's code colours wait for
+/// fuaran#3188 (see app/brand/generate-brand.fsx).
+let private heldCode (bg: string) : CodeSyntaxTokens =
+  { Defaults.codeSyntax with
+      Bg = ColorVar.Hex bg
+      Fg = ColorVar.Hex "#dce3e5" }
 
-let private focusRingMist: FocusRing =
-  { Width = "2px"
-    Offset = "2px"
-    Style = "solid" }
+// The two themes are GENERATED from the "Scientific Modernism - Mineral & Copper" recipe by
+// app/brand/generate-brand.fsx, which writes the same values into app/brand/fuaran-brand.css
+// (locked by test/brandThemeParity.test.ts). Colours and font families come from the recipe;
+// every other token stays at `Defaults.theme`. Edit the recipe or the script, not this block.
 
-let private lightToneStates: ToneStates =
-  { Default =
-      toneState "#f3eee1" "#eae3d3" "#10151a" "#10151a" "#62a5be" "#10151a" "#0a0e12" "#eae3d3" "#8a939b" "#dad2c0"
-    Subdued =
-      toneState "#e0d7c2" "#d6cbb1" "#444e58" "#39424b" "#62a5be" "#444e58" "#39424b" "#eae3d3" "#8a939b" "#dad2c0"
-    Brand =
-      toneState "#d3e2e6" "#c2d7dd" "#183a45" "#132e37" "#62a5be" "#183a45" "#132e37" "#eae3d3" "#8a939b" "#dad2c0"
-    Success =
-      toneState "#d2e8dc" "#c0dece" "#256a4c" "#1d573e" "#62a5be" "#256a4c" "#1d573e" "#eae3d3" "#8a939b" "#dad2c0"
-    Warning =
-      toneState "#f1e4c3" "#ead8ab" "#745010" "#5e410d" "#62a5be" "#745010" "#5e410d" "#eae3d3" "#8a939b" "#dad2c0"
-    Critical =
-      toneState "#eed6cd" "#e7c6ba" "#a03a27" "#88301f" "#62a5be" "#a03a27" "#88301f" "#eae3d3" "#8a939b" "#dad2c0"
-    Info = toneState "#d6e6eb" "#c6dbe2" "#2c6172" "#234e5c" "#62a5be" "#2c6172" "#234e5c" "#eae3d3" "#8a939b" "#dad2c0" }
-
-let private darkToneStates: ToneStates =
-  { Default =
-      toneState "#18222a" "#1e2b34" "#ecf1f3" "#f4f7f8" "#62a5be" "#ecf1f3" "#f4f7f8" "#18222a" "#6e7b84" "#26333b"
-    Subdued =
-      toneState "#1e2b34" "#24343f" "#a6b3bb" "#b9c4ca" "#62a5be" "#a6b3bb" "#b9c4ca" "#18222a" "#6e7b84" "#26333b"
-    Brand =
-      toneState "#1b3a45" "#214551" "#b5e1ef" "#cbeaf4" "#62a5be" "#7bb5cb" "#93c4d7" "#18222a" "#6e7b84" "#26333b"
-    Success =
-      toneState "#164635" "#1a533e" "#84d7b4" "#99dfc1" "#62a5be" "#38b085" "#43c295" "#18222a" "#6e7b84" "#26333b"
-    Warning =
-      toneState "#493917" "#55431c" "#ebcd74" "#f0d78e" "#62a5be" "#c7a13c" "#d5b04b" "#18222a" "#6e7b84" "#26333b"
-    Critical =
-      toneState "#461d16" "#52231a" "#f3b9ae" "#f6c9c0" "#62a5be" "#d97964" "#e28f78" "#18222a" "#6e7b84" "#26333b"
-    Info = toneState "#1b3a45" "#214551" "#b5e1ef" "#cbeaf4" "#62a5be" "#7bb5cb" "#93c4d7" "#18222a" "#6e7b84" "#26333b" }
-
-/// A Fuaran dark theme in the loch / mist / ink brand palette – applied so
-/// every rendered node re-colours in one move when the site is in dark mode.
-/// Spacing / radius / type scale stay at the defaults (density is invariant).
-let darkTheme: Theme =
-  { Defaults.theme with
-      Surfaces =
-        { SurfaceBg = ColorVar.Hex "#0c1216"
-          SurfaceInk = ColorVar.Hex "#dce3e5"
-          SurfaceSecondaryInk = ColorVar.Hex "#93a2ab"
-          SurfaceMutedInk = ColorVar.Hex "#93a2ab"
-          SurfaceRule = ColorVar.Hex "#26333b"
-          SurfaceControlBorder = ColorVar.Hex "#2e3d47"
-          FocusRingColor = ColorVar.Hex "#62a5be"
-          SelectionBg = ColorVar.Hex "#163039"
-          SelectionFg = ColorVar.Hex "#9fd6e8"
-          SelectionIndicator = ColorVar.Hex "#62a5be" }
-      Tones =
-        { Default = tone "#10171b" "#dce3e5" "#26333b" "#33434e" "#dce3e5" "#0c1216"
-          Subdued = tone "#18222a" "#93a2ab" "#2e3d47" "#3a4c58" "#93a2ab" "#0c1216"
-          Brand = tone "#163039" "#9fd6e8" "#62a5be" "#62a5be" "#62a5be" "#0c1216"
-          Success = tone "#123a2c" "#6fcea7" "#2e9d75" "#2e9d75" "#2e9d75" "#0c1216"
-          Warning = tone "#3d2f12" "#e6c25a" "#b8922e" "#b8922e" "#b8922e" "#0c1216"
-          Critical = tone "#3a1712" "#f0a99c" "#cf6350" "#cf6350" "#cf6350" "#0c1216"
-          Info = tone "#163039" "#9fd6e8" "#62a5be" "#62a5be" "#62a5be" "#0c1216" }
-      ToneStates = darkToneStates
-      FocusRing = focusRingMist
-      Accent =
-        { SubtleBg = ColorVar.Hex "#163039"
-          Fg = ColorVar.Hex "#9fd6e8"
-          Graphical = ColorVar.Hex "#62a5be"
-          OutlineBorder = ColorVar.Hex "#62a5be"
-          SolidBg = ColorVar.Hex "#62a5be"
-          OnSolid = ColorVar.Hex "#0c1216" }
-      CodeSyntax =
-        { Defaults.codeSyntax with
-            Bg = ColorVar.Hex "#080d10"
-            Fg = ColorVar.Hex "#dce3e5" } }
-
-/// The brand LIGHT theme – the warm paper/loch tone set, matching the shared
-/// fuaran-brand.css light re-bind byte-for-byte on shared tokens.
+// generated:begin themes
+/// The brand LIGHT theme: Mineral & Copper on warm paper.
 let lightTheme: Theme =
   { Defaults.theme with
       Surfaces =
-        { SurfaceBg = ColorVar.Hex "#efe9dc"
-          SurfaceInk = ColorVar.Hex "#1a2026"
-          SurfaceSecondaryInk = ColorVar.Hex "#55606b"
-          SurfaceMutedInk = ColorVar.Hex "#55606b"
-          SurfaceRule = ColorVar.Hex "#dad2c0"
-          SurfaceControlBorder = ColorVar.Hex "#cfc5ae"
-          FocusRingColor = ColorVar.Hex "#62a5be"
-          SelectionBg = ColorVar.Hex "#e2ecee"
-          SelectionFg = ColorVar.Hex "#1e4754"
-          SelectionIndicator = ColorVar.Hex "#1e4754" }
+        { SurfaceBg = ColorVar.Hex "#faf9f5"
+          SurfaceInk = ColorVar.Hex "#181610"
+          SurfaceSecondaryInk = ColorVar.Hex "#4f4d45"
+          SurfaceMutedInk = ColorVar.Hex "#6b6961"
+          SurfaceRule = ColorVar.Hex "#e0dfd8"
+          SurfaceControlBorder = ColorVar.Hex "#89877e"
+          FocusRingColor = ColorVar.Hex "#328092"
+          SelectionBg = ColorVar.Hex "#e6f2f6"
+          SelectionFg = ColorVar.Hex "#000c10"
+          SelectionIndicator = ColorVar.Hex "#000c10" }
       Tones =
-        { Default = tone "#fcfaf4" "#1a2026" "#dad2c0" "#cfc5ae" "#1a2026" "#fcfaf4"
-          Subdued = tone "#eae3d3" "#55606b" "#cfc5ae" "#c4b89c" "#55606b" "#fcfaf4"
-          Brand = tone "#e2ecee" "#1e4754" "#9dc0cc" "#7fb3c4" "#1e4754" "#fcfaf4"
-          Success = tone "#e2f0e8" "#2a7253" "#93c9ae" "#6fba93" "#2a7253" "#fcfaf4"
-          Warning = tone "#f7eed9" "#8a5f16" "#ddbe6f" "#d3ae4e" "#8a5f16" "#fcfaf4"
-          Critical = tone "#f4e4de" "#ac3f2c" "#de9a87" "#d57f66" "#ac3f2c" "#fcfaf4"
-          Info = tone "#e4eff2" "#316c7d" "#a3c8d2" "#86b7c6" "#316c7d" "#fcfaf4" }
-      ToneStates = lightToneStates
-      FocusRing = focusRingMist
+        { Default = tone "#faf9f5" "#181610" "#e0dfd8" "#89877e" "#181610" "#ffffff"
+          Subdued = tone "#e7edea" "#4f4d45" "#89877e" "#89877e" "#4f4d45" "#ffffff"
+          Brand = tone "#e6f2f6" "#000c10" "#a4cdd7" "#6a95a0" "#193e47" "#ffffff"
+          Success = tone "#e8f3ed" "#047857" "#a2d1bc" "#639a83" "#047857" "#ffffff"
+          Warning = tone "#faede6" "#b35000" "#f0b697" "#bb7b58" "#b45309" "#ffffff"
+          Critical = tone "#ffeae7" "#d71618" "#ffaca1" "#d6665a" "#d81618" "#ffffff"
+          Info = tone "#e9f0fe" "#1e40af" "#a9c4ff" "#6a8ad4" "#1e40af" "#ffffff" }
+      ToneStates =
+        { Default =
+            toneState
+              "#eeede9"
+              "#e3e2dd"
+              "#100e08"
+              "#090703"
+              "#328092"
+              "#100e08"
+              "#090703"
+              "#eeede9"
+              "#6b6961"
+              "#e0dfd8"
+          Subdued =
+            toneState
+              "#dbe2de"
+              "#cfd6d3"
+              "#46443b"
+              "#3d3a32"
+              "#328092"
+              "#46443b"
+              "#3d3a32"
+              "#eeede9"
+              "#6b6961"
+              "#e0dfd8"
+          Brand =
+            toneState
+              "#dae7eb"
+              "#cedbe0"
+              "#000507"
+              "#000202"
+              "#328092"
+              "#0c353e"
+              "#012c35"
+              "#eeede9"
+              "#6b6961"
+              "#e0dfd8"
+          Success =
+            toneState
+              "#dce8e1"
+              "#d0dcd6"
+              "#006d4e"
+              "#006146"
+              "#328092"
+              "#006d4e"
+              "#006146"
+              "#eeede9"
+              "#6b6961"
+              "#e0dfd8"
+          Warning =
+            toneState
+              "#efe1da"
+              "#e4d6ce"
+              "#a44900"
+              "#954100"
+              "#328092"
+              "#a64a00"
+              "#974300"
+              "#eeede9"
+              "#6b6961"
+              "#e0dfd8"
+          Critical =
+            toneState
+              "#f4dedb"
+              "#ead2cf"
+              "#c8000c"
+              "#b7000a"
+              "#328092"
+              "#c9000c"
+              "#b7000a"
+              "#eeede9"
+              "#6b6961"
+              "#e0dfd8"
+          Info =
+            toneState
+              "#dde4f3"
+              "#d1d9e9"
+              "#1432a8"
+              "#0c249f"
+              "#328092"
+              "#1433a7"
+              "#0d259d"
+              "#eeede9"
+              "#6b6961"
+              "#e0dfd8" }
       Accent =
-        { SubtleBg = ColorVar.Hex "#e2ecee"
-          Fg = ColorVar.Hex "#1e4754"
-          Graphical = ColorVar.Hex "#357588"
-          OutlineBorder = ColorVar.Hex "#1e4754"
-          SolidBg = ColorVar.Hex "#1e4754"
-          OnSolid = ColorVar.Hex "#fcfaf4" }
-      CodeSyntax =
-        { Defaults.codeSyntax with
-            Bg = ColorVar.Hex "#16232b"
-            Fg = ColorVar.Hex "#dce3e5" } }
+        { SubtleBg = ColorVar.Hex "#f8ede8"
+          Fg = ColorVar.Hex "#965432"
+          Graphical = ColorVar.Hex "#b46c46"
+          OutlineBorder = ColorVar.Hex "#b46c46"
+          SolidBg = ColorVar.Hex "#a05a34"
+          OnSolid = ColorVar.Hex "#ffffff" }
+      Fonts =
+        { Display =
+            "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+          Sans = "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+          Mono = "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" }
+      CodeSyntax = heldCode "#16232b" }
+
+/// The brand DARK theme: Mineral & Copper on a deep ground.
+let darkTheme: Theme =
+  { Defaults.theme with
+      Surfaces =
+        { SurfaceBg = ColorVar.Hex "#100d06"
+          SurfaceInk = ColorVar.Hex "#f2eee6"
+          SurfaceSecondaryInk = ColorVar.Hex "#c1bdb4"
+          SurfaceMutedInk = ColorVar.Hex "#9b9890"
+          SurfaceRule = ColorVar.Hex "#29261e"
+          SurfaceControlBorder = ColorVar.Hex "#746e5f"
+          FocusRingColor = ColorVar.Hex "#6cb8cb"
+          SelectionBg = ColorVar.Hex "#141e20"
+          SelectionFg = ColorVar.Hex "#caf2fd"
+          SelectionIndicator = ColorVar.Hex "#caf2fd" }
+      Tones =
+        { Default = tone "#100d06" "#f2eee6" "#29261e" "#746e5f" "#f2eee6" "#040302"
+          Subdued = tone "#1e1c14" "#c1bdb4" "#746e5f" "#746e5f" "#c1bdb4" "#040302"
+          Brand = tone "#141e20" "#caf2fd" "#244952" "#4c7681" "#5c818b" "#020404"
+          Success = tone "#141f1a" "#6dcaa5" "#204c3b" "#457c65" "#2b8e6b" "#020403"
+          Warning = tone "#261811" "#f78f54" "#643417" "#9b5d3a" "#bc5b18" "#ffffff"
+          Critical = tone "#2b1412" "#ff8476" "#761f1a" "#b3473d" "#df2321" "#ffffff"
+          Info = tone "#151b2b" "#a3c0ff" "#293f77" "#4e6bb3" "#4671e4" "#030305" }
+      ToneStates =
+        { Default =
+            toneState
+              "#19160d"
+              "#221e14"
+              "#fffbf4"
+              "#ffffff"
+              "#6cb8cb"
+              "#fffbf4"
+              "#ffffff"
+              "#191713"
+              "#9b9890"
+              "#29261e"
+          Subdued =
+            toneState
+              "#28251d"
+              "#312e24"
+              "#cecac0"
+              "#dad5cb"
+              "#6cb8cb"
+              "#cecac0"
+              "#d9d5cb"
+              "#191713"
+              "#9b9890"
+              "#29261e"
+          Brand =
+            toneState
+              "#1d282a"
+              "#243133"
+              "#ebfbff"
+              "#ffffff"
+              "#6cb8cb"
+              "#668d98"
+              "#7098a3"
+              "#191713"
+              "#9b9890"
+              "#29261e"
+          Success =
+            toneState
+              "#1d2923"
+              "#24322c"
+              "#75d8b1"
+              "#7ee4bb"
+              "#6cb8cb"
+              "#349b76"
+              "#3fa680"
+              "#191713"
+              "#9b9890"
+              "#29261e"
+          Warning =
+            toneState
+              "#312119"
+              "#3b2921"
+              "#ff9f6b"
+              "#ffb187"
+              "#6cb8cb"
+              "#ae4f00"
+              "#9f4700"
+              "#191713"
+              "#9b9890"
+              "#29261e"
+          Critical =
+            toneState
+              "#371d1a"
+              "#412522"
+              "#ff9b8e"
+              "#ffada1"
+              "#6cb8cb"
+              "#d00310"
+              "#bf000c"
+              "#191713"
+              "#9b9890"
+              "#29261e"
+          Info =
+            toneState
+              "#1e2436"
+              "#252d41"
+              "#b6cdff"
+              "#c7d9ff"
+              "#6cb8cb"
+              "#4f7df6"
+              "#5a89ff"
+              "#191713"
+              "#9b9890"
+              "#29261e" }
+      Accent =
+        { SubtleBg = ColorVar.Hex "#231914"
+          Fg = ColorVar.Hex "#e2966f"
+          Graphical = ColorVar.Hex "#c77d57"
+          OutlineBorder = ColorVar.Hex "#c77d57"
+          SolidBg = ColorVar.Hex "#a05a34"
+          OnSolid = ColorVar.Hex "#ffffff" }
+      Fonts =
+        { Display =
+            "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+          Sans = "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+          Mono = "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" }
+      CodeSyntax = heldCode "#080d10" }
+// generated:end themes
 
 /// The theme to inject for the current dark flag – brand dark or brand light.
 let theme (dark: bool) : Theme = if dark then darkTheme else lightTheme

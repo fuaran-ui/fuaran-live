@@ -1588,7 +1588,14 @@ let private timelineEntryView
           { Defaults.disclosure<Msg> with
               Open = Binding.Static None
               Heading = TextSource.Literal resultSummary
-              Children = [ Fuaran.codeBlock (sprintf "fl-tl-%d-input" key) "json" (Agent.jsonPretty input) ] } ]
+              Children =
+                [ Fuaran.codeBlockSpec
+                    (sprintf "fl-tl-%d-input" key)
+                    { Defaults.codeBlock with
+                        Language = "json"
+                        Code = Agent.jsonPretty input
+                        // The call's input is read here, not taken away.
+                        Copyable = false } ] } ]
   | Agent.TimelineEntry.PanelEmission(_, panelId, mode, ok, isNew, summary) ->
     if not ok then
       tlText key "emit" true "panel failed" summary

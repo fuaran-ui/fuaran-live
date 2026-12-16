@@ -725,9 +725,15 @@ body {
   word-break: break-word;
 }
 /* A tool call: its result line opens on the call's input. */
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] > details {
+  background: none;
+  border: 0;
+}
 [data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] .fuaran-disclosure-summary {
   cursor: pointer;
   font-size: 0.8rem;
+  font-weight: 400;
+  background: none;
   padding: 0;
   border: 0;
   list-style: revert;
@@ -738,6 +744,12 @@ body {
 }
 [data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] .fuaran-disclosure-summary::after {
   content: none;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] .fuaran-disclosure-body {
+  padding: 0;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-input'] code {
+  font-family: inherit;
 }
 [data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-input'] pre {
   margin: 0.3rem 0 0;
@@ -988,7 +1000,8 @@ body {
 [data-fuaran-node-id='fl-pair-start'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-pair-join'].fuaran-appearance-outline,
 [data-fuaran-node-id='fl-present'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-mic'].fuaran-appearance-outline {
+[data-fuaran-node-id='fl-mic'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-status-stop'].fuaran-appearance-outline {
   border: 0;
 }
 /* While live, the mic and the present button carry the critical tone, as

@@ -814,3 +814,153 @@ for (const dark of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+// Phase 3208 — the agent run through the MVU run helper, in a real browser.
+// The keyless demo covers start, stop, start again and finish; a provider run
+// against a routed fake of the provider's endpoint (a fake key, no network
+// call leaves the page) covers a failed run, a stop, the stopped run's late
+// answer, and a follow-up that resumes from the turns the stopped run had
+// completed.
+
+const stopButton = (page: Page): Locator => page.getByRole('button', { name: '◼ Stop' }).first();
+const sendButton = (page: Page): Locator => page.getByRole('button', { name: 'Send', exact: true });
+const promptBox = (page: Page): Locator =>
+  page.getByRole('textbox', { name: 'Describe a UI to build (or an edit to make)' });
+
+test('the demo stops while it asks, starts again and finishes', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const errors = watch(page);
+  await page.goto('/index.html');
+  const demo = page.getByRole('button', { name: /Watch a scripted agent/ });
+  await demo.click();
+  const ask = page.getByRole('listitem').filter({ hasText: 'The agent asks – typed answer' });
+  await expect(ask.getByRole('button', { name: 'Send typed answer' })).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // Stop while the question is open: the run ends at once, the page says so,
+  // and the question shows as declined.
+  await stopButton(page).click();
+  await expect(page.getByText('Stopped by you.')).toBeVisible();
+  await expect(ask).toContainText('Declined');
+  await expect(demo).toBeEnabled();
+  await shoot(page, info, '3208-01-demo-stopped');
+
+  // Start again: the run goes to its end. The demo's question has one fixed
+  // id, and a row draws the question its id names, so the stopped run's row
+  // draws the new question too; the newest row is the one to answer.
+  await demo.click();
+  const again = page
+    .getByRole('listitem')
+    .filter({ hasText: 'The agent asks – typed answer' })
+    .filter({ hasText: 'awaiting your answer' })
+    .last();
+  await expect(again.getByRole('button', { name: 'Send typed answer' })).toBeVisible({
+    timeout: 60_000,
+  });
+  await again.getByRole('button', { name: 'Send typed answer' }).click();
+  await expect(page.getByText('Loop complete – the model is satisfied.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByText('Stopped by you.')).toHaveCount(1);
+  await shoot(page, info, '3208-02-demo-again-done');
+  expect(errors).toEqual([]);
+});
+
+test('a provider run fails, stops, stays stopped and resumes', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const errors = watch(page);
+  const key = 'sk-ant-api03-PLAYWRIGHT-FAKE-KEY-3208';
+  const bodies: { messages: { role: string; content: unknown }[] }[] = [];
+  const held: (() => Promise<void>)[] = [];
+  let script: ((n: number) => 'fail' | 'tool' | 'hold' | 'text')[] = [];
+
+  const reply = (content: unknown[], stop: string) => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      id: 'msg-probe',
+      type: 'message',
+      role: 'assistant',
+      model: 'probe',
+      content,
+      stop_reason: stop,
+      usage: { input_tokens: 3, output_tokens: 2 },
+    }),
+  });
+  const toolTurn = (id: string) =>
+    reply(
+      [
+        { type: 'text', text: 'Checking.' },
+        { type: 'tool_use', id, name: 'getRuntimeErrors', input: {} },
+      ],
+      'tool_use',
+    );
+
+  // No request leaves the page: every call to the provider is answered here.
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const n = bodies.length;
+    bodies.push(route.request().postDataJSON());
+    const step = script[n]?.(n) ?? 'text';
+    if (step === 'fail') {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { message: `upstream rejected x-api-key ${key}` } }),
+      });
+    } else if (step === 'tool') {
+      await route.fulfill(toolTurn(`tu-${n}`));
+    } else if (step === 'hold') {
+      held.push(() => route.fulfill(toolTurn(`tu-${n}`)));
+    } else {
+      await route.fulfill(reply([{ type: 'text', text: 'All done.' }], 'end_turn'));
+    }
+  });
+
+  await page.goto('/index.html');
+  await page.getByPlaceholder(/key · in-tab only/).fill(key);
+
+  // 1. A run that fails: it ends, the failure is shown, and the key is not.
+  script = [() => 'fail'];
+  await promptBox(page).fill('build a metric');
+  await sendButton(page).click();
+  await expect(page.getByText(/agent error:/)).toBeVisible({ timeout: 30_000 });
+  await expect(sendButton(page)).toBeVisible();
+  expect(await page.locator('body').innerText()).not.toContain(key);
+  await shoot(page, info, '3208-03-provider-failed');
+
+  // 2. A run with one completed turn, stopped while its second call is out.
+  const first = bodies.length;
+  script = [...script, () => 'tool', () => 'hold'];
+  await promptBox(page).fill('build a metric again');
+  await sendButton(page).click();
+  await expect.poll(() => held.length, { timeout: 30_000 }).toBe(1);
+  await stopButton(page).click();
+  await expect(page.getByText('Stopped by you.')).toBeVisible();
+  await expect(sendButton(page)).toBeVisible();
+
+  // 3. The stopped run's late answer: a tool turn, which a run still going
+  // would follow with another call. None comes.
+  const before = bodies.length;
+  await held[0]!();
+  await page.waitForTimeout(1_500);
+  expect(bodies.length).toBe(before);
+  await shoot(page, info, '3208-04-provider-stopped');
+
+  // 4. A follow-up resumes from the turn the stopped run completed: its tool
+  // call and that call's result, then the new prompt.
+  script = [...script, () => 'text'];
+  await promptBox(page).fill('now add a heading');
+  await sendButton(page).click();
+  await expect(page.getByText('Loop complete – the model is satisfied.')).toBeVisible({
+    timeout: 30_000,
+  });
+  const resumed = bodies[before]!.messages;
+  const completed = JSON.stringify(bodies[first + 1]!.messages);
+  expect(completed).toContain(`"tu-${first}"`);
+  expect(resumed.length).toBe(bodies[first + 1]!.messages.length + 1);
+  expect(JSON.stringify(resumed.slice(0, -1))).toBe(completed);
+  expect(JSON.stringify(resumed[resumed.length - 1])).toContain('now add a heading');
+  await shoot(page, info, '3208-05-provider-resumed');
+  expect(errors).toEqual([]);
+});

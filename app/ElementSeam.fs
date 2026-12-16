@@ -17,8 +17,7 @@ module Fuaran.Live.ElementSeam
 //
 //  Both are drawn through `ModelTree.control`, so a slot names each and only the
 //  page's own render scope can draw it. `test/pureFuaranSurface.test.ts` allows
-//  React here, and in no other playground file but the host-fidelity pane and
-//  the theme mount.
+//  React here, and in no other file of the page.
 // ============================================================================
 
 open Fable.Core

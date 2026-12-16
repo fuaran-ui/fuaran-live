@@ -42,8 +42,8 @@
 //    Fuaran.MVU 0.5.1 · Fuaran.MVU.React 0.5.1 · Fuaran.MVU.Browser 0.5.1
 //    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.48.0 (floor declared by 0.120.0)
 //    Fuaran.Program.Runtime 0.20.0 (floor declared by Fuaran.UI.Program 0.120.0)
-//    Fuaran.Compute.DataFrame/PipelineTree 0.53.0 (the compute version 0.120.0
-//    declares); Fuaran.Compute.Elementary/Distributions/Solvers 0.55.0 and
+//    Fuaran.Compute.DataFrame/PipelineTree 0.54.0 (0.120.0 declares 0.53.0;
+//    0.54.0 takes the mathematics at 0.55.0); Fuaran.Compute.Elementary/Distributions/Solvers 0.55.0 and
 //    Fuaran.Compute.GeometricAlgebra/GeometricAlgebraOps 0.55.0 (each from its
 //    own repository from 0.55.0, fuaran-core#806)
 //  The program loop's UI adapter is a member of the UI family since Phase 2016:
@@ -150,7 +150,7 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // core. Its UI adapter is pinned with the UI family above.
   'Fuaran.Program.Runtime',
   // The pinned Compute packages (public, nuget.org), compiled from their fable/
-  // sources: DataFrame and PipelineTree at FuaranComputeVersion (0.53.0), the
+  // sources: DataFrame and PipelineTree at FuaranComputeVersion (0.54.0), the
   // pinned mathematics (Elementary, Distributions, Solvers) at
   // FuaranComputeMathVersion and GeometricAlgebra / Ops at
   // FuaranComputeGeometricAlgebraVersion (both 0.55.0).

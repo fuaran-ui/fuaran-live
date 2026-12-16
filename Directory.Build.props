@@ -51,9 +51,11 @@
          lower pin is an NU1605 downgrade (Phase 3157 raised it from 0.17.0). -->
     <FuaranProgramVersion>0.20.0</FuaranProgramVersion>
     <!-- The compute packages (Fuaran.Compute.DataFrame, PipelineTree) the
-         showcase pins directly, at the Compute version the UI packages
-         declare (0.53.0 at 0.120.0). -->
-    <FuaranComputeVersion>0.53.0</FuaranComputeVersion>
+         showcase pins directly. At or above the Compute version the UI
+         packages declare (0.53.0 at 0.120.0): 0.54.0 moves no public surface
+         from it, and is the first that takes the pinned mathematics below by
+         package, so one version of it resolves. -->
+    <FuaranComputeVersion>0.54.0</FuaranComputeVersion>
     <!-- The pinned mathematics the showcase pins directly
          (Fuaran.Compute.Elementary, Distributions, Solvers) and the geometric
          algebra (Fuaran.Compute.GeometricAlgebra / Ops, the showcase's

@@ -93,9 +93,9 @@ async function shoot(page: Page, info: TestInfo, name: string): Promise<void> {
   await setTheme(page, wasDark);
 }
 
-/** The pane a level-2 heading titles: the heading's own container. */
+/** The pane a level-2 heading titles: the section the heading heads. */
 const paneOf = (page: Page, heading: string): Locator =>
-  page.getByRole('heading', { name: heading, exact: true }).locator('xpath=..');
+  page.getByRole('heading', { name: heading, exact: true }).locator('xpath=ancestor::section[1]');
 
 /** A "More tools" disclosure, by its summary text. */
 const tool = (page: Page, summary: RegExp): Locator =>

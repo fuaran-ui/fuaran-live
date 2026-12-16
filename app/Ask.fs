@@ -18,8 +18,15 @@ module Fuaran.Live.Ask
 //  a live loop: (1) the submit path is host chrome rather than a
 //  wire-survivable commit action, because the MODEL authors the envelope and
 //  should not have to know a host-private commit-key convention; (2) each ask
-//  renders in a per-elicitation scope (`StateStore.forScope`), the same
+//  renders in a per-question scope (`StateStore.forScope`), the same
 //  isolation the transcript's live panels use.
+//
+//  The page keys each question by a key of its own (`keyOf`: the run and the
+//  transcript row the question mounts at), never by the elicitation id: that id
+//  is the model's to write, and a model that writes one id twice would
+//  otherwise have the second question draw into the first one's row and start
+//  from its answer. The id the model wrote stays on the envelope, and the
+//  outcome sent back carries it.
 //
 //  The row is a pure `Node` view over its record (Phase 2078): the countdown
 //  and the refusal verdict live in the record, the clock is a message carrying
@@ -38,29 +45,38 @@ open Fuaran.UI.OpStream.Abstractions
 module Decode = Fuaran.UI.Ops.JsonDecode
 module Elc = Fuaran.UI.OpStream.Abstractions.Elicitation
 
-/// One ask's host-side record: the decoded envelope + its canonical wire, the
+/// The page's own key for a question: the run that asked it and the ordinal of
+/// the transcript row it mounts at, unique within a conversation whatever
+/// elicitation id the model wrote.
+let keyOf (run: int) (ord: int) : string = sprintf "%d-%d" run ord
+
+/// One ask's host-side record: the page's key for it, the decoded envelope + its
+/// canonical wire, the
 /// resolution once the human (or the clock) provides one – `(kind, wire)` –
 /// the seconds left on the envelope's clock (-1 when it declares none), and the
 /// answer gate's refusal of the last attempt, if it refused one.
 type AskRecord =
-  { Envelope: ElicitationEnvelope
+  { Key: string
+    Envelope: ElicitationEnvelope
     Wire: string
     Outcome: (string * string) option
     Remaining: int
     Verdict: Decode.DecodeError option }
 
-/// A fresh, unresolved record for a decoded envelope.
-let opened (env: ElicitationEnvelope) (wire: string) : AskRecord =
-  { Envelope = env
+/// A fresh, unresolved record for a decoded envelope, under the page's `key`.
+let opened (key: string) (env: ElicitationEnvelope) (wire: string) : AskRecord =
+  { Key = key
+    Envelope = env
     Wire = wire
     Outcome = None
     Remaining = env.TimeoutMs |> Option.map (fun ms -> ms / 1000) |> Option.defaultValue -1
     Verdict = None }
 
-/// The renderer state scope an ask's tree lives in – per-elicitation, so its
-/// `Binding.State` keys are isolated from the default store, every panel, and
-/// every other ask (the same isolation `Panels.scopeId` gives panels).
-let scopeId (elicitationId: string) : string = "ask/" + elicitationId
+/// The renderer state scope an ask's tree lives in – per question, by the
+/// page's key, so its `Binding.State` keys are isolated from the default store,
+/// every panel, and every other ask, one that reuses an elicitation id
+/// included (the same isolation `Panels.scopeId` gives panels).
+let scopeId (key: string) : string = "ask/" + key
 
 // ─── the answer builder (pure given a state getter) ─────────────────────────
 
@@ -147,34 +163,35 @@ let runtime = lazy (BrowserRuntime.create (): Runtime.IFuaranRuntime)
 
 // ─── the row's messages, update and effects ──────────────────────────────────
 
+/// Every message and effect names its ask by the page's key (`keyOf`).
 [<RequireQualifiedAccess>]
 type Msg =
   /// One second of an ask's clock, stamped with the epoch it was started in.
-  | Tick of elicitationId: string * epoch: int
+  | Tick of key: string * epoch: int
   /// The person pressed "Send typed answer".
-  | Send of elicitationId: string
+  | Send of key: string
   /// The person pressed "Decline".
-  | Decline of elicitationId: string
+  | Decline of key: string
   /// The answer gate refused the composed answer.
-  | Refused of elicitationId: string * error: Decode.DecodeError
+  | Refused of key: string * error: Decode.DecodeError
   /// Something wrote into the ask's scoped store; the page redraws the row.
-  | Written of elicitationId: string
+  | Written of key: string
 
 /// What the page does for the row. `Resolve` settles the elicitation;
 /// `Gate` runs the answer gate over the ask's scoped store; `ScheduleTick`
 /// sends the next `Tick` a second from now.
 [<RequireQualifiedAccess>]
 type Effect =
-  | Resolve of elicitationId: string * outcome: ElicitationOutcome
+  | Resolve of key: string * outcome: ElicitationOutcome
   | Gate of record: AskRecord
-  | ScheduleTick of elicitationId: string * epoch: int
+  | ScheduleTick of key: string * epoch: int
 
 /// The effects that start a freshly opened ask: its clock, when it has one.
 let start (epoch: int) (record: AskRecord) : Effect list =
   if record.Remaining > 0 then
-    [ Effect.ScheduleTick(record.Envelope.ElicitationId, epoch) ]
+    [ Effect.ScheduleTick(record.Key, epoch) ]
   elif record.Remaining = 0 then
-    [ Effect.Resolve(record.Envelope.ElicitationId, ElicitationOutcome.TimedOut) ]
+    [ Effect.Resolve(record.Key, ElicitationOutcome.TimedOut) ]
   else
     []
 
@@ -182,8 +199,8 @@ let start (epoch: int) (record: AskRecord) : Effect list =
 /// earlier one — a cleared conversation — is dropped, and so is a tick for an
 /// ask that is resolved or no longer held, so the clock stops with the ask.
 let update (epoch: int) (msg: Msg) (asks: Map<string, AskRecord>) : Map<string, AskRecord> * Effect list =
-  let unresolved (id: string) =
-    Map.tryFind id asks |> Option.filter (fun r -> r.Outcome.IsNone)
+  let unresolved (key: string) =
+    Map.tryFind key asks |> Option.filter (fun r -> r.Outcome.IsNone)
 
   match msg with
   | Msg.Tick(id, stamped) ->
@@ -220,7 +237,7 @@ let seed (record: AskRecord) : unit =
 
   match env.Default with
   | Some d ->
-    let scoped = StateStore.forScope (scopeId env.ElicitationId)
+    let scoped = StateStore.forScope (scopeId record.Key)
 
     for f in env.Contract.Fields do
       match Map.tryFind f.Name d with
@@ -232,13 +249,13 @@ let seed (record: AskRecord) : unit =
 
 /// Listen for writes into the ask's scoped store (the write-back liveness).
 /// Returns the function that stops listening.
-let watch (elicitationId: string) (onWrite: unit -> unit) : unit -> unit =
-  (StateStore.forScope (scopeId elicitationId)).Subscribe onWrite
+let watch (key: string) (onWrite: unit -> unit) : unit -> unit =
+  (StateStore.forScope (scopeId key)).Subscribe onWrite
 
 /// The §18.4 answer gate over the ask's committed values: the canonical answer
 /// object, decoded and validated against the declared contract.
 let gate (record: AskRecord) : Result<ElicitationOutcome, Decode.DecodeError> =
-  let scoped = StateStore.forScope (scopeId record.Envelope.ElicitationId)
+  let scoped = StateStore.forScope (scopeId record.Key)
   let json = buildAnswerJson scoped.Get record.Envelope.Contract
 
   Elc.decodeAnswerJson json
@@ -257,7 +274,7 @@ let private row (id: string) (children: Node<Msg> list) : Node<Msg> =
 
 /// The row's head: what it is, which elicitation, and where it stands.
 let head (record: AskRecord) : Node<Msg> =
-  let id = record.Envelope.ElicitationId
+  let id = record.Key
 
   let status, tone =
     match record.Outcome with
@@ -274,7 +291,8 @@ let head (record: AskRecord) : Node<Msg> =
   row
     ("fl-ask-head-" + id)
     [ Fuaran.text ("fl-ask-title-" + id) "❓ The agent asks – typed answer"
-      Fuaran.text ("fl-ask-id-" + id) ("#" + id) |> Node.withRole StyleRole.Data
+      Fuaran.text ("fl-ask-id-" + id) ("#" + record.Envelope.ElicitationId)
+      |> Node.withRole StyleRole.Data
       Fuaran.badge ("fl-ask-status-" + id) { Label = TextSource.Literal status }
       |> Node.withTone tone ]
 
@@ -282,7 +300,7 @@ let head (record: AskRecord) : Node<Msg> =
 /// open, and the contract the answer is held to.
 let foot (record: AskRecord) : Node<Msg> =
   let env = record.Envelope
-  let id = env.ElicitationId
+  let id = record.Key
 
   Fuaran.box
     ("fl-ask-foot-" + id)

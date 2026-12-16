@@ -97,13 +97,9 @@ let private askTree: Node<obj> =
                   Source = Binding.Static(Some askSections)
                   Value = Some(Binding.State("da-section-value", Some "data-bindings")) } ] }
 
-/// The ask envelope for one demo run. The page keys open questions by the
-/// elicitation id, so each run asks under an id of its own (`runNumber` is
-/// folded into it): a stopped run's row keeps its own Declined outcome rather
-/// than drawing the next run's question.
-let private askEnvelopeWire (runNumber: int) : string =
+let private askEnvelopeWire: string =
   let envelope: ElicitationEnvelope =
-    { ElicitationId = sprintf "demo-deep-dive-%d" runNumber
+    { ElicitationId = "demo-deep-dive"
       Tree = askTree
       Contract =
         { Fields =
@@ -194,7 +190,7 @@ let private turn (n: int) (text: string) : AgentOutcome =
 let private lastTurn (text: string) : AgentOutcome =
   AgentOutcome.Ok([ AgentContentBlock.Text text ], AgentStopReason.EndTurn, None)
 
-let private script (runNumber: int) : AgentOutcome list =
+let private script: AgentOutcome list =
   [ turn
       1
       ("Starting the audit. First, a live progress panel – it will keep filling in as I work."
@@ -227,7 +223,7 @@ let private script (runNumber: int) : AgentOutcome list =
     // the run now waits on the visitor's typed answer (or Decline).
     AgentOutcome.Ok(
       [ AgentContentBlock.Text "Before I close out, I need one decision from you – asking as a typed form, not prose."
-        AgentContentBlock.ToolUse("demo-ask", "askUser", jsonParse (askEnvelopeWire runNumber)) ],
+        AgentContentBlock.ToolUse("demo-ask", "askUser", jsonParse askEnvelopeWire) ],
       AgentStopReason.ToolUse,
       None
     ) ]
@@ -235,9 +231,6 @@ let private script (runNumber: int) : AgentOutcome list =
 /// A monotonic clock the pacing sleep rides on; injected nowhere – this is a
 /// UI demo, not a test surface.
 let private paceMs = 650
-
-/// How many demo providers have been built: the run number the ask id carries.
-let private runs = ref 0
 
 /// A fresh scripted provider (one per demo run – the call counter is the
 /// script cursor). Each `SendAgentic` call returns the next turn after a short
@@ -247,8 +240,6 @@ let private runs = ref 0
 /// `Send` (single-shot) is unused by the unified loop.
 let createProvider () : IAgenticProvider =
   let calls = ref 0
-  runs.Value <- runs.Value + 1
-  let script = script runs.Value
 
   { new IAgenticProvider with
       member _.SendAgentic(request) =

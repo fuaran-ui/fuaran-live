@@ -117,8 +117,8 @@ type Model =
     Compare: Compare.Model
     /// The streamed transcript of the unified loop – user prompts, model text,
     /// tool calls, emissions, halts – accumulated ACROSS runs (so a resumed
-    /// conversation stays visible).
-    AgentTimeline: Agent.TimelineEntry list
+    /// conversation stays visible), each entry with the run that wrote it.
+    AgentTimeline: (int * Agent.TimelineEntry) list
     /// The live panel store (Phase 466) – every panel the agent has streamed
     /// into the transcript, each its own hash-chained op-stream scope. Panels
     /// persist across runs so a later turn can extend an earlier panel by id.
@@ -145,9 +145,11 @@ type Model =
     /// component.
     Pair: Pair.Model
     /// The live elicitations (Phase 465 §18 via the askUser tool): every
-    /// question the agent has asked this conversation, keyed by elicitation
-    /// id – pending ones render as live form rows in the transcript; resolved
-    /// ones stay as frozen records with their typed outcome.
+    /// question the agent has asked this conversation, keyed by the page's own
+    /// key (`Ask.keyOf`: its run and transcript row), never by the elicitation
+    /// id the model wrote, which a model may repeat – pending ones render as
+    /// live form rows in the transcript; resolved ones stay as frozen records
+    /// with their typed outcome.
     Asks: Map<string, Ask.AskRecord>
     /// The navigator loop's captured baseline (Phase 715): the canonical bytes
     /// of the human-edited tree at the instant "refine from here" was pressed,
@@ -212,7 +214,7 @@ type Msg =
   | Share
   // The comparison's own messages.
   | ComparePane of Compare.Msg
-  | AgentEmit of Agent.TimelineEntry
+  | AgentEmit of run: int * Agent.TimelineEntry
   | AgentSession of Session.SessionState
   // A Navigator property-panel commit (Phase 711). It carries the SAME payload
   // as `AgentSession` and shares its handler: an edit from the panel is an
@@ -252,8 +254,10 @@ type Msg =
   // The run counters' own messages (Phase 2078).
   | Stats of RunStats.Msg
   // The askUser elicitation surface (Phase 465 §18 in the live loop).
-  | AskOpened of run: int * envelopeWire: string
-  | AskResolved of elicitationId: string * outcome: ElicitationOutcome
+  // A question opens at transcript row `ord` of run `run`; it is resolved by
+  // the page's key for it (`Ask.keyOf`).
+  | AskOpened of run: int * ord: int * envelopeWire: string
+  | AskResolved of key: string * outcome: ElicitationOutcome
   // An ask row's own messages (Phase 2078): its clock, its two buttons, the
   // gate's refusal and a write into its scoped store.
   | AskPane of Ask.Msg
@@ -446,7 +450,7 @@ type Effect =
   /// Seed a freshly opened ask's scoped store, then redraw its row.
   | AskSeed of Ask.AskRecord
   /// An ask's clock: tick it in a second.
-  | AskTick of elicitationId: string * epoch: int
+  | AskTick of key: string * epoch: int
   /// Gate an ask's answer through its decoder.
   | AskGate of Ask.AskRecord
   /// Resume the run's suspended loop with a Declined outcome for an envelope
@@ -472,7 +476,7 @@ type Resource =
   /// A live panel's scope: a write there redraws the page.
   | PanelWatch of panelId: string
   /// An open ask's scoped store: a write there redraws its row.
-  | AskWatch of elicitationId: string
+  | AskWatch of key: string
   /// Run mode's clicks on the running app.
   | RunClicks
   /// The working copy button of every CodeBlock on the page.
@@ -636,21 +640,22 @@ let private init () : Model * Step<Msg, Effect> list =
 let private isCurrentRun (run: int) (model: Model) : bool =
   Run.isRunning model.Agent && Run.number model.Agent = run
 
-/// Resolve the open question `elicitationId` with `outcome`: the model with its
-/// row resolved, and the outcome's wire for the loop; unchanged and no wire for
-/// a question that is not open.
-let private resolveAsk (elicitationId: string) (outcome: ElicitationOutcome) (model: Model) : Model * string option =
-  match Map.tryFind elicitationId model.Asks with
+/// Resolve the open question under the page's `key` with `outcome`: the model
+/// with its row resolved, and the outcome's wire for the loop, which carries the
+/// elicitation id the model wrote; unchanged and no wire for a question that is
+/// not open.
+let private resolveAsk (key: string) (outcome: ElicitationOutcome) (model: Model) : Model * string option =
+  match Map.tryFind key model.Asks with
   | Some record when record.Outcome.IsNone ->
     let wire =
       Elc.encodeOutcome
-        { ElicitationId = elicitationId
+        { ElicitationId = record.Envelope.ElicitationId
           Outcome = outcome }
 
     { model with
         Asks =
           Map.add
-            elicitationId
+            key
             { record with
                 Outcome = Some(Ask.outcomeKindName outcome, wire) }
             model.Asks },
@@ -812,7 +817,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
     // (their watch resources leave with them); their clocks stop on the epoch
     // the clear moved.
     withSession true Session.empty cleared
-  | AgentEmit e ->
+  | AgentEmit(run, e) ->
     // Append the entry to the streamed transcript; a model call's usage feeds
     // the run counters, priced at the model in effect for that call, so a
     // provider switch between runs never re-prices earlier spend.
@@ -834,7 +839,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
       | _ -> model
 
     { model with
-        AgentTimeline = model.AgentTimeline @ [ e ]
+        AgentTimeline = model.AgentTimeline @ [ run, e ]
         // Streamed while the Editor tab was up (a background run, or a refine
         // the visitor tabbed away from) – light the Conversation tab's dot.
         ConvUnseen = model.ConvUnseen || model.WorkspaceTab = WorkspaceTab.Editor },
@@ -906,21 +911,21 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
   | AgentDone _
   | AgentFailed _
   | AgentMessages _ -> model, []
-  | AskOpened(run, envelopeWire) ->
+  | AskOpened(run, ord, envelopeWire) ->
     // The loop already decode-gated the envelope; a failure here is unreachable
     // in practice, but resolve-with-Declined keeps the loop suspension safe.
     (match Elc.decodeEnvelope envelopeWire with
      | Ok env ->
-       let record = Ask.opened env envelopeWire
+       let record = Ask.opened (Ask.keyOf run ord) env envelopeWire
 
        follow
          { model with
-             Asks = Map.add env.ElicitationId record model.Asks }
+             Asks = Map.add record.Key record model.Asks }
          (Do(Effect.AskSeed record)
           :: List.map askStep (Ask.start model.Stats.RunEpoch record))
      | Error _ -> model, [ Effect.DeclineUndecodedAsk run ])
-  | AskResolved(elicitationId, outcome) ->
-    match resolveAsk elicitationId outcome model with
+  | AskResolved(key, outcome) ->
+    match resolveAsk key outcome model with
     | model, Some wire ->
       // Fire the stored continuation – the run's suspended loop resumes with
       // the typed outcome as the askUser tool result. The ask's watch leaves
@@ -938,14 +943,14 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
     let halted =
       let ord =
         match List.tryLast model.AgentTimeline with
-        | Some entry -> Agent.entryOrd entry + 1
+        | Some(_, entry) -> Agent.entryOrd entry + 1
         | None -> 0
 
       { model with
           Agent = Run.stop model.Agent
           AgentTimeline =
             model.AgentTimeline
-            @ [ Agent.TimelineEntry.Halt(ord, Agent.HaltReason.Aborted, None) ] }
+            @ [ Run.number model.Agent, Agent.TimelineEntry.Halt(ord, Agent.HaltReason.Aborted, None) ] }
 
     model.Asks
     |> Map.toList
@@ -1444,7 +1449,7 @@ let private runView (run: RunMode.State) : Node<Msg> =
 /// own state scope under its deny-by-default runtime (see `Ask.runtime`),
 /// through the page's one model-tree seam.
 let private askRow (record: Ask.AskRecord) : Node<Msg> =
-  let id = record.Envelope.ElicitationId
+  let id = record.Key
 
   Fuaran.box
     ("fl-ask-row-" + id)
@@ -1466,7 +1471,7 @@ let private timelineEntryView
   (panels: Panels.PanelStore)
   (checks: Map<string, Panels.VerifyReport>)
   (asks: Map<string, Ask.AskRecord>)
-  (entry: Agent.TimelineEntry)
+  (run: int, entry: Agent.TimelineEntry)
   : Node<Msg> =
   let key = Agent.entryOrd entry
 
@@ -1513,11 +1518,13 @@ let private timelineEntryView
       | None -> tlText key "emit" false ("panel " + panelId) summary
     else
       tlText key "emit" false ("panel " + mode) summary
-  | Agent.TimelineEntry.Ask(_, elicitationId, summary) ->
+  | Agent.TimelineEntry.Ask(ord, _, summary) ->
     // The ask's LIVE row mounts here (Phase 465 §18): the decoded question
     // tree rendered in its own state scope, with the host's answer gate –
-    // exactly as a panel's first appearance mounts its live row.
-    match Map.tryFind elicitationId asks with
+    // exactly as a panel's first appearance mounts its live row. The row draws
+    // the question opened at it, by the page's key, so a repeated elicitation
+    // id never draws another row's question.
+    match Map.tryFind (Ask.keyOf run ord) asks with
     | Some record -> tlRow key "ask" false [ askRow record ]
     | None -> tlText key "ask" false "ask" summary
   | Agent.TimelineEntry.Halt(_, reason, detail) ->
@@ -1551,8 +1558,7 @@ let private transcriptView (model: Model) : Node<Msg> =
               { Defaults.box with
                   Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
                   Children =
-                    [ for entry in model.AgentTimeline ->
-                        timelineEntryView model.Panels model.PanelChecks model.Asks entry ] }
+                    [ for row in model.AgentTimeline -> timelineEntryView model.Panels model.PanelChecks model.Asks row ] }
             |> UiNode.withAccessibility (
               Some
                 { Defaults.Accessibility.empty with
@@ -2485,11 +2491,18 @@ let private declinedWire (envelopeWire: string) : string =
         | Error _ -> "unknown"
       Outcome = ElicitationOutcome.Declined }
 
-/// Run `run`'s `askUser` seam: suspend the loop on a continuation, open the ask
-/// row (AskOpened), and resume when the row resolves (AskResolved → AnswerAsk →
-/// the stored continuation fires with the outcome). The run's stop releases it
-/// as Declined (`Run.onStop`), so a stopped loop wakes and halts.
-let private askUser (run: int) (stop: System.Threading.CancellationToken) (emit: Deliver<Msg>) (envelopeWire: string) =
+/// Run `run`'s `askUser` seam for the question at transcript row `ord`: suspend
+/// the loop on a continuation, open the ask row (AskOpened), and resume when the
+/// row resolves (AskResolved → AnswerAsk → the stored continuation fires with
+/// the outcome). The run's stop releases it as Declined (`Run.onStop`), so a
+/// stopped loop wakes and halts.
+let private askUser
+  (run: int)
+  (ord: int)
+  (stop: System.Threading.CancellationToken)
+  (emit: Deliver<Msg>)
+  (envelopeWire: string)
+  =
   let released = ref false
   let registration: System.IDisposable option ref = ref None
 
@@ -2507,7 +2520,7 @@ let private askUser (run: int) (stop: System.Threading.CancellationToken) (emit:
             resume wire
 
         pendingAsk.Value <- Some(run, resolve)
-        emit "ask" (AskOpened(run, envelopeWire))
+        emit "ask" (AskOpened(run, ord, envelopeWire))
         registration.Value <- Some(Run.onStop stop (fun () -> resolve (declinedWire envelopeWire))))
 
     registration.Value |> Option.iter _.Dispose()
@@ -2537,13 +2550,25 @@ let private startAgentWith
     (fun result -> AgentDone(run, result))
     (fun _ -> AgentFailed run)
     (fun stop emit ->
+      // The transcript row the loop's latest question mounts at: the loop
+      // emits a question's `Ask` entry just before it calls `AskUser` with it
+      // (`Agent.runAgentLoop`), so the question opens under the page's key for
+      // that row rather than under the elicitation id the model wrote.
+      let asking = ref 0
+
       let deps: Agent.AgentLoopDeps =
         { Provider = providerOf agentRun.Source
           Dom = domReader
           Model = agentRun.ModelId
           MaxTokens = AgentMaxTokensPerCall
           Budget = Agent.defaultBudget
-          Emit = fun e -> emit "emit" (AgentEmit e)
+          Emit =
+            fun e ->
+              match e with
+              | Agent.TimelineEntry.Ask(ord, _, _) -> asking.Value <- ord
+              | _ -> ()
+
+              emit "emit" (AgentEmit(run, e))
           OnSession = fun s -> emit "session" (AgentSession s)
           OnPanels = fun p -> emit "panels" (AgentPanels p)
           OnMessages = fun messages -> emit "messages" (AgentMessages(run, messages))
@@ -2551,7 +2576,7 @@ let private startAgentWith
           WaitForPaint = Agent.waitForPaint
           Now = Agent.nowMs
           SystemSuffix = agentRun.SystemSuffix
-          AskUser = askUser run stop emit }
+          AskUser = fun envelopeWire -> askUser run asking.Value stop emit envelopeWire }
 
       Agent.runAgentLoop agentRun.Session agentRun.Panels agentRun.PriorMessages agentRun.Prompt deps)
 
@@ -2610,7 +2635,7 @@ let private handle (effect: Effect) : Handled<Msg> =
       send (Live.handle (Live.Effect.Send msgs))
       send (Pair.handle (Pair.Effect.Send msgs)))
   | Effect.AskSeed record ->
-    let id = record.Envelope.ElicitationId
+    let id = record.Key
 
     reply "page/ask-seed" (fun deliver ->
       Ask.seed record
@@ -2620,7 +2645,7 @@ let private handle (effect: Effect) : Handled<Msg> =
       window.setTimeout ((fun () -> deliver "tick" (AskPane(Ask.Msg.Tick(id, epoch)))), 1000)
       |> ignore)
   | Effect.AskGate record ->
-    let id = record.Envelope.ElicitationId
+    let id = record.Key
 
     reply "page/ask-gate" (fun deliver ->
       match Ask.gate record with
@@ -2842,6 +2867,40 @@ let probeAgentPage () =
           | Some(kind, _) -> kind
           | None -> "open")
         |> Array.ofList
+     // What each question row in the transcript draws, in transcript order:
+     // the outcome of the question it finds, `open`, or `none`.
+     Rows =
+      fun () ->
+        [| for run, entry in model.AgentTimeline do
+             match entry with
+             | Agent.TimelineEntry.Ask(ord, _, _) ->
+               match Map.tryFind (Ask.keyOf run ord) model.Asks with
+               | Some r ->
+                 match r.Outcome with
+                 | Some(kind, _) -> kind
+                 | None -> "open"
+               | None -> "none"
+             | _ -> () |]
+     // The state scope each question's answer is kept in.
+     Scopes =
+      fun () ->
+        model.Asks
+        |> Map.toList
+        |> List.map (fun (_, r) -> Ask.scopeId r.Key)
+        |> Array.ofList
+     // The outcome wire each settled question sent back to the model.
+     Outcomes =
+      fun () ->
+        model.Asks
+        |> Map.toList
+        |> List.choose (fun (_, r) -> r.Outcome |> Option.map snd)
+        |> Array.ofList
+     // Decline every open question, as its Decline button does.
+     DeclineOpen =
+      fun () ->
+        for KeyValue(id, r) in model.Asks do
+          if r.Outcome.IsNone then
+            post (AskPane(Ask.Msg.Decline id))
      Timeline = fun () -> List.length model.AgentTimeline |}
 
 /// A kind the page registers: what it is, and the message kinds an answer of

@@ -347,7 +347,7 @@ describe('the agent run, one run at a time (Phase 3208)', () => {
     await settle();
     page.Answer(second, askTurn('tu-ask-2'));
     await settle();
-    expect(page.Asks()).toEqual(['open']);
+    expect(page.Asks()).toEqual(['Declined', 'open']);
 
     // A late answer meant for the first run must not resume the second.
     page.AnswerAsk(first);
@@ -359,6 +359,56 @@ describe('the agent run, one run at a time (Phase 3208)', () => {
     page.AnswerAsk(second);
     await settle();
     expect(page.Calls(second)).toBe(2);
+  });
+
+  it('a question asked again under the same id, in a later run, gets a row and an answer of its own', async () => {
+    const page = App.probeAgentPage();
+    const first = page.Send('ask me something');
+    await settle();
+    page.Answer(first, askTurn('tu-ask-1'));
+    await settle();
+    page.Stop();
+    await settle();
+    expect(page.Asks()).toEqual(['Declined']);
+
+    // The model writes the same elicitation id again in its next run.
+    const second = page.Send('ask me again');
+    await settle();
+    page.Answer(second, askTurn('tu-ask-2'));
+    await settle();
+
+    // The first question keeps its outcome, and each row draws its own.
+    expect(page.Asks()).toEqual(['Declined', 'open']);
+    expect(page.Rows()).toEqual(['Declined', 'open']);
+    const scopes: string[] = page.Scopes();
+    expect(new Set(scopes).size).toBe(2);
+  });
+
+  it('a question asked twice under the same id in one run gets a row and an answer of its own', async () => {
+    const page = App.probeAgentPage();
+    const run = page.Send('ask me twice');
+    await settle();
+    page.Answer(run, askTurn('tu-ask-1'));
+    await settle();
+    page.DeclineOpen();
+    await settle();
+    // The decline resumed the loop: its next call asks again, same id.
+    expect(page.Calls(run)).toBe(2);
+    page.Answer(run, askTurn('tu-ask-2'));
+    await settle();
+
+    expect(page.Asks()).toEqual(['Declined', 'open']);
+    expect(page.Rows()).toEqual(['Declined', 'open']);
+    const scopes: string[] = page.Scopes();
+    expect(new Set(scopes).size).toBe(2);
+
+    // Declining the new one resumes the loop with the id the model wrote.
+    page.DeclineOpen();
+    await settle();
+    expect(page.Calls(run)).toBe(3);
+    const outcomes: string[] = page.Outcomes();
+    expect(outcomes).toHaveLength(2);
+    for (const wire of outcomes) expect(JSON.parse(wire).elicitationId).toBe('probe-ask-1');
   });
 
   it('a stopped run can be resumed: the follow-up carries the turns it completed', async () => {

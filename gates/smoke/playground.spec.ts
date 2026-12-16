@@ -846,8 +846,9 @@ test('the demo stops while it asks, starts again and finishes', async ({ page },
   await expect(demo).toBeEnabled();
   await shoot(page, info, '3208-01-demo-stopped');
 
-  // Start again: each run asks under an id of its own, so the stopped run's
-  // row keeps its Declined outcome and exactly one question is open.
+  // Start again: the demo asks under the same elicitation id every run, and the
+  // page keys each question by its own run and row, so the stopped run's row
+  // keeps its Declined outcome and exactly one question is open.
   await demo.click();
   const again = page
     .getByRole('listitem')

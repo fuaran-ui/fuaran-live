@@ -42,9 +42,10 @@
 //    Fuaran.MVU 0.5.1 · Fuaran.MVU.React 0.5.1 · Fuaran.MVU.Browser 0.5.1
 //    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.48.0 (floor declared by 0.120.0)
 //    Fuaran.Program.Runtime 0.20.0 (floor declared by Fuaran.UI.Program 0.120.0)
-//    Fuaran.Compute.* 0.53.0 (DataFrame/Elementary/Distributions/Solvers/
-//    PipelineTree/GeometricAlgebra/GeometricAlgebraOps; 0.53.0 is the compute
-//    version 0.120.0 declares)
+//    Fuaran.Compute.DataFrame/PipelineTree 0.53.0 (the compute version 0.120.0
+//    declares); Fuaran.Compute.Elementary/Distributions/Solvers 0.55.0 and
+//    Fuaran.Compute.GeometricAlgebra/GeometricAlgebraOps 0.55.0 (each from its
+//    own repository from 0.55.0, fuaran-core#806)
 //  The program loop's UI adapter is a member of the UI family since Phase 2016:
 //  it ships from the language tier as `Fuaran.UI.Program` (it was
 //  `Fuaran.Program.UI`, published by the program domain up to 0.7.1), so it is
@@ -148,9 +149,11 @@ const ALLOWED_PACKAGE_IDS: readonly string[] = [
   // The program/logic domain runtime (public, nuget.org): the domain-generic
   // core. Its UI adapter is pinned with the UI family above.
   'Fuaran.Program.Runtime',
-  // The pinned Compute packages (public, nuget.org): DataFrame, Elementary,
-  // Distributions, Solvers, PipelineTree, and GeometricAlgebra / Ops,
-  // compiled from their fable/ sources at FuaranComputeVersion (0.53.0).
+  // The pinned Compute packages (public, nuget.org), compiled from their fable/
+  // sources: DataFrame and PipelineTree at FuaranComputeVersion (0.53.0), the
+  // pinned mathematics (Elementary, Distributions, Solvers) at
+  // FuaranComputeMathVersion and GeometricAlgebra / Ops at
+  // FuaranComputeGeometricAlgebraVersion (both 0.55.0).
   'Fuaran.Compute.DataFrame',
   'Fuaran.Compute.Elementary',
   'Fuaran.Compute.Distributions',
@@ -392,18 +395,27 @@ describe('NuGet restore-graph lock', () => {
   });
 
   it('binds each producer family to ONE property', () => {
-    const family = (id: string) =>
-      id.startsWith('Fuaran.UI')
-        ? 'FuaranUIVersion'
-        : id.startsWith('Fuaran.MVU')
-          ? 'FuaranMvuVersion'
-          : id.startsWith('Fuaran.Core.')
-            ? 'FuaranCoreVersion'
-            : id.startsWith('Fuaran.Program.')
-              ? 'FuaranProgramVersion'
-              : id.startsWith('Fuaran.Compute.')
-                ? 'FuaranComputeVersion'
-                : null;
+    // The pinned mathematics and the geometric algebra keep their
+    // Fuaran.Compute.* ids but ship from producers of their own from 0.55.0
+    // (fuaran-core#806), so each family is named before the compute prefix.
+    const math = new Set([
+      'Fuaran.Compute.LinearAlgebra',
+      'Fuaran.Compute.Elementary',
+      'Fuaran.Compute.Regression',
+      'Fuaran.Compute.Solvers',
+      'Fuaran.Compute.Distributions',
+    ]);
+    const family = (id: string): string | null => {
+      if (math.has(id)) return 'FuaranComputeMathVersion';
+      if (id.startsWith('Fuaran.Compute.GeometricAlgebra'))
+        return 'FuaranComputeGeometricAlgebraVersion';
+      if (id.startsWith('Fuaran.UI')) return 'FuaranUIVersion';
+      if (id.startsWith('Fuaran.MVU')) return 'FuaranMvuVersion';
+      if (id.startsWith('Fuaran.Core.')) return 'FuaranCoreVersion';
+      if (id.startsWith('Fuaran.Program.')) return 'FuaranProgramVersion';
+      if (id.startsWith('Fuaran.Compute.')) return 'FuaranComputeVersion';
+      return null;
+    };
     const crossed = pins.filter((p) => {
       const want = family(p.id);
       return want !== null && propertyName(p.version) !== want;

@@ -195,16 +195,18 @@
     <PackageReference Include="Fuaran.Core.Wire" Version="$(FuaranCoreVersion)" />
     <!-- Domain-generic bounded program runtime for Bounded Programs as Data. -->
     <PackageReference Include="Fuaran.Program.Runtime" Version="$(FuaranProgramVersion)" />
-    <!-- The Compute packages (public, nuget.org): DataFrame, Elementary,
-         Distributions, Solvers, PipelineTree, and GeometricAlgebra / Ops,
-         compiled from their fable/ sources like every package here. -->
+    <!-- The Compute packages (public, nuget.org): DataFrame and PipelineTree,
+         the pinned mathematics (Elementary, Distributions, Solvers) and the
+         geometric algebra (GeometricAlgebra / Ops), each on its producer's
+         version property, compiled from their fable/ sources like every
+         package here. -->
     <PackageReference Include="Fuaran.Compute.DataFrame" Version="$(FuaranComputeVersion)" />
-    <PackageReference Include="Fuaran.Compute.Elementary" Version="$(FuaranComputeVersion)" />
-    <PackageReference Include="Fuaran.Compute.Distributions" Version="$(FuaranComputeVersion)" />
-    <PackageReference Include="Fuaran.Compute.Solvers" Version="$(FuaranComputeVersion)" />
+    <PackageReference Include="Fuaran.Compute.Elementary" Version="$(FuaranComputeMathVersion)" />
+    <PackageReference Include="Fuaran.Compute.Distributions" Version="$(FuaranComputeMathVersion)" />
+    <PackageReference Include="Fuaran.Compute.Solvers" Version="$(FuaranComputeMathVersion)" />
     <PackageReference Include="Fuaran.Compute.PipelineTree" Version="$(FuaranComputeVersion)" />
-    <PackageReference Include="Fuaran.Compute.GeometricAlgebra" Version="$(FuaranComputeVersion)" />
-    <PackageReference Include="Fuaran.Compute.GeometricAlgebraOps" Version="$(FuaranComputeVersion)" />
+    <PackageReference Include="Fuaran.Compute.GeometricAlgebra" Version="$(FuaranComputeGeometricAlgebraVersion)" />
+    <PackageReference Include="Fuaran.Compute.GeometricAlgebraOps" Version="$(FuaranComputeGeometricAlgebraVersion)" />
   </ItemGroup>
 
   <ItemGroup>

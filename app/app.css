@@ -24,7 +24,8 @@
   color-scheme: light;
 }
 
-.fl-shell.fl-dark {
+/* The dark theme's aliases: the page sets `fl-dark` on the document root. */
+.fl-dark {
   --fl-bg: #0c1216; /* deepest – page ground */
   --fl-surface: #10171b; /* Dark surface – raised panes */
   --fl-fg: #dce3e5;
@@ -59,407 +60,6 @@ body {
 }
 
 /* (Markdown-anchor styling moved to the shared brand layer.) */
-
-.fl-shell {
-  min-height: 100vh;
-  background: var(--fl-bg);
-  color: var(--fl-fg);
-  padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 3rem;
-  box-sizing: border-box;
-}
-
-/* The shell's gridLayout (cols=3) renders through the reference CSS; make its
-   panes responsive and give each Card a workable min height. */
-.fl-shell .fuaran-grid-layout {
-  align-items: stretch;
-}
-
-@media (max-width: 980px) {
-  .fl-shell .fuaran-grid-layout {
-    grid-template-columns: 1fr !important;
-  }
-}
-
-/* ─── Pane bodies ─────────────────────────────────────────────────────────── */
-
-.fl-chat,
-.fl-preview,
-.fl-inspector {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-height: 22rem;
-}
-
-.fl-muted {
-  color: var(--fl-muted);
-  font-size: 0.875rem;
-  margin: 0.25rem 0;
-}
-
-/* ─── Key panel ───────────────────────────────────────────────────────────── */
-
-.fl-keypanel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  border: 1px solid var(--fl-border);
-  border-radius: 8px;
-  background: var(--fl-surface);
-}
-
-.fl-key-ok {
-  font-weight: 600;
-  color: #16a34a;
-}
-
-.fl-key-input,
-.fl-model input,
-.fl-prompt textarea,
-.fl-select select {
-  font: inherit;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--fl-border);
-  border-radius: 6px;
-  background: var(--fl-bg);
-  color: var(--fl-fg);
-}
-
-.fl-model,
-.fl-select {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.8rem;
-  color: var(--fl-muted);
-}
-
-.fl-key-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.fl-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.8rem;
-  color: var(--fl-muted);
-}
-
-/* ─── Transcript ──────────────────────────────────────────────────────────── */
-
-.fl-transcript {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  max-height: 26rem;
-}
-
-.fl-msg {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.5rem 0.7rem;
-  border-radius: 8px;
-  background: var(--fl-surface);
-  border: 1px solid var(--fl-border);
-}
-
-.fl-msg-user {
-  align-self: flex-end;
-  background: var(--fl-accent);
-  color: var(--fl-accent-fg);
-  border-color: transparent;
-  max-width: 90%;
-}
-
-.fl-msg-role {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  opacity: 0.7;
-}
-
-.fl-msg-body {
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 0.9rem;
-}
-
-.fl-busy {
-  font-style: italic;
-  color: var(--fl-muted);
-}
-
-/* ─── Prompt + buttons ────────────────────────────────────────────────────── */
-
-.fl-prompt {
-  display: flex;
-  gap: 0.5rem;
-  align-items: flex-end;
-}
-
-.fl-prompt textarea {
-  flex: 1;
-  resize: vertical;
-}
-
-.fl-btn {
-  font: inherit;
-  padding: 0.45rem 0.9rem;
-  border-radius: 6px;
-  border: 1px solid var(--fl-border);
-  background: var(--fl-surface);
-  color: var(--fl-fg);
-  cursor: pointer;
-}
-
-.fl-btn.primary {
-  background: var(--fl-accent);
-  color: var(--fl-accent-fg);
-  border-color: transparent;
-}
-
-.fl-btn.ghost {
-  background: transparent;
-}
-
-.fl-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* ─── Error envelope ──────────────────────────────────────────────────────── */
-
-.fl-error {
-  padding: 0.6rem 0.75rem;
-  border-radius: 8px;
-  background: var(--fl-error-bg);
-  color: var(--fl-error-fg);
-  font-size: 0.85rem;
-  border: 1px solid currentColor;
-}
-
-/* ─── Inspector ───────────────────────────────────────────────────────────── */
-
-.fl-inspector-bar {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.fl-code {
-  flex: 1;
-  margin: 0;
-  padding: 0.75rem;
-  overflow: auto;
-  max-height: 26rem;
-  background: var(--fl-code-bg);
-  color: var(--fl-code-fg);
-  border-radius: 8px;
-  font-family: var(--ds-font-mono);
-  font-size: 0.78rem;
-  line-height: 1.5;
-}
-
-.fl-ops {
-  margin: 0;
-  padding-left: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  overflow: auto;
-  max-height: 26rem;
-}
-
-.fl-op-kind {
-  font-weight: 600;
-  font-size: 0.8rem;
-}
-
-.fl-preview-empty {
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-
-/* ─── Sample-data toggle (Phase 108) ──────────────────────────────────────── */
-
-.fl-preview-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.fl-sampledata-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.fl-sampledata-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.fl-sampledata-bar .fl-muted {
-  margin: 0;
-}
-
-/* ─── Inspector actions (Copy / Share – Phase 109) ────────────────────────── */
-
-.fl-inspector-actions {
-  display: flex;
-  gap: 0.4rem;
-}
-
-/* ─── Shared-permalink notice (Phase 109) ─────────────────────────────────── */
-
-.fl-shared-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--fl-accent) 12%, var(--fl-surface));
-  border: 1px solid var(--fl-accent);
-  font-size: 0.85rem;
-}
-
-/* ─── Showcase gallery (Phase 109) ────────────────────────────────────────── */
-
-.fl-gallery {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.fl-gallery-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.fl-gallery-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  padding: 0.7rem 0.85rem;
-  border: 1px solid var(--fl-border);
-  border-radius: 8px;
-  background: var(--fl-surface);
-}
-
-.fl-gallery-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 12rem;
-  flex: 1;
-}
-
-.fl-gallery-card-title {
-  font-weight: 600;
-}
-
-.fl-gallery-card-actions {
-  display: flex;
-  gap: 0.4rem;
-}
-
-/* ── F#/Fable rebuild chrome (Phase 326) – layout for the entirely-F# shell. ── */
-.fl-shell {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 1.5rem;
-}
-.fl-controls {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  margin: 1rem 0;
-}
-.fl-key {
-  flex: 1;
-  padding: 0.5rem 0.75rem;
-}
-.fl-panes {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 1rem;
-  align-items: start;
-}
-.fl-card {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  padding: 1rem 1.15rem;
-  background: var(--fuaran-color-elevated, #fcfaf4);
-}
-.fl-card-heading {
-  margin: 0 0 0.75rem;
-  font-size: 1rem;
-}
-.fl-chat {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.fl-transcript {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  max-height: 18rem;
-  overflow-y: auto;
-}
-.fl-turn {
-  padding: 0.5rem 0.75rem;
-  border-radius: 6px;
-  white-space: pre-wrap;
-  font-size: 0.9rem;
-}
-.fl-user {
-  background: var(--fuaran-tone-brand-bg, #eef);
-  align-self: flex-end;
-}
-.fl-assistant {
-  background: var(--fuaran-tone-subdued-bg, #f4f4f4);
-}
-.fl-prompt {
-  width: 100%;
-  min-height: 4rem;
-  padding: 0.5rem;
-  resize: vertical;
-}
-.fl-send {
-  padding: 0.5rem 1rem;
-  cursor: pointer;
-}
-.fl-send:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.fl-send-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 
 /* ── client-only voice input (Phase 401) ──
    The mic is the voice child's own button (Phase 2078); while it listens it
@@ -496,9 +96,7 @@ body {
 }
 
 /* ── the askUser elicitation rows (Phase 465 §18 in the live loop) ── */
-.fl-tl-ask {
-  display: block;
-}
+
 [data-fuaran-node-id^='fl-ask-row-'] {
   padding: 0.75rem;
   border: 1px solid var(--fuaran-color-accent, #1e4754);
@@ -535,9 +133,7 @@ body {
 }
 
 /* ── cross-device pairing (Phase 295 Stage 2) ── */
-.pg-pairing {
-  margin: 0.75rem 0 0;
-}
+
 /* The pairing panel is the pair child's own view (Phase 2078). The entry row
    is dashed, an invitation; a handshake in progress is an outlined card. */
 [data-fuaran-node-id='fl-pair-entry'] {
@@ -581,18 +177,6 @@ body {
 [data-fuaran-node-id$='-text'][data-fuaran-node-id^='fl-pair-'] {
   flex: 1 1 220px;
   min-width: 0;
-}
-.fl-audience-banner {
-  padding: 0.6rem 0.9rem;
-  margin-bottom: 1rem;
-  border-radius: 6px;
-  background: var(--fuaran-tone-critical-bg, #fdecea);
-  color: var(--fuaran-tone-critical-fg, #c0392b);
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-.fl-audience .fl-panes {
-  display: block;
 }
 
 /* ── unified-loop live telemetry status bar (Phase 328) ── */
@@ -646,129 +230,10 @@ body {
 }
 
 /* ── BYOK trust + spend panel (Phase 115) ── */
-.fl-trust {
-  margin: 0 0 1rem;
-  border: 1px solid var(--fuaran-tone-default-border, #ddd);
-  border-radius: 8px;
-  background: var(--fuaran-tone-subdued-bg, #f6f6f6);
-  font-size: 0.85rem;
-}
-.fl-trust-summary {
-  padding: 0.5rem 0.75rem;
-  cursor: pointer;
-  font-weight: 600;
-}
-.fl-trust-body {
-  padding: 0 0.75rem 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.fl-trust-body h3 {
-  margin: 0.5rem 0 0.15rem;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fl-muted);
-}
-.fl-trust-body ul {
-  margin: 0;
-  padding-left: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.fl-trust-note {
-  margin: 0.4rem 0 0;
-  color: #888;
-  font-style: italic;
-}
-.fl-trust-link {
-  align-self: flex-start;
-  margin-top: 0.4rem;
-  color: var(--fuaran-tone-brand-fg, #339);
-}
-.fl-dark .fl-trust {
-  background: var(--fl-surface);
-  border-color: var(--fl-border);
-}
-.fl-dark .fl-trust-body h3 {
-  color: #94a3b8;
-}
 
-.fl-empty {
-  color: #888;
-  font-style: italic;
-}
-.fl-error {
-  margin-top: 1rem;
-  padding: 0.75rem;
-  border-radius: 6px;
-  background: var(--fuaran-tone-critical-bg, #fee);
-  color: var(--fuaran-tone-critical-fg, #900);
-}
 .fl-dark {
   background: var(--fl-bg);
   color: var(--fl-fg);
-}
-.fl-dark .fl-card {
-  background: var(--fl-surface);
-  border-color: var(--fl-border);
-}
-
-/* ── multi-provider + gallery + sharing (Phase 326 parity) ── */
-.fl-provider {
-  padding: 0.5rem;
-}
-.fl-gallery {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.fl-gallery-intro {
-  margin: 0;
-  font-size: 0.85rem;
-  color: #666;
-}
-.fl-gallery-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.fl-gallery-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-.fl-gallery-feature {
-  margin: 0;
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #777;
-}
-.fl-dark .fl-gallery-feature {
-  color: #999;
-}
-.fl-example {
-  padding: 0.4rem 0.7rem;
-  cursor: pointer;
-  border: 1px solid var(--fuaran-tone-brand-border, #99c);
-  border-radius: 6px;
-  background: var(--fuaran-tone-brand-bg, #eef);
-}
-.fl-share {
-  align-self: flex-start;
-  padding: 0.4rem 0.8rem;
-  cursor: pointer;
-}
-.fl-share:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.fl-dark .fl-gallery-intro {
-  color: #aaa;
 }
 
 /* ── compare pane: the comparison child's own view (Phase 2078) ── */
@@ -792,108 +257,6 @@ body {
 [data-fuaran-node-id^='fl-arm-'][data-fuaran-node-id$='-text'] code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* ── agent self-debug loop pane (Phase 326 Stage 6) ── */
-.fl-agent {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.fl-agent-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.fl-agent-budget {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-.fl-agent-budget .fl-select {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-size: 0.75rem;
-}
-.fl-agent-budget input {
-  width: 6rem;
-  padding: 0.3rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-.fl-timeline {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  max-height: 22rem;
-  overflow-y: auto;
-}
-.fl-tl {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.4rem 0.6rem;
-  border-radius: 6px;
-  border-left: 3px solid var(--fuaran-tone-subdued-border, #ccc);
-  background: var(--fuaran-tone-subdued-bg, #f6f6f6);
-  font-size: 0.8rem;
-}
-.fl-tl-tag {
-  font-size: 0.7rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fl-muted);
-}
-.fl-tl-body {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.fl-tl-user {
-  border-left-color: var(--fuaran-tone-brand-border, #99c);
-  background: var(--fuaran-tone-brand-bg, #eef);
-}
-.fl-tl-call {
-  border-left-color: var(--fuaran-tone-info-border, #9cc);
-}
-.fl-tl-emit {
-  border-left-color: var(--fuaran-tone-success-border, #9c9);
-}
-.fl-tl-tool {
-  border-left-color: var(--fuaran-tone-warning-border, #cc9);
-}
-.fl-tl-halt {
-  border-left-color: var(--fuaran-tone-default-border, #bbb);
-}
-.fl-tl-bad {
-  border-left-color: var(--fuaran-tone-critical-border, #c99);
-  background: var(--fuaran-tone-critical-bg, #fee);
-}
-.fl-tl-details summary {
-  cursor: pointer;
-  font-size: 0.8rem;
-}
-.fl-tl-details .fl-code {
-  margin: 0.3rem 0 0;
-  padding: 0.4rem;
-  font-size: 0.7rem;
-  max-height: 14rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  border-radius: 4px;
-}
-.fl-dark .fl-tl {
-  background: var(--fl-surface);
-}
-.fl-dark .fl-agent-budget input {
-  background: var(--fl-bg);
-  color: var(--fl-fg);
-  border-color: var(--fl-border);
 }
 
 /* ── dual-host wire-parity pane (Phase 85 surfaced in-app) ── */
@@ -1091,6 +454,7 @@ body {
    node ids, so a model's tree keeps the renderer's behaviour. */
 @media (max-width: 640px) {
   [data-fuaran-node-id='fl-status'] > *,
+  [data-fuaran-node-id='pg-ws-tabs'] > *,
   [data-fuaran-node-id='fl-pair-entry-head'] > *,
   [data-fuaran-node-id='fl-pb-kinds'] > *,
   [data-fuaran-node-id='fl-hp-hosts'] > *,
@@ -1112,10 +476,6 @@ body {
    An agent turn that IS a working panel: rendered live from the panel store,
    its own hash-chained op-stream scope, interactive after the run ends. */
 
-.fl-tl-panel {
-  display: block;
-  padding: 0.4rem 0;
-}
 /* A live panel's row (Phase 2078: a Node view, keyed by node id). */
 [data-fuaran-node-id^='fl-pr-'] {
   border: 1px solid var(--fuaran-color-border, #e2e2e8);
@@ -1169,14 +529,274 @@ body {
   padding: 0.6rem 0.7rem;
 }
 
+/* ════════════════════════════════════════════════════════════════════════════
+   The page (Phase 2078) – one Node tree: the top line, then the main landmark
+   with the intro, the key, the pairing panel, the two-column workspace and the
+   progressive-disclosure tools. Every rule keys to a node id.
+   ════════════════════════════════════════════════════════════════════════════ */
+
+[data-fuaran-node-id='pg-shell'],
+[data-fuaran-node-id='pg-audience'] {
+  min-height: 100vh;
+  box-sizing: border-box;
+  color: var(--fl-fg);
+  margin: 0 auto;
+}
+[data-fuaran-node-id='pg-shell'] {
+  /* Wider than the showcase's reading column on purpose: the playground is a
+     two-pane workspace (compose | preview), so it earns the extra width. */
+  max-width: 96rem;
+  padding: 1.25rem var(--ds-gutter, 1.5rem) 4rem;
+}
+[data-fuaran-node-id='pg-audience'] {
+  max-width: 1200px;
+  padding: 1.5rem;
+  background: var(--fl-bg);
+}
+/* The page's landmarks are plain regions of the page: the renderer's section
+   separation (its padding, border and fill) is for a model's tree. */
+[data-fuaran-node-id='pg-main'] > .fuaran-box-main,
+[data-fuaran-node-id='pg-audience'] > .fuaran-box-main,
+[data-fuaran-node-id='pg-tools'] > .fuaran-box-section,
+[data-pg-card] > .fuaran-box-section {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-fuaran-node-id='pg-shell'] > .fuaran-layout-stack,
+[data-fuaran-node-id='pg-main'] > .fuaran-layout-stack {
+  gap: 1.25rem;
+}
+[data-fuaran-node-id='pg-main'] > .fuaran-layout-stack > [data-fuaran-node-id='fl-trust'] {
+  margin-bottom: 1rem;
+}
+[data-fuaran-node-id='pg-main'] > .fuaran-layout-stack > [data-fuaran-node-id='pg-hero-block'] {
+  margin-bottom: 8px;
+}
+[data-fuaran-node-id='pg-pairing'] {
+  margin-top: 0.75rem;
+}
+
+/* ── the task-first workspace ── */
+[data-fuaran-node-id='pg-workspace'] > .fuaran-layout-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  [data-fuaran-node-id='pg-workspace'] > .fuaran-layout-stack {
+    grid-template-columns: 1fr;
+  }
+}
+[data-fuaran-node-id^='pg-col-'] {
+  min-width: 0;
+}
+[data-fuaran-node-id^='pg-col-'] > .fuaran-layout-stack {
+  gap: 1rem;
+}
+
+/* ── the left column's Conversation | Editor tabs (2026-07-30) ── */
+[data-fuaran-node-id='pg-ws-tabs'] {
+  /* Sit flush on the card below – the tabs read as part of it. */
+  margin-bottom: -0.6rem;
+}
+[data-fuaran-node-id='pg-ws-tabs'] > .fuaran-layout-stack {
+  gap: 0.4rem;
+}
+[data-fuaran-node-id^='pg-ws-tab-'] > .fuaran-button {
+  position: relative;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 400;
+  padding: 0.45rem 1.1rem;
+  border: 1px solid var(--fuaran-color-border, #dad2c0);
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--fuaran-color-text-muted);
+  cursor: pointer;
+}
+[data-fuaran-node-id^='pg-ws-tab-'] > .fuaran-button:hover {
+  color: var(--fuaran-color-text);
+}
+[data-fuaran-node-id^='pg-ws-tab-'][aria-selected='true'] > .fuaran-button,
+[data-fuaran-node-id^='pg-ws-tab-'] > .fuaran-button[aria-selected='true'] {
+  background: var(--fuaran-color-panel);
+  color: var(--fuaran-color-text);
+  font-weight: 600;
+  border-bottom-color: var(--fuaran-color-panel);
+}
+/* The activity dot: entries arrived while the Editor was showing. */
+[data-pg-unseen='true'] > .fuaran-button::after {
+  content: '';
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-left: 0.45rem;
+  border-radius: 50%;
+  background: var(--ds-accent);
+  vertical-align: middle;
+}
+
+/* ── the workspace cards ── */
+[data-pg-card] {
+  border: var(--ds-border);
+  border-radius: 0.75rem;
+  padding: 1rem 1.15rem;
+  background: var(--fuaran-color-elevated, #fcfaf4);
+}
+.fl-dark [data-pg-card] {
+  background: var(--fl-surface);
+  border-color: var(--fl-border);
+}
+[data-pg-card] > .fuaran-layout-stack {
+  gap: 0;
+}
+[data-fuaran-node-id^='pg-card-'][data-fuaran-node-id$='-title'] {
+  margin-bottom: 0.75rem;
+}
+[data-fuaran-node-id^='pg-card-'][data-fuaran-node-id$='-title'] h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* ── the conversation ── */
+[data-fuaran-node-id='fl-chat'] > .fuaran-layout-stack {
+  gap: 0.5rem;
+}
+[data-fuaran-node-id='fl-transcript-empty'] {
+  color: #888;
+  font-style: italic;
+}
+[data-fuaran-node-id='fl-timeline'] > .fuaran-layout-stack {
+  gap: 0.4rem;
+}
+/* A transcript row: a tag over its content, a bar on the left in the row's
+   kind. */
+[data-fl-tl] {
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  border-left: 3px solid var(--fuaran-tone-subdued-border, #ccc);
+  background: var(--fuaran-tone-subdued-bg, #f6f6f6);
+  font-size: 0.8rem;
+}
+[data-fl-tl] > .fuaran-layout-stack {
+  gap: 0.2rem;
+}
+[data-fl-tl='user'] {
+  border-left-color: var(--fuaran-tone-brand-border, #99c);
+  background: var(--fuaran-tone-brand-bg, #eef);
+}
+[data-fl-tl='call'] {
+  border-left-color: var(--fuaran-tone-info-border, #9cc);
+}
+[data-fl-tl='emit'] {
+  border-left-color: var(--fuaran-tone-success-border, #9c9);
+}
+[data-fl-tl='tool'] {
+  border-left-color: var(--fuaran-tone-warning-border, #cc9);
+}
+[data-fl-tl='halt'] {
+  border-left-color: var(--fuaran-tone-default-border, #bbb);
+}
+[data-fl-tl-bad] {
+  border-left-color: var(--fuaran-tone-critical-border, #c99);
+  background: var(--fuaran-tone-critical-bg, #fee);
+}
+.fl-dark [data-fl-tl] {
+  background: var(--fl-surface);
+}
+[data-fl-tl='panel'],
+[data-fl-tl='ask'] {
+  padding: 0.4rem 0;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-tag'] {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--fl-muted);
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-body'] {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* A tool call: its result line opens on the call's input. */
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] > details {
+  background: none;
+  border: 0;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] .fuaran-disclosure-summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 400;
+  background: none;
+  padding: 0;
+  border: 0;
+  list-style: revert;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call']
+  .fuaran-disclosure-summary::-webkit-details-marker {
+  display: revert;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] .fuaran-disclosure-summary::after {
+  content: none;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-call'] .fuaran-disclosure-body {
+  padding: 0;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-input'] code {
+  font-family: inherit;
+}
+[data-fuaran-node-id^='fl-tl-'][data-fuaran-node-id$='-input'] pre {
+  margin: 0.3rem 0 0;
+  padding: 0.4rem;
+  font-family: var(--ds-font-mono);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-radius: 4px;
+  background: var(--fl-code-bg);
+  color: var(--fl-code-fg);
+}
+
+/* The prompt: the form's one field, as wide as its card; its own submit is
+   the Send button beside it, so the form's is not drawn. */
+[data-fuaran-node-id='fl-prompt'] .fuaran-form-submit {
+  display: none;
+}
+[data-fuaran-node-id='fl-prompt'] label,
+[data-fuaran-node-id='fl-prompt'] .fuaran-form-field-label {
+  font-size: 0.78rem;
+  color: var(--fl-muted);
+}
+[data-fuaran-node-id='fl-prompt'] textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 4rem;
+  padding: 0.5rem;
+  resize: vertical;
+}
+[data-fuaran-node-id='fl-send-row'] > .fuaran-layout-stack {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 /* ── the keyless scripted demo button (Phase 466) ── */
-.fl-demo-row {
-  display: flex;
+[data-fuaran-node-id='fl-demo'] {
+  align-self: flex-start;
   margin-top: 0.35rem;
 }
-.fl-demo {
+[data-fuaran-node-id='fl-demo'] > .fuaran-button {
   font: inherit;
   font-size: 0.82rem;
+  font-weight: 400;
   padding: 0.35rem 0.8rem;
   border-radius: 0.5rem;
   border: 1px dashed var(--fuaran-color-accent, #4c5bd4);
@@ -1184,43 +804,138 @@ body {
   color: var(--fuaran-color-accent, #4c5bd4);
   cursor: pointer;
 }
-.fl-demo:hover:not(:disabled) {
+[data-fuaran-node-id='fl-demo'] > .fuaran-button:hover:not(:disabled) {
   background: var(--fuaran-color-surface, #f5f5f8);
 }
-.fl-demo:disabled {
+[data-fuaran-node-id='fl-demo'] > .fuaran-button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-/* ════════════════════════════════════════════════════════════════════════════
-   Playground redesign (pg-) – branded topbar, a task-first two-pane workspace,
-   and progressive-disclosure tools. Appended last so `.pg-shell` wins the
-   cascade over the earlier `.fl-shell` layout rules on the shared root element.
-   ════════════════════════════════════════════════════════════════════════════ */
-
-.pg-shell {
-  /* Wider than the showcase's reading column on purpose: the playground is a
-     two-pane workspace (compose | preview), so it earns the extra width. The
-     intro hero stays capped (.pg-hero) for readable line length. */
-  max-width: 96rem;
-  margin: 0 auto;
-  padding: 1.25rem var(--ds-gutter, 1.5rem) 4rem;
+/* ── progressive-disclosure tools ── */
+[data-fuaran-node-id='pg-tools'] > .fuaran-layout-stack {
+  gap: 0.6rem;
+}
+[data-fuaran-node-id='pg-tools-title'] h2 {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fuaran-color-text-muted);
+  margin: 0.6rem 0 0.1rem;
+}
+[data-pg-tool] > details {
+  border: var(--ds-border);
+  border-radius: 0.75rem;
+  background: var(--fuaran-color-elevated);
+  overflow: hidden;
+}
+[data-pg-tool] > details > summary {
+  cursor: pointer;
+  padding: 0.7rem 1rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--fuaran-color-text);
+  list-style: none;
   display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  background: transparent;
+  align-items: center;
+  gap: 0.5rem;
+  border: 0;
+}
+[data-pg-tool] > details > summary::before {
+  content: '▸';
+  color: var(--fuaran-color-text-muted);
+  font-size: 0.8rem;
+}
+[data-pg-tool] > details[open] > summary::before {
+  content: '▾';
+}
+[data-pg-tool] > details > summary::after {
+  content: none;
+}
+[data-pg-tool] > details > summary:hover {
+  color: var(--ds-accent);
+}
+[data-pg-tool] > details > .fuaran-disclosure-body {
+  padding: 0 1rem 1rem;
 }
 
-/* ── branded topbar — the lockup + toggle now come from the shared brand
-      layer (app/brand/fuaran-brand.css); both entries read as one product. ── */
+/* The examples: a short line, then the examples by feature, as small pills. */
+[data-fuaran-node-id='pg-tool-examples-body'] > .fuaran-layout-stack {
+  gap: 0.75rem;
+}
+[data-fuaran-node-id='fl-gallery-intro'] {
+  font-size: 0.85rem;
+  color: #666;
+}
+.fl-dark [data-fuaran-node-id='fl-gallery-intro'] {
+  color: #aaa;
+}
+[data-fuaran-node-id^='fl-gallery-group-'] > .fuaran-layout-stack {
+  gap: 0.35rem;
+}
+[data-fuaran-node-id^='fl-gallery-feature-'] {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #777;
+}
+.fl-dark [data-fuaran-node-id^='fl-gallery-feature-'] {
+  color: #999;
+}
+[data-fuaran-node-id^='fl-gallery-buttons-'] > .fuaran-layout-stack {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+[data-fuaran-node-id^='fl-example-'] > .fuaran-button {
+  font: inherit;
+  font-size: 13.3333px;
+  font-weight: 400;
+  padding: 0.4rem 0.7rem;
+  cursor: pointer;
+  border: 1px solid var(--fuaran-tone-brand-border, #99c);
+  border-radius: 6px;
+  background: var(--fuaran-tone-brand-bg, #eef);
+  color: var(--fl-fg);
+}
+[data-fuaran-node-id='fl-share'] {
+  align-self: flex-start;
+}
+[data-fuaran-node-id='fl-share'] > .fuaran-button {
+  padding: 0.4rem 0.8rem;
+}
 
-/* ── project intro hero (mirrors the showcase landing) ── */
-.pg-hero {
-  /* Full-width like the showcase landing intro – no artificial narrow cap. The
-     text size/colour below is the shared "intro lede" treatment (both pages). */
+/* ── the Editor ── */
+[data-fuaran-node-id='fl-nav-loop'] > .fuaran-layout-stack {
+  gap: 0.75rem;
+}
+/* Phase 718 — the Navigator tool's link across to the showcase page that
+   explains the same walk on a canned tree, keyless. */
+[data-fuaran-node-id='pg-tool-crosslink'] {
+  margin: 0.8rem 0 0;
+  font-size: 0.8rem;
+}
+
+/* ── the audience window ── */
+[data-fuaran-node-id='fl-audience-banner'] {
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 1rem;
+  border-radius: 6px;
+  background: var(--fuaran-tone-critical-bg, #fdecea);
+  color: var(--fuaran-tone-critical-fg, #c0392b);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+/* ── project intro hero (mirrors the showcase landing) ──
+   Full-width like the showcase landing intro – no artificial narrow cap. The
+   text size/colour is the shared "intro lede" treatment (both pages). */
+[data-fuaran-node-id='pg-hero-block'] {
   margin-top: 0.25rem;
 }
-.pg-hero p {
+[data-fuaran-node-id='pg-hero-block'] p {
   color: var(--fuaran-color-text-muted);
   font-size: 1.02rem;
   margin: 0.2rem 0 0;
@@ -1241,7 +956,9 @@ body {
    the outlined control (`.fl-btn ghost` before), and the bare control the
    browser drew for the mic, the present and the pair buttons. */
 [data-fuaran-node-id='fl-pair-join'] > .fuaran-button,
-[data-fuaran-node-id='fl-status-stop'] > .fuaran-button {
+[data-fuaran-node-id='fl-status-stop'] > .fuaran-button,
+[data-fuaran-node-id='fl-clear'] > .fuaran-button,
+[data-fuaran-node-id='fl-stop'] > .fuaran-button {
   font: inherit;
   padding: 0.45rem 0.9rem;
   border: 1px solid var(--fl-border);
@@ -1251,6 +968,8 @@ body {
 }
 [data-fuaran-node-id='fl-pair-start'] > .fuaran-button,
 [data-fuaran-node-id='fl-present'] > .fuaran-button,
+[data-fuaran-node-id='fl-send'] > .fuaran-button,
+[data-fuaran-node-id='fl-share'] > .fuaran-button,
 [data-fuaran-node-id='fl-mic'] > .fuaran-button {
   padding: 0.5rem 1rem;
   border: 1px solid var(--fuaran-color-border);
@@ -1268,10 +987,22 @@ body {
 [data-fuaran-node-id='fl-present'] > .fuaran-button:disabled,
 [data-fuaran-node-id='fl-mic'] > .fuaran-button:disabled,
 [data-fuaran-node-id='fl-pair-join'] > .fuaran-button:disabled,
-[data-fuaran-node-id='fl-status-stop'] > .fuaran-button:disabled {
+[data-fuaran-node-id='fl-status-stop'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-send'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-share'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-clear'] > .fuaran-button:disabled,
+[data-fuaran-node-id='fl-stop'] > .fuaran-button:disabled {
   background: transparent;
   color: var(--fl-fg);
   opacity: 0.5;
+}
+/* A secondary button's outline is drawn on its wrapper; these draw their own. */
+[data-fuaran-node-id='fl-pair-start'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-pair-join'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-present'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-mic'].fuaran-appearance-outline,
+[data-fuaran-node-id='fl-status-stop'].fuaran-appearance-outline {
+  border: 0;
 }
 /* While live, the mic and the present button carry the critical tone, as
    their `-live` classes drew them. */
@@ -1326,37 +1057,18 @@ body {
 
 /* ── connect row (provider + key + BYOK badge) – beneath the intro, above the
       workspace. The key is a step before building, not brand chrome. ── */
-.pg-connect {
-  display: flex;
+[data-fuaran-node-id='pg-connect'] > .fuaran-layout-stack {
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
 }
-.pg-connect .fl-provider,
-.pg-connect .fl-model {
-  padding: 0.5rem 0.6rem;
-  border-radius: 0.5rem;
-  border: var(--ds-border);
-  background: var(--fuaran-color-elevated);
-  color: var(--fuaran-color-text);
+[data-fuaran-node-id='pg-byok-badge'] {
+  flex: none;
+  cursor: help;
 }
-.pg-connect .fl-key {
-  flex: 1 1 20rem;
-  min-width: 12rem;
-  padding: 0.5rem 0.7rem;
-  border-radius: 0.5rem;
-  border: var(--ds-border);
-  background: var(--fuaran-color-elevated);
-  color: var(--fuaran-color-text);
-}
-.pg-connect-note {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: 0.76rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.pg-byok-badge {
-  display: inline-flex;
+[data-fuaran-node-id='pg-byok-badge'] > .fuaran-layout-stack {
+  flex-direction: row;
   align-items: center;
   gap: 0.35rem;
   font-size: 0.72rem;
@@ -1370,114 +1082,161 @@ body {
   padding: 0.25rem 0.65rem;
   white-space: nowrap;
 }
+[data-fuaran-node-id='pg-connect'] .fuaran-tooltip {
+  font-size: 0.8rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+}
 @media (max-width: 640px) {
-  .pg-byok-text {
+  [data-fuaran-node-id='pg-byok-text'] {
     display: none;
   }
 }
-
-/* ── the task-first workspace ── */
-.pg-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 1.25rem;
-  align-items: start;
-}
-@media (max-width: 900px) {
-  .pg-workspace {
-    grid-template-columns: 1fr;
-  }
-}
-.pg-col {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-width: 0;
-}
-
-/* ── the left column's Conversation | Editor tabs (2026-07-30) ── */
-.pg-ws-tabs {
-  display: flex;
-  gap: 0.4rem;
-  /* Sit flush on the card below – the tabs read as part of it. */
-  margin-bottom: -0.6rem;
-}
-.pg-ws-tab {
-  position: relative;
-  font: inherit;
-  font-size: 0.95rem;
-  padding: 0.45rem 1.1rem;
-  border: 1px solid var(--fuaran-color-border, #dad2c0);
-  border-radius: 8px 8px 0 0;
-  background: transparent;
-  color: var(--fuaran-color-text-muted);
-  cursor: pointer;
-}
-.pg-ws-tab:hover {
-  color: var(--fuaran-color-text);
-}
-.pg-ws-tab-active {
-  background: var(--fuaran-color-panel);
-  color: var(--fuaran-color-text);
-  font-weight: 600;
-  border-bottom-color: var(--fuaran-color-panel);
-}
-.pg-ws-dot {
-  display: inline-block;
-  width: 0.45rem;
-  height: 0.45rem;
-  margin-left: 0.45rem;
-  border-radius: 50%;
-  background: var(--ds-accent);
-  vertical-align: middle;
-}
-
-/* ── progressive-disclosure tools ── */
-.pg-tools {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.pg-tools-title {
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--fuaran-color-text-muted);
-  margin: 0.6rem 0 0.1rem;
-}
-.pg-tool {
-  border: var(--ds-border);
-  border-radius: 0.75rem;
-  background: var(--fuaran-color-elevated);
+/* The model picker: its name is for a screen reader; the options say it. */
+[data-fuaran-node-id='fl-provider'] .fuaran-select-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-.pg-tool > summary {
-  cursor: pointer;
-  padding: 0.7rem 1rem;
-  font-weight: 600;
-  font-size: 0.95rem;
+[data-fuaran-node-id='fl-provider'] select {
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.5rem;
+  border: var(--ds-border);
+  background: var(--fuaran-color-elevated);
   color: var(--fuaran-color-text);
-  list-style: none;
+  font: inherit;
+  font-size: 13.3333px;
+}
+/* The key field is the page's own control in a slot of its own. */
+[data-fuaran-node-id='fl-key'] {
+  flex: 1 1 20rem;
+  min-width: 12rem;
+}
+.fl-key {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.5rem;
+  border: var(--ds-border);
+  background: var(--fuaran-color-elevated);
+  color: var(--fuaran-color-text);
+}
+[data-fuaran-node-id='pg-connect-why'],
+[data-fuaran-node-id='pg-connect-tuned'] {
+  flex-basis: 100%;
+  font-size: 0.76rem;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+[data-fuaran-node-id='pg-connect-why'] .fuaran-markdown,
+[data-fuaran-node-id='pg-connect-tuned'] .fuaran-markdown,
+[data-fuaran-node-id='pg-connect-why'] p,
+[data-fuaran-node-id='pg-connect-tuned'] p {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+}
+/* One paragraph: the text, the link and the tail run on as one line. */
+[data-fuaran-node-id='pg-connect-tuned'] > .fuaran-layout-stack {
+  display: block;
+}
+[data-fuaran-node-id='pg-connect-tuned'] > .fuaran-layout-stack > *,
+[data-fuaran-node-id='pg-connect-tuned'] > .fuaran-layout-stack > * > *,
+[data-fuaran-node-id='pg-connect-tuned'] .fuaran-markdown,
+[data-fuaran-node-id='pg-connect-tuned'] p {
+  display: inline;
+}
+[data-fuaran-node-id='pg-connect-eval'] {
+  margin-left: 0.22em;
+}
+[data-fuaran-node-id='pg-connect-eval'] a {
+  color: var(--fuaran-tone-brand-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── BYOK trust + spend panel (Phase 115) ── */
+[data-fuaran-node-id='fl-trust'] > details {
+  margin: 0;
+  border: 1px solid var(--fuaran-tone-default-border, #ddd);
+  border-radius: 8px;
+  background: var(--fuaran-tone-subdued-bg, #f6f6f6);
+  font-size: 0.85rem;
+}
+.fl-dark [data-fuaran-node-id='fl-trust'] > details {
+  background: var(--fl-surface);
+  border-color: var(--fl-border);
+}
+[data-fuaran-node-id='fl-trust'] > details > summary {
+  font-size: inherit;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+  font-weight: 600;
+  /* The browser's own disclosure triangle, before the text, as it was. */
+  list-style: revert;
+}
+[data-fuaran-node-id='fl-trust'] > details > summary::-webkit-details-marker {
+  display: revert;
+}
+[data-fuaran-node-id='fl-trust'] > details > summary::after {
+  content: none;
+}
+[data-fuaran-node-id='fl-trust'] .fuaran-layout-disclosure > .fuaran-disclosure-summary,
+[data-fuaran-node-id='fl-trust'] .fuaran-layout-disclosure[open] > .fuaran-disclosure-summary {
+  border-bottom: 0;
+}
+[data-fuaran-node-id='fl-trust'] .fuaran-disclosure-body {
+  padding: 0 0.75rem 0.75rem;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex-direction: column;
+  gap: 0.25rem;
 }
-.pg-tool > summary::-webkit-details-marker {
-  display: none;
+[data-fuaran-node-id='fl-trust'] .fuaran-disclosure-body > .fuaran-node,
+[data-fuaran-node-id='fl-trust'] .fuaran-list-item {
+  margin: 0;
 }
-.pg-tool > summary::before {
-  content: '▸';
+[data-fuaran-node-id$='-title'][data-fuaran-node-id^='fl-trust-'] h3 {
+  margin: 0.5rem 0 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
   color: var(--fuaran-color-text-muted);
-  font-size: 0.8rem;
 }
-.pg-tool[open] > summary::before {
-  content: '▾';
+[data-fuaran-node-id='fl-trust-where'] ul,
+[data-fuaran-node-id='fl-trust-cost'] ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
-.pg-tool > summary:hover {
-  color: var(--ds-accent);
+[data-fuaran-node-id='fl-trust-note'] {
+  padding-top: 0.4rem;
+  color: var(--fuaran-color-text-muted);
+  font-style: italic;
 }
-.pg-tool-body {
-  padding: 0 1rem 1rem;
+[data-fuaran-node-id='fl-trust-link'] {
+  align-self: flex-start;
+  padding-top: 0.4rem;
+}
+[data-fuaran-node-id='fl-trust-link'] a {
+  color: var(--fuaran-tone-brand-fg, #339);
+}
+
+/* The error line. */
+[data-fuaran-node-id='fl-error'] {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border-radius: 6px;
+  background: var(--fuaran-tone-critical-bg, #fee);
+  color: var(--fuaran-tone-critical-fg, #900);
+  font-size: 0.85rem;
+  border: 1px solid currentColor;
 }
 
 /* ─── Navigator — tree cursor + rendered-node highlight (Phase 710) ────────── */
@@ -1614,12 +1373,6 @@ body {
    visual language inside one tab would make the loop look like a separate
    feature rather than the same one continuing. */
 
-.fl-nav-loop {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
 [data-fl-rf] {
   border-top: 1px solid var(--ds-rule, rgba(128, 128, 128, 0.3));
   padding-top: 0.75rem;
@@ -1657,10 +1410,6 @@ body {
 
 /* Phase 718 — the Navigator tool's link across to the showcase page that
    explains the same walk on a canned tree, keyless. */
-.pg-tool-crosslink {
-  margin: 0.8rem 0 0;
-  font-size: 0.8rem;
-}
 
 /* ── Run mode (Phase 761) ────────────────────────────────────────────────────
    The preview's Inspect ⇄ Run switch and the three surfaces Run adds: the

@@ -93,9 +93,9 @@ async function shoot(page: Page, info: TestInfo, name: string): Promise<void> {
   await setTheme(page, wasDark);
 }
 
-/** The pane a level-2 heading titles: the heading's own container. */
+/** The pane a level-2 heading titles: the section the heading heads. */
 const paneOf = (page: Page, heading: string): Locator =>
-  page.getByRole('heading', { name: heading, exact: true }).locator('xpath=..');
+  page.getByRole('heading', { name: heading, exact: true }).locator('xpath=ancestor::section[1]');
 
 /** A "More tools" disclosure, by its summary text. */
 const tool = (page: Page, summary: RegExp): Locator =>
@@ -288,6 +288,79 @@ test('the keyless demo runs to its end: transcript, the ask answered, the panels
   expect(errors).toEqual([]);
 });
 
+/** How far a list's scrolling ancestor sits from its end, and from its top. */
+const scrollOf = (list: Locator): Promise<{ fromEnd: number; fromTop: number; overflow: number }> =>
+  list.evaluate((e) => {
+    let a: HTMLElement | null = e as HTMLElement;
+    while (a && !/auto|scroll/.test(getComputedStyle(a).overflowY)) a = a.parentElement;
+    if (!a) return { fromEnd: 0, fromTop: 0, overflow: 0 };
+    return {
+      fromEnd: a.scrollHeight - a.scrollTop - a.clientHeight,
+      fromTop: a.scrollTop,
+      overflow: a.scrollHeight - a.clientHeight,
+    };
+  });
+
+/** Where an element's middle sits, top to bottom. */
+const middle = async (element: Locator): Promise<number> => {
+  const box = (await element.boundingBox())!;
+  return box.y + box.height / 2;
+};
+
+test('the transcript follows its newest row, and leaves a reader who scrolled up where they are', async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  const errors = watch(page);
+  await page.goto('/index.html');
+  await page.getByRole('button', { name: /Watch a scripted agent/ }).click();
+  const transcript = page.getByRole('list').filter({
+    has: page.getByRole('listitem').filter({ hasText: 'Audit the sample dashboard design' }),
+  });
+  const ask = page.getByRole('listitem').filter({ hasText: 'The agent asks – typed answer' });
+  const send = ask.getByRole('button', { name: 'Send typed answer' });
+  await expect(send).toBeVisible({ timeout: 60_000 });
+  // The rows streamed in untouched: the newest, the question, is in view.
+  expect((await scrollOf(transcript)).overflow).toBeGreaterThan(100);
+  await expect.poll(async () => (await scrollOf(transcript)).fromEnd).toBeLessThanOrEqual(24);
+
+  // The reader scrolls up to read, and answers from the keyboard.
+  await transcript.hover();
+  await page.mouse.wheel(0, -100_000);
+  await expect.poll(async () => (await scrollOf(transcript)).fromTop).toBe(0);
+  await send.evaluate((b) => (b as HTMLElement).focus({ preventScroll: true }));
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Loop complete – the model is satisfied.')).toBeAttached({
+    timeout: 60_000,
+  });
+  // The rows the answer brought did not move the reader.
+  expect((await scrollOf(transcript)).fromTop).toBe(0);
+  await shoot(page, info, '04a-transcript-left-alone');
+
+  // Back at the end, the transcript is the reader's to follow again.
+  await page.mouse.wheel(0, 100_000);
+  await expect.poll(async () => (await scrollOf(transcript)).fromEnd).toBeLessThanOrEqual(24);
+  expect(errors).toEqual([]);
+});
+
+test('the prompt fits its card, and the send row is one line', async ({ page }, info) => {
+  const errors = watch(page);
+  await page.goto('/index.html');
+  const prompt = page.getByRole('textbox', { name: /Describe a UI to build/ });
+  const card = page.getByRole('heading', { name: 'Conversation', exact: true });
+  expect(await rightEdge(prompt)).toBeLessThanOrEqual((await rightEdge(card)) + 0.5);
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  const clear = page.getByRole('button', { name: 'Clear', exact: true });
+  expect(Math.abs((await middle(send)) - (await middle(clear)))).toBeLessThanOrEqual(1.5);
+  // The mic shows only where the browser can listen.
+  const speak = page.getByRole('button', { name: /Speak/ });
+  if ((await speak.count()) > 0) {
+    expect(Math.abs((await middle(speak)) - (await middle(send)))).toBeLessThanOrEqual(1.5);
+  }
+  await shoot(page, info, '04b-prompt');
+  expect(errors).toEqual([]);
+});
+
 test('loading an example renders it, and every Source tab shows it as text', async ({
   page,
 }, info) => {
@@ -319,7 +392,12 @@ test('loading an example renders it, and every Source tab shows it as text', asy
     );
     const panel = page.getByRole('tabpanel', { name, exact: true });
     await expect(panel).toContainText('ex-toggle');
-    await expect(panel).toContainText(/lines \d+–\d+/);
+    // Before a walk the card says how to start one, rather than naming the
+    // whole text's line range.
+    await expect(panel).toContainText(
+      'walk the tree in the Editor to highlight the matching construct here',
+    );
+    await expect(panel).not.toContainText(/lines? \d+/);
   }
   await shoot(page, info, '06-source-swift');
   await noOverflow(page, 'source tabs');
@@ -335,6 +413,8 @@ test('the Editor walks the tree, applies one edit and undoes it', async ({ page 
   await expect(page.getByText(/node 1 of \d+/)).toBeVisible();
   await page.getByRole('button', { name: '▾ Next' }).click();
   await expect(page.getByText(/node 2 of \d+/)).toBeVisible();
+  // A walk below the root names where the construct sits in the Source card.
+  await expect(page.getByRole('tabpanel', { name: 'Wire JSON' })).toContainText(/lines? \d+/);
   await page.getByRole('button', { name: '▴ Previous' }).click();
   await expect(page.getByText(/node 1 of \d+/)).toBeVisible();
   const heading = page.getByRole('textbox', { name: 'Heading', exact: true });

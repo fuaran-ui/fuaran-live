@@ -9,7 +9,7 @@
 //   • the refine loop beneath the Editor, after a refinement came back, so its
 //     comparison readout is showing (`Refine.view`),
 //   • the host-fidelity preview inside its collapsed "More tools" disclosure
-//     (`Disclosure.ToolDetails`, as the page builds it).
+//     (`Disclosure.view`, as the page builds it).
 //
 // and COUNTS the work underneath them, by wrapping the functions that do it:
 // canonical-wire encodes (`CanonicalJson.encodeNode`), source projections
@@ -131,9 +131,11 @@ async function harness() {
   session = ingest(session, tree('Q3 revenue (re-emitted)'));
 
   const active = P.targets.head[0];
-  const CountedHostPreview = (props: { tree: unknown }) => {
+  // The tool's body is a thunk the disclosure calls only while it is open;
+  // each call builds the host preview once.
+  const hostPreviewBody = (s: any) => () => {
     counts.hostPreview++;
-    return draw(HP.view(HP.init, props.tree));
+    return FsList.singleton(HP.view(HP.init, s.Tree));
   };
 
   // One page render, composed as `App.view` composes these three surfaces.
@@ -144,11 +146,9 @@ async function harness() {
         null,
         draw(PS.view(Sess.canonicalWire(s), active, FsList.empty())),
         draw(R.view(R.init, s, baseline, false, true)),
-        createElement(D.ToolDetails, {
-          title: 'Host fidelity',
-          isOpen: toolOpen,
-          body: () => createElement(CountedHostPreview, { tree: s.Tree }),
-        }),
+        draw(
+          D.view('pg-tool-host', 'Host fidelity', toolOpen, hostPreviewBody(s), () => undefined),
+        ),
       ),
     );
 
@@ -203,11 +203,11 @@ describe('a prompt keystroke recomputes nothing the tree did not change', () => 
     reset();
     const collapsed = h.render(h.session, false);
     expect(counts.hostPreview).toBe(0);
-    expect(collapsed).not.toContain('pg-tool-body');
+    expect(collapsed).not.toContain('pg-tool-host-body');
 
     const open = h.render(h.session, true);
     expect(counts.hostPreview).toBe(1);
-    expect(open).toContain('pg-tool-body');
+    expect(open).toContain('pg-tool-host-body');
     expect(open).toMatch(/<details[^>]*open/);
   }, 120_000);
 });

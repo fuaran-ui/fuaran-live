@@ -1,16 +1,16 @@
 module Fuaran.Live.Disclosure
 
 // ============================================================================
-//  The "More tools" disclosures — a `<details>` whose body exists only while it
+//  The "More tools" disclosures — a disclosure whose body exists only while it
 //  is open (Phase 2047), with its open flag in the page model (Phase 2078).
 //
 //  The playground re-renders on every prompt keystroke, every second of a run's
 //  tick and every streamed emission. A tool panel rendered as a plain child of a
-//  collapsed `<details>` is invisible but still RENDERED on each of those — the
+//  collapsed disclosure is invisible but still RENDERED on each of those — the
 //  host-fidelity preview is a second full render of the tree — so the collapsed
 //  panels cost as much per keystroke as open ones. Here the body is a thunk, and
 //  it is called only while the disclosure is open: a collapsed tool costs one
-//  `<summary>`.
+//  summary.
 //
 //  Whether a tool is open is page state: `Model` records the visitor's explicit
 //  toggles, each keyed with the default it overrode. A tool whose default
@@ -18,17 +18,13 @@ module Fuaran.Live.Disclosure
 //  until the visitor toggles it again, which is how the element behaved when
 //  the browser held the flag and the page withdrew the `open` attribute.
 //
-//  The element is still React: the tool bodies it holds are React views until
-//  the page's own views are `Node` trees, and a `Node` disclosure cannot hold a
-//  React child without a second rendering route. It holds no state of its own.
-//
 //  This lives in its own module rather than in `App.fs` because `App.js` boots
 //  the page when it is imported, so nothing in it can be exercised headlessly;
-//  `test/keystrokeRecompute.test.ts` renders the element directly.
+//  `test/keystrokeRecompute.test.ts` draws the view directly.
 // ============================================================================
 
-open Fable.Core.JsInterop
-open Feliz
+open Fuaran.UI
+open Fuaran.UI.Types
 
 /// The visitor's explicit toggles: tool id → (the default it overrode, open).
 type Model = Map<string, bool * bool>
@@ -54,34 +50,31 @@ let update (msg: Msg) (model: Model) : Model =
     else
       Map.add id (byDefault, value) model
 
-/// Whether the element that raised `ev` is an open `<details>`.
-let private isOpenTarget (ev: Browser.Types.Event) : bool =
-  let target = ev.currentTarget
-  not (isNull target) && (target?``open``: bool) = true
-
-/// A collapsible tool panel, drawn open exactly when `isOpen` says so. `body` is
-/// called only while it is open; `onToggle` hears every change of the element's
-/// own `open` attribute, whether a click or a withdrawn default made it.
-let ToolDetails
-  (props:
-    {| title: string
-       isOpen: bool
-       body: unit -> ReactElement
-       onToggle: bool -> unit |})
-  : ReactElement =
-  Html.details
-    [ prop.className "pg-tool"
-      if props.isOpen then
-        prop.custom ("open", true)
-      prop.custom (
-        "onToggle",
-        (fun (ev: Browser.Types.Event) ->
-          let now = isOpenTarget ev
-
-          if now <> props.isOpen then
-            props.onToggle now)
-      )
-      prop.children
-        [ Html.summary [ prop.text props.title ]
-          if props.isOpen then
-            Html.div [ prop.className "pg-tool-body"; prop.children [ props.body () ] ] ] ]
+/// A collapsible tool panel `id`, drawn open exactly when `isOpen` says so.
+/// `body` is called only while it is open, and its nodes sit in a box named
+/// `<id>-body`; `onToggle` hears every change of the element's own `open`
+/// attribute, whether a click or a withdrawn default made it.
+let view
+  (id: string)
+  (title: string)
+  (isOpen: bool)
+  (body: unit -> Node<'msg> list)
+  (onToggle: bool -> 'msg)
+  : Node<'msg> =
+  Fuaran.disclosure
+    id
+    { Defaults.disclosure<'msg> with
+        Heading = TextSource.Literal title
+        Open = Binding.Static(Some isOpen)
+        OnToggle = Some(fun now -> Action.dispatch (onToggle now))
+        Children =
+          if isOpen then
+            [ Fuaran.box
+                (id + "-body")
+                { Defaults.box with
+                    Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                    Children = body () } ]
+          else
+            [] }
+  // The tools are one family: the page styles them by this mark.
+  |> Node.withExtraAttribute "data-pg-tool" "true"

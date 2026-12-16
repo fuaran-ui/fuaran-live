@@ -287,10 +287,10 @@ let private providerFor (id: string) : IAIProvider = Map.find id providersById
 let private effects = Byok.browserEffectPorts
 
 // The self-debug loop's preview-DOM reader (browser-only – getBoundingClientRect
-// over the `.fl-preview` pane) + the polled abort flag the Stop button sets. The
+// over the drawn session tree, the scope the Navigator highlights in) + the polled abort flag the Stop button sets. The
 // loop depends only on the `DomReader` interface + the flag getter, so the same
 // loop runs headlessly in tests against `Agent.nullDomReader` + a never-abort flag.
-let private domReader = Agent.createBrowserDomReader ".fl-preview"
+let private domReader = Agent.createBrowserDomReader Navigator.previewScope
 let private agentAbort = ref false
 
 // The in-flight elicitation's continuation (Phase 465 §18): the loop suspends
@@ -413,7 +413,8 @@ let private showcaseHref: string =
 [<Emit("(function(u){try{var p=new URL(u);return (p.protocol==='https:'||p.protocol==='http:')?p.hostname:null;}catch(e){return null;}})($0)")>]
 let private absoluteHost (url: string) : string option = jsNative
 
-/// Where the PAGE's own trees may link (Phase 2078): the docs site, and the
+/// Where the PAGE's own trees may link (Phase 2078): the docs site, this
+/// repository's SECURITY.md on its forge, and the
 /// gallery's origin when the build names one, for hyperlinks only — exactly the
 /// allowance the gallery's shell makes for the docs site and the playground.
 /// Every other destination stays refused. A model's tree never reads this:
@@ -424,7 +425,8 @@ let private pageEgress: Sanitize.EgressPolicy =
   let link host policy =
     Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost host) [ Sanitize.EgressClass.Hyperlink ] policy
 
-  let docs = Sanitize.denyNonLocalEgress |> link "fuaran-ui.io"
+  // The trust panel's threat model is the repository's SECURITY.md.
+  let docs = Sanitize.denyNonLocalEgress |> link "fuaran-ui.io" |> link "github.com"
 
   match absoluteHost showcaseHref with
   | Some host -> link host docs
@@ -715,7 +717,9 @@ let private initial () : Model * Cmd<Msg> =
   Cmd.batch
     [ copyEnhanceCmd
       mathEnhanceCmd
-      Cmd.ofEffect (fun _ -> Interop.applyDarkClass (Brand.initialDark ())) ]
+      Cmd.ofEffect (fun _ ->
+        let dark = Brand.initialDark ()
+        ThemeMount.applyTheme dark (Brand.theme dark)) ]
 
 /// The first model, with the resources it already lists running (an audience
 /// window's subscription, a join link's answerer).
@@ -758,7 +762,7 @@ let rec private update (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     { model with Dark = dark },
     Cmd.ofEffect (fun _ ->
       Brand.persistDark dark
-      Interop.applyDarkClass dark)
+      ThemeMount.applyTheme dark (Brand.theme dark))
   | VoicePane msg ->
     let voice, steps = Voice.update msg model.Voice
 
@@ -1258,14 +1262,12 @@ and private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
 
   started, Cmd.batch [ agentCmd; statsCmd ]
 
-// The chrome header is now the branded `topbar` (Feliz) defined near the view –
-// brand mark + BYOK badge + provider/key controls + theme toggle.
 
 // A short project intro rendered as a Fuaran tree (exhibit zero – the playground
 // chrome is Fuaran too). Mirrors the showcase landing's intro so a visitor who
 // lands straight on the playground gets the same framing + the nine-host claim,
 // plus a door across to the showcase (the reciprocal of the showcase's door here).
-let private heroIntro: Node<unit> =
+let private heroIntro: Node<Msg> =
   Fuaran.dashboard
     "pg-hero-block"
     { Defaults.dashboard with
@@ -1288,22 +1290,54 @@ let private heroIntro: Node<unit> =
               "pg-hero-docs"
               "Building something? **[Read the docs →](https://fuaran-ui.io)** – the language guide, wire-format specification, and per-host get-started tracks." ] }
 
-// ─── panes (Feliz, dispatching Msg; preview uses the F# renderer) ─────────────
+// ─── panes (Node views, dispatching Msg; a model's tree is drawn apart) ─────
 
-let private paneCard (title: string) (body: ReactElement) : ReactElement =
-  Html.div
-    [ prop.className "fl-card"
-      prop.children [ Html.h2 [ prop.className "fl-card-heading"; prop.text title ]; body ] ]
+/// A workspace card: a titled section of the page. The title is the section's
+/// level-2 heading, which also names it.
+let private paneCard (id: string) (title: string) (body: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    id
+    { Defaults.box with
+        Role = BoxRole.Section
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children =
+          Fuaran.heading
+            (id + "-title")
+            { Level = 2
+              Text = TextSource.Literal title }
+          :: body }
+  |> UiNode.withExtraAttribute "data-pg-card" "true"
 
 // ─── the unified conversation pane (the streamed self-debug loop) ─────────────
 
-let private tlRow (key: int) (cls: string) (tag: string) (body: string) : ReactElement =
-  Html.li
-    [ prop.key key
-      prop.className cls
-      prop.children
-        [ Html.span [ prop.className "fl-tl-tag"; prop.text tag ]
-          Html.span [ prop.className "fl-tl-body"; prop.text body ] ] ]
+/// One transcript row: its kind (the page styles each), whether it went wrong,
+/// and its content. The row's id is the entry's ordinal, so a row keeps its
+/// place as later rows arrive.
+let private tlRow (key: int) (kind: string) (bad: bool) (children: Node<Msg> list) : Node<Msg> =
+  Fuaran.box
+    (sprintf "fl-tl-%d" key)
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children = children }
+  |> UiNode.withAccessibility (
+    Some
+      { Defaults.Accessibility.empty with
+          Role = Some(Fuaran.UI.HostPrelude.AriaRole.Custom "listitem") }
+  )
+  |> UiNode.withExtraAttribute "data-fl-tl" kind
+  |> (if bad then
+        UiNode.withExtraAttribute "data-fl-tl-bad" "true"
+      else
+        id)
+
+/// A row of a tag and a line of text.
+let private tlText (key: int) (kind: string) (bad: bool) (tag: string) (body: string) : Node<Msg> =
+  tlRow
+    key
+    kind
+    bad
+    [ Fuaran.text (sprintf "fl-tl-%d-tag" key) tag
+      Fuaran.text (sprintf "fl-tl-%d-body" key) body ]
 
 // ─── live panel rows (Phase 466) ─────────────────────────────────────────────
 //
@@ -1526,72 +1560,60 @@ let private timelineEntryView
   (panels: Panels.PanelStore)
   (checks: Map<string, Panels.VerifyReport>)
   (asks: Map<string, Ask.AskRecord>)
-  (dispatch: Msg -> unit)
   (entry: Agent.TimelineEntry)
-  : ReactElement =
+  : Node<Msg> =
   let key = Agent.entryOrd entry
 
   match entry with
-  | Agent.TimelineEntry.UserPrompt(_, text) -> tlRow key "fl-tl fl-tl-user" "you" text
+  | Agent.TimelineEntry.UserPrompt(_, text) -> tlText key "user" false "you" text
   | Agent.TimelineEntry.ModelCall(_, iteration, usage) ->
     let body =
       match usage with
       | Some u -> sprintf "%d in / %d out tokens" u.InputTokens u.OutputTokens
       | None -> "model responded"
 
-    tlRow key "fl-tl fl-tl-call" (sprintf "call #%d" iteration) body
-  | Agent.TimelineEntry.ModelText(_, text) -> tlRow key "fl-tl fl-tl-text" "says" text
+    tlText key "call" false (sprintf "call #%d" iteration) body
+  | Agent.TimelineEntry.ModelText(_, text) -> tlText key "text" false "says" text
   | Agent.TimelineEntry.Emission(_, mode, ok, summary) ->
+    tlText key "emit" (not ok) (if ok then "emit " + mode else "emit failed") summary
+  | Agent.TimelineEntry.ToolCall(_, name, input, resultSummary, ok) ->
     tlRow
       key
-      (if ok then
-         "fl-tl fl-tl-emit"
-       else
-         "fl-tl fl-tl-emit fl-tl-bad")
-      (if ok then "emit " + mode else "emit failed")
-      summary
-  | Agent.TimelineEntry.ToolCall(_, name, input, resultSummary, ok) ->
-    Html.li
-      [ prop.key key
-        prop.className (
-          if ok then
-            "fl-tl fl-tl-tool"
-          else
-            "fl-tl fl-tl-tool fl-tl-bad"
-        )
-        prop.children
-          [ Html.span [ prop.className "fl-tl-tag"; prop.text ("🔧 " + name) ]
-            Html.details
-              [ prop.className "fl-tl-details"
-                prop.children
-                  [ Html.summary [ prop.text resultSummary ]
-                    Html.pre [ prop.className "fl-code"; prop.text (Agent.jsonPretty input) ] ] ] ] ]
+      "tool"
+      (not ok)
+      [ Fuaran.text (sprintf "fl-tl-%d-tag" key) ("🔧 " + name)
+        // The browser holds the call's open flag: nothing on the page reads it.
+        Fuaran.disclosure
+          (sprintf "fl-tl-%d-call" key)
+          { Defaults.disclosure<Msg> with
+              Open = Binding.Static None
+              Heading = TextSource.Literal resultSummary
+              Children =
+                [ Fuaran.codeBlockSpec
+                    (sprintf "fl-tl-%d-input" key)
+                    { Defaults.codeBlock with
+                        Language = "json"
+                        Code = Agent.jsonPretty input
+                        // The call's input is read here, not taken away.
+                        Copyable = false } ] } ]
   | Agent.TimelineEntry.PanelEmission(_, panelId, mode, ok, isNew, summary) ->
     if not ok then
-      tlRow key "fl-tl fl-tl-emit fl-tl-bad" "panel failed" summary
+      tlText key "emit" true "panel failed" summary
     elif isNew then
       // The panel's first appearance mounts its LIVE row here: rendered from
       // the panel store, so every later op updates it in this same spot.
       match Map.tryFind panelId panels.Panels with
-      | Some panel ->
-        Html.li
-          [ prop.key key
-            prop.className "fl-tl fl-tl-panel"
-            prop.children [ panelRow panel (Map.tryFind panelId checks) |> drawNode dispatch ] ]
-      | None -> tlRow key "fl-tl fl-tl-emit" ("panel " + panelId) summary
+      | Some panel -> tlRow key "panel" false [ panelRow panel (Map.tryFind panelId checks) ]
+      | None -> tlText key "emit" false ("panel " + panelId) summary
     else
-      tlRow key "fl-tl fl-tl-emit" ("panel " + mode) summary
+      tlText key "emit" false ("panel " + mode) summary
   | Agent.TimelineEntry.Ask(_, elicitationId, summary) ->
     // The ask's LIVE row mounts here (Phase 465 §18): the decoded question
     // tree rendered in its own state scope, with the host's answer gate –
     // exactly as a panel's first appearance mounts its live row.
     match Map.tryFind elicitationId asks with
-    | Some record ->
-      Html.li
-        [ prop.key key
-          prop.className "fl-tl fl-tl-ask"
-          prop.children [ askRow record |> drawNode dispatch ] ]
-    | None -> tlRow key "fl-tl fl-tl-ask" "ask" summary
+    | Some record -> tlRow key "ask" false [ askRow record ]
+    | None -> tlText key "ask" false "ask" summary
   | Agent.TimelineEntry.Halt(_, reason, detail) ->
     let body =
       Agent.haltLabel reason
@@ -1599,105 +1621,107 @@ let private timelineEntryView
          | Some d -> " (" + d + ")"
          | None -> "")
 
-    tlRow key "fl-tl fl-tl-halt" "halt" body
+    tlText key "halt" false "halt" body
 
-let private transcriptView (model: Model) (dispatch: Msg -> unit) : ReactElement =
+/// The transcript follows the conversation: the renderer's follow-the-end
+/// scroll area keeps the newest row in view after every frame — unless the
+/// reader has scrolled up to read, when it stays put until they return to the
+/// end.
+let private transcriptView (model: Model) : Node<Msg> =
   if List.isEmpty model.AgentTimeline then
-    Html.div
-      [ prop.className "fl-empty"
-        prop.text
-          "Send a prompt – the model emits a UI, then inspects what actually rendered and repairs it. The conversation, tool calls, emissions, live panels, and typed questions stream here." ]
+    Fuaran.text
+      "fl-transcript-empty"
+      "Send a prompt – the model emits a UI, then inspects what actually rendered and repairs it. The conversation, tool calls, emissions, live panels, and typed questions stream here."
   else
-    Html.ol
-      [ prop.className "fl-timeline"
-        prop.children
-          [ for entry in model.AgentTimeline ->
-              timelineEntryView model.Panels model.PanelChecks model.Asks dispatch entry ] ]
+    Fuaran.scrollArea
+      "fl-transcript"
+      { Orientation = ScrollOrientation.Vertical
+        MaxHeight = Some 288
+        MaxWidth = None
+        FollowEnd = true
+        Children =
+          [ Fuaran.box
+              "fl-timeline"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                  Children =
+                    [ for entry in model.AgentTimeline ->
+                        timelineEntryView model.Panels model.PanelChecks model.Asks entry ] }
+            |> UiNode.withAccessibility (
+              Some
+                { Defaults.Accessibility.empty with
+                    Role = Some(Fuaran.UI.HostPrelude.AriaRole.Custom "list") }
+            ) ] }
 
-// The transcript follows the conversation: whenever the timeline changes, the
-// scroll container snaps to the newest row – unless the user has scrolled up
-// to read, in which case it stays put until they return near the bottom.
-[<ReactComponent>]
-let private TranscriptPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  let container = React.useElementRef ()
-  // True while the user is at (or near) the bottom – only then follow new rows.
-  let pinned = React.useRef true
-
-  React.useEffect (
-    (fun () ->
-      match container.current with
-      | Some el when pinned.current -> el.scrollTop <- el.scrollHeight
-      | _ -> ()),
-    [| box model.AgentTimeline |]
-  )
-
-  Html.div
-    [ prop.className "fl-transcript"
-      prop.ref container
-      prop.onScroll (fun _ ->
-        match container.current with
-        | Some el -> pinned.current <- el.scrollHeight - el.scrollTop - el.clientHeight < 48.0
-        | None -> ())
-      prop.children [ transcriptView model dispatch ] ]
-
-let private conversationPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
+let private conversationPane (model: Model) : Node<Msg> list =
   let conversationEmpty =
     Option.isNone model.Session.Tree && List.isEmpty model.AgentTimeline
 
-  Html.div
-    [ prop.className "fl-chat"
-      prop.children
-        [ RunStats.statusBar model.AgentRunning model.Model model.Stats
-          |> drawNode (Stats >> dispatch)
-          TranscriptPane model dispatch
-          Html.textarea
-            [ prop.className "fl-prompt"
-              prop.value model.Prompt
-              prop.placeholder "Describe a UI to build (or an edit to make)…"
-              prop.disabled model.AgentRunning
-              prop.onChange (fun (v: string) -> dispatch (SetPrompt v)) ]
-          Html.div
-            [ prop.className "fl-send-row"
-              prop.children
-                [ Html.button
-                    [ prop.className "fl-send"
-                      prop.disabled (model.AgentRunning || not model.KeyPresent)
-                      prop.text (if model.AgentRunning then "Running…" else "Send")
-                      prop.onClick (fun _ -> dispatch Send) ]
-                  // Client-only voice input (Phase 401) – shown only where the
-                  // browser supports it.
-                  match Voice.micButton model.Prompt model.AgentRunning model.Voice with
-                  | Some mic -> drawNode (VoicePane >> dispatch) mic
-                  | None -> Html.none
-                  Html.button
-                    [ prop.className "fl-btn ghost"
-                      prop.disabled (model.AgentRunning || conversationEmpty)
-                      prop.title
-                        "Clear the conversation, the emitted UI, and the counters – start fresh. Your key and settings stay."
-                      prop.text "Clear"
-                      prop.onClick (fun _ -> dispatch ClearConversation) ]
-                  (if model.AgentRunning then
-                     Html.button
-                       [ prop.className "fl-btn ghost"
-                         prop.text "◼ Stop"
-                         prop.onClick (fun _ -> dispatch StopAgent) ]
-                   else
-                     Html.none) ] ]
-          (match Voice.note model.Voice with
-           | Some note -> drawNode (VoicePane >> dispatch) note
-           | None -> Html.none)
-          // The keyless panel-turns demo (Phase 466): a scripted agent drives
-          // the real loop, streaming live panels into this transcript.
-          Html.div
-            [ prop.className "fl-demo-row"
-              prop.children
-                [ Html.button
-                    [ prop.className "fl-demo"
-                      prop.disabled model.AgentRunning
-                      prop.title
-                        "A canned script drives the real agent loop – no key, no network – so you can watch panel turns stream: a live progress panel, a findings table growing row by row, a reach-back to an earlier panel by id, and a typed question you answer through a validated contract."
-                      prop.text "▶ Watch a scripted agent stream live panels & ask you a typed question – no key needed"
-                      prop.onClick (fun _ -> dispatch DemoSend) ] ] ] ] ]
+  let ghost (id: string) (label: string) (disabled: bool) (msg: Msg) =
+    Fuaran.button
+      id
+      { Defaults.button<Msg> with
+          Label = TextSource.Literal label
+          Disabled = Some(Binding.Static(Some disabled))
+          OnClick = Action.dispatch msg }
+
+  [ RunStats.statusBar model.AgentRunning model.Model model.Stats
+    |> UiNode.mapMsg Stats
+    transcriptView model
+    // The prompt is the form's one field; Send is its own button beside it,
+    // because Send also waits for a key and the box does not.
+    Fuaran.form
+      "fl-prompt"
+      { Defaults.form with
+          SubmitLabel = TextSource.Literal "Send"
+          OnSubmit = Action.dispatch Send
+          Disabled = Some(Binding.Static(Some model.AgentRunning))
+          Fields =
+            [ { Id = "fl-prompt-text"
+                Label = TextSource.Literal "Describe a UI to build (or an edit to make)"
+                Kind =
+                  FormFieldKind.textAreaControl (Binding.Static(Some model.Prompt), 3, SetPrompt >> Action.dispatch)
+                Required = false
+                Help = None
+                Rule = None
+                Affordance = None } ] }
+    Fuaran.box
+      "fl-send-row"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+          Children =
+            [ Fuaran.button
+                "fl-send"
+                { Defaults.button<Msg> with
+                    Label = TextSource.Literal(if model.AgentRunning then "Running…" else "Send")
+                    Disabled = Some(Binding.Static(Some(model.AgentRunning || not model.KeyPresent)))
+                    OnClick = Action.dispatch Send }
+              // Client-only voice input (Phase 401) – shown only where the
+              // browser supports it.
+              match Voice.micButton model.Prompt model.AgentRunning model.Voice with
+              | Some mic -> UiNode.mapMsg VoicePane mic
+              | None -> ()
+              ghost "fl-clear" "Clear" (model.AgentRunning || conversationEmpty) ClearConversation
+              |> UiNode.withTooltip (
+                TextSource.Literal
+                  "Clear the conversation, the emitted UI, and the counters – start fresh. Your key and settings stay."
+              )
+              if model.AgentRunning then
+                ghost "fl-stop" "◼ Stop" false StopAgent ] }
+    match Voice.note model.Voice with
+    | Some note -> UiNode.mapMsg VoicePane note
+    | None -> ()
+    // The keyless panel-turns demo (Phase 466): a scripted agent drives
+    // the real loop, streaming live panels into this transcript.
+    ghost
+      "fl-demo"
+      "▶ Watch a scripted agent stream live panels & ask you a typed question – no key needed"
+      model.AgentRunning
+      DemoSend
+    |> UiNode.withTooltip (
+      TextSource.Literal
+        "A canned script drives the real agent loop – no key, no network – so you can watch panel turns stream: a live progress panel, a findings table growing row by row, a reach-back to an earlier panel by id, and a typed question you answer through a validated contract."
+    ) ]
 
 /// The Inspect ⇄ Run switch (Phase 761). Inspect shows what the model emitted;
 /// Run makes it work. The same decoded tree either way — the difference is
@@ -1772,49 +1796,49 @@ let private previewPane (runControls: (Msg -> unit) option) (model: Model) : Nod
 // across out-of-band (there is no signalling server). A single STUN server does
 // NAT traversal; the UI data itself flows peer-to-peer over the data channel.
 
-let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.className "fl-gallery"
-      prop.children
-        [ Html.p
-            [ prop.className "fl-gallery-intro"
-              prop.text
-                "One cool simple app per feature. Load one – no key needed – read its source in the Output box, then edit it by prompt:" ]
-          // Grouped by the entry's own `Feature` tag, in the display order of the
-          // examples that lead each area — the grouping is derived from the list,
-          // never a second list to keep in step with it.
-          for feature in Gallery.features do
-            Html.div
-              [ prop.className "fl-gallery-group"
-                prop.children
-                  [ Html.p [ prop.className "fl-gallery-feature"; prop.text feature ]
-                    Html.div
-                      [ prop.className "fl-gallery-buttons"
-                        prop.children
-                          [ for ex in Gallery.examples |> List.filter (fun e -> e.Feature = feature) ->
-                              Html.button
-                                [ prop.className "fl-example"
-                                  prop.text ex.Title
-                                  // The blurb rides the native tooltip rather than a
-                                  // second line of chrome — the pane is narrow, and a
-                                  // title attribute is announced by screen readers too.
-                                  prop.title ex.Blurb
-                                  prop.onClick (fun _ -> dispatch (LoadTree ex.Tree)) ] ] ] ] ]
-          // The Pattern Bank fast path – deterministic structural lookup (the real
-          // Fuaran.Core findBySignature engine), no key, no model. Picking a match
-          // loads it into the playground through the same LoadTree path as the
-          // gallery, ready to edit by prompt.
-          PatternBank.view model.PatternBank |> drawNode (PatternBankPane >> dispatch)
-          Html.button
-            [ prop.className "fl-share"
-              prop.disabled model.Session.Tree.IsNone
-              prop.text "Copy share link"
-              prop.onClick (fun _ -> dispatch Share) ]
-          // Serverless live-drive (Phase 295) – drive another window's UI live,
-          // no server: the tree + each edit stream over a same-origin channel and
-          // re-render there. Stage 1 opens a second window on this machine.
-          Live.presentPanel model.Session.Tree.IsSome model.Live
-          |> drawNode (LivePane >> dispatch) ] ]
+let private galleryPane (model: Model) : Node<Msg> list =
+  [ Fuaran.text
+      "fl-gallery-intro"
+      "One cool simple app per feature. Load one – no key needed – read its source in the Output box, then edit it by prompt:"
+    // Grouped by the entry's own `Feature` tag, in the display order of the
+    // examples that lead each area — the grouping is derived from the list,
+    // never a second list to keep in step with it.
+    for (g, feature) in List.indexed Gallery.features do
+      Fuaran.box
+        (sprintf "fl-gallery-group-%d" g)
+        { Defaults.box with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+            Children =
+              [ Fuaran.text (sprintf "fl-gallery-feature-%d" g) feature
+                Fuaran.box
+                  (sprintf "fl-gallery-buttons-%d" g)
+                  { Defaults.box with
+                      Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+                      Children =
+                        [ for (i, ex) in Gallery.examples |> List.filter (fun e -> e.Feature = feature) |> List.indexed ->
+                            // The blurb rides the tooltip rather than a second
+                            // line of chrome — the pane is narrow.
+                            Fuaran.button
+                              (sprintf "fl-example-%d-%d" g i)
+                              { Defaults.button<Msg> with
+                                  Label = TextSource.Literal ex.Title
+                                  Tooltip = Some(TextSource.Literal ex.Blurb)
+                                  OnClick = Action.dispatch (LoadTree ex.Tree) } ] } ] }
+    // The Pattern Bank fast path – deterministic structural lookup (the real
+    // Fuaran.Core findBySignature engine), no key, no model. Picking a match
+    // loads it into the playground through the same LoadTree path as the
+    // gallery, ready to edit by prompt.
+    PatternBank.view model.PatternBank |> UiNode.mapMsg PatternBankPane
+    Fuaran.button
+      "fl-share"
+      { Defaults.button<Msg> with
+          Label = TextSource.Literal "Copy share link"
+          Disabled = Some(Binding.Static(Some model.Session.Tree.IsNone))
+          OnClick = Action.dispatch Share }
+    // Serverless live-drive (Phase 295) – drive another window's UI live,
+    // no server: the tree + each edit stream over a same-origin channel and
+    // re-render there. Stage 1 opens a second window on this machine.
+    Live.presentPanel model.Session.Tree.IsSome model.Live |> UiNode.mapMsg LivePane ]
 
 // The former Output box (Phase 329's tabbed `CodeBlock` projection) is
 // superseded by the Source card (`ProjectionSync.SourceCard`), which renders
@@ -1822,119 +1846,154 @@ let private galleryPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
 
 // ─── view ────────────────────────────────────────────────────────────────────
 
-let private topbar (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  // Identical to the showcase top line – same logo (word "fuaran"), same tagline,
-  // same theme toggle (the .ds-* classes + their CSS are copied into app.css) –
-  // so the two entries of the site read as one product.
-  Html.header
-    [ prop.className "ds-topbar"
-      prop.children
-        [ Html.div
-            [ prop.className "ds-brand"
-              prop.children
-                [ Html.img
-                    [ prop.className "ds-brand-mark ds-brand-mark-light"
-                      prop.src "brand/fuaran-mark.svg"
-                      prop.alt "Fuaran" ]
-                  // The real Mist dark-mode mark; CSS display-toggles the pair
-                  // off the shared dark selectors (retires the filter hack).
-                  Html.img
-                    [ prop.className "ds-brand-mark ds-brand-mark-dark"
-                      prop.src "brand/fuaran-mark-mist.svg"
-                      prop.alt ""
-                      prop.ariaHidden true ]
-                  Html.span [ prop.className "ds-brand-word"; prop.text "fuaran" ] ] ]
-          Html.button
-            [ prop.className "ds-theme-toggle"
-              prop.title (
-                if model.Dark then
-                  "Switch to light theme"
-                else
-                  "Switch to dark theme"
-              )
-              prop.ariaLabel (
-                if model.Dark then
-                  "Switch to light theme"
-                else
-                  "Switch to dark theme"
-              )
-              prop.onClick (fun _ -> dispatch ToggleTheme)
-              prop.text (if model.Dark then "☀" else "☾") ]
-          // The tagline sits on its own line beneath the logo (wraps via
-          // .ds-topbar flex-wrap) – mirrored from the docs-site masthead lockup;
-          // a change to either side re-applies to the other.
-          Html.p [ prop.className "ds-brand-tagline"; prop.text "The source for generative UI" ] ] ]
+/// The top line (Phase 2078): the gallery's lockup, node for node – the same
+/// ids, styled once in the shared brand layer – so the two entries of the site
+/// read as one product. The mark is the Mist asset in the dark theme.
+let private topbar (dark: bool) : Node<Msg> =
+  let toggleLabel =
+    if dark then
+      "Switch to light theme"
+    else
+      "Switch to dark theme"
+
+  Fuaran.box
+    "ds-topbar"
+    { Defaults.box with
+        // The gaps are the brand layer's (`.55rem .75rem`, and `.8rem` in the
+        // lockup), so the boxes declare none of their own.
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+        Role = BoxRole.Header
+        Children =
+          [ Fuaran.box
+              "ds-brand"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, false, None)
+                  Children =
+                    [ Fuaran.image
+                        "ds-brand-mark"
+                        (if dark then
+                           "brand/fuaran-mark-mist.svg"
+                         else
+                           "brand/fuaran-mark.svg")
+                        "Fuaran"
+                      Fuaran.text "ds-brand-word" "fuaran" ] }
+            Fuaran.secondaryButton
+              "ds-theme-toggle"
+              { Defaults.button<Msg> with
+                  Label = TextSource.Literal(if dark then "\u2600" else "\u263E")
+                  OnClick = Action.dispatch ToggleTheme }
+            |> UiNode.withAccessibility (
+              Some
+                { Defaults.Accessibility.empty with
+                    Role = Some AriaRole.Button
+                    Label = Some(Binding.Static(Some toggleLabel)) }
+            )
+            |> UiNode.withTooltip (TextSource.Literal toggleLabel)
+            // The tagline sits on its own line beneath the logo – mirrored from
+            // the docs-site masthead lockup.
+            Fuaran.markdown "ds-brand-tagline" "The source for generative UI" ] }
+
+/// The key field: the one control the page draws outside `Node`, in a page
+/// control slot of its own (Phase 2078). The renderer's text control is
+/// controlled, and a controlled input carries what was typed as its `value`
+/// attribute, so a key typed into it would sit in the DOM. This input is
+/// uncontrolled: the browser holds what was typed, the page never reads it
+/// back, and each keystroke goes to the provider's in-tab key store.
+///
+/// Masked, and opted out of form autofill / spellcheck: the value is a
+/// credential, so it should not enter the browser's saved-form history or be
+/// shipped to a spellcheck service. (A password manager may still offer to
+/// store it — that is the user's own vault, and their call.)
+let private keyField (providerLabel: string) (dispatch: Msg -> unit) : Node<Msg> =
+  ModelTree.control "fl-key" (fun () ->
+    Html.input
+      [ prop.className "fl-key"
+        prop.type' "password"
+        prop.autoComplete "off"
+        prop.spellCheck false
+        prop.placeholder (providerLabel + " key · in-tab only")
+        prop.onChange (fun (v: string) -> dispatch (SetKey v)) ]
+    |> Rendered.ofReact)
 
 /// The BYOK connect row – provider + key + the in-tab-only badge. Lives beneath
 /// the intro and above the workspace: pasting a key is a step you take before
 /// building, not brand chrome, so it sits with the work rather than in the header.
-let private connectRow (model: Model) (dispatch: Msg -> unit) : ReactElement =
+let private connectRow (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
   let providerLabel = (Byok.descriptorFor model.ProviderId).Label
 
-  Html.div
-    [ prop.className "pg-connect"
-      prop.children
-        [ Html.span
-            [ prop.className "pg-byok-badge"
-              prop.title
+  Fuaran.box
+    "pg-connect"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+        Children =
+          [ Fuaran.box
+              "pg-byok-badge"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, false, None)
+                  Children =
+                    [ Fuaran.text "pg-byok-lock" "🔒"
+                      Fuaran.text "pg-byok-text" "BYOK – key in-tab only" ] }
+            |> UiNode.withTooltip (
+              TextSource.Literal
                 "Bring your own key. Your key is held in this tab's memory only and sent solely to your chosen provider – never persisted, never to any other origin. Expand \"Your key & what a run costs\" below for the full posture."
-              prop.children
-                [ Html.span [ prop.text "🔒" ]
-                  Html.span [ prop.className "pg-byok-text"; prop.text "BYOK – key in-tab only" ] ] ]
-          // ONE combined model picker (operator decision 2026-07-15): a single
-          // curated model per provider – the one the evaluation measures as
-          // the best default for wire emission (increasingly a high-capability
-          // mid-tier model at a low reasoning setting, not the frontier
-          // flagship) – so the only choice offered is WHOSE key you bring.
-          // Selecting an entry selects its provider; the model follows
-          // (SelectProvider sets Model = the provider's DefaultModel).
-          Html.select
-            [ prop.className "fl-provider"
-              prop.value model.ProviderId
-              prop.title
-                "The model your key runs – one per provider, the one the evaluation measured best for emitting valid wire JSON."
-              prop.onChange (fun (v: string) -> dispatch (SelectProvider v))
-              prop.children
-                [ for p in Byok.providers ->
-                    let modelLabel =
-                      p.Models |> List.tryHead |> Option.map _.Label |> Option.defaultValue p.Label
+            )
+            // ONE combined model picker (operator decision 2026-07-15): a single
+            // curated model per provider – the one the evaluation measures as
+            // the best default for wire emission (increasingly a high-capability
+            // mid-tier model at a low reasoning setting, not the frontier
+            // flagship) – so the only choice offered is WHOSE key you bring.
+            // Selecting an entry selects its provider; the model follows
+            // (SelectProvider sets Model = the provider's DefaultModel).
+            Fuaran.select
+              "fl-provider"
+              { Defaults.select<Msg> with
+                  Label = TextSource.Literal "Model"
+                  Source =
+                    Binding.Static(
+                      Some
+                        [ for p in Byok.providers ->
+                            let modelLabel =
+                              p.Models |> List.tryHead |> Option.map _.Label |> Option.defaultValue p.Label
 
-                    Html.option [ prop.value p.Id; prop.text (modelLabel + " · " + p.Label) ] ] ]
-          // Masked, and opted out of form autofill / spellcheck: the value is a
-          // credential, so it should not enter the browser's saved-form history
-          // or be shipped to a spellcheck service. (A password manager may still
-          // offer to store it — that is the user's own vault, and their call.)
-          Html.input
-            [ prop.className "fl-key"
-              prop.type' "password"
-              prop.autoComplete "off"
-              prop.spellCheck false
-              prop.placeholder (providerLabel + " key · in-tab only")
-              prop.onChange (fun (v: string) -> dispatch (SetKey v)) ]
-          // The recommended-settings explainer: WHY one model per provider, and
-          // what each call already carries (measured posture + caching) so the
-          // visitor knows the knobs are set, not unset. The numbers behind
-          // every claim live on the published evaluation – link, don't quote.
-          Html.p
-            [ prop.className "pg-connect-note"
-              prop.children
-                [ Html.strong [ prop.text "Why one model per provider? " ]
-                  Html.span
-                    [ prop.text
-                        "A Fuaran emission must be exactly-valid typed wire JSON – the decoder refuses anything malformed rather than guessing at it. For each provider we offer the single model the evaluation measures as the best default for that job – not necessarily the frontier flagship: high-capability mid-tier models at modest reasoning settings keep winning on correct wire per token. The choice is whose key you bring, not which tier." ] ] ]
-          Html.p
-            [ prop.className "pg-connect-note"
-              prop.children
-                [ Html.strong [ prop.text "Settings are pre-tuned. " ]
-                  Html.span
-                    [ prop.text
-                        "Every call already carries the reasoning posture the evaluation measured as each model's best default for this task – low effort for Claude, GPT and Kimi (quality holds within a couple of points at a fraction of the deliberation cost and latency), the provider default for Gemini and Grok (reducing their thinking measurably hurts wire correctness). The ~15k-token system prompt is cached per provider – explicitly on Claude, automatically elsewhere – so steady-state turns bill a fraction of first-turn input. Nothing to configure; the receipts are on the " ]
-                  Html.a
-                    [ prop.href "https://fuaran-ui.io/evaluation"
-                      prop.target "_blank"
-                      prop.rel "noreferrer"
-                      prop.text "evaluation" ]
-                  Html.span [ prop.text " – measured, with provenance, per model." ] ] ] ] ]
+                            { Value = p.Id
+                              Label = TextSource.Literal(modelLabel + " · " + p.Label) } ]
+                    )
+                  Value = Some(Binding.Static(Some model.ProviderId))
+                  OnChange =
+                    Some(fun chosen ->
+                      match chosen with
+                      | Some id -> Action.dispatch (SelectProvider id)
+                      | None -> Action.dispatch (SelectProvider model.ProviderId)) }
+            |> UiNode.withTooltip (
+              TextSource.Literal
+                "The model your key runs – one per provider, the one the evaluation measured best for emitting valid wire JSON."
+            )
+            keyField providerLabel dispatch
+            // The recommended-settings explainer: WHY one model per provider, and
+            // what each call already carries (measured posture + caching) so the
+            // visitor knows the knobs are set, not unset. The numbers behind
+            // every claim live on the published evaluation – link, don't quote.
+            Fuaran.markdown
+              "pg-connect-why"
+              "**Why one model per provider?** A Fuaran emission must be exactly-valid typed wire JSON – the decoder refuses anything malformed rather than guessing at it. For each provider we offer the single model the evaluation measures as the best default for that job – not necessarily the frontier flagship: high-capability mid-tier models at modest reasoning settings keep winning on correct wire per token. The choice is whose key you bring, not which tier."
+            // One paragraph, its link a node of its own so it opens beside the
+            // page that holds the key rather than in its place.
+            Fuaran.box
+              "pg-connect-tuned"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                  Children =
+                    [ Fuaran.markdown
+                        "pg-connect-tuned-text"
+                        "**Settings are pre-tuned.** Every call already carries the reasoning posture the evaluation measured as each model's best default for this task – low effort for Claude, GPT and Kimi (quality holds within a couple of points at a fraction of the deliberation cost and latency), the provider default for Gemini and Grok (reducing their thinking measurably hurts wire correctness). The ~15k-token system prompt is cached per provider – explicitly on Claude, automatically elsewhere – so steady-state turns bill a fraction of first-turn input. Nothing to configure; the receipts are on the"
+                      Fuaran.linkSpec
+                        "pg-connect-eval"
+                        { Defaults.link with
+                            Href = Binding.Static(Some "https://fuaran-ui.io/evaluation")
+                            Label = TextSource.Literal "evaluation"
+                            Target = Some "_blank"
+                            Rel = Some "noreferrer" }
+                      Fuaran.text "pg-connect-tuned-tail" " – measured, with provenance, per model." ] } ] }
 
 // ─── trust + spend panel (Phase 115) ─────────────────────────────────────────
 //
@@ -1948,268 +2007,284 @@ let private connectRow (model: Model) (dispatch: Msg -> unit) : ReactElement =
 let private SecurityDocUrl =
   "https://github.com/fuaran-ui/fuaran-live/blob/main/SECURITY.md"
 
-let private trustPanel (model: Model) : ReactElement =
+/// The trust panel: a disclosure whose open flag the browser holds, as it
+/// always has — nothing on the page reads it.
+let private trustPanel (model: Model) : Node<Msg> =
   let desc = Byok.descriptorFor model.ProviderId
   let budget = Agent.defaultBudget
 
-  let li (text: string) = Html.li [ prop.text text ]
+  let section (id: string) (title: string) (items: string list) : Node<Msg> list =
+    [ Fuaran.heading
+        ("fl-trust-" + id + "-title")
+        { Level = 3
+          Text = TextSource.Literal title }
+      Fuaran.list ("fl-trust-" + id) items ]
 
-  let section (title: string) (items: string list) : ReactElement list =
-    [ Html.h3 [ prop.text title ]
-      Html.ul [ prop.children [ for text in items -> li text ] ] ]
-
-  Html.details
-    [ prop.className "fl-trust"
-      prop.children
-        [ Html.summary
-            [ prop.className "fl-trust-summary"
-              prop.text (
-                sprintf
-                  "🔒 Your key stays in this tab – memory only, sent solely to %s. Every run shows a live token/cost tally with hard caps."
-                  desc.Label
-              ) ]
-          Html.div
-            [ prop.className "fl-trust-body"
-              prop.children
-                [ yield!
-                    section
-                      "Where your key can go"
-                      [ "Held in this tab's memory only – never written to localStorage, sessionStorage, IndexedDB, a cookie, or any other storage. Reloading or closing the tab forgets it."
-                        sprintf
-                          "Sent only as the auth header on the direct call to %s at %s – never in a URL, a request body, or a log."
-                          desc.Label
-                          desc.Origin
-                        "The page's Content-Security-Policy allows network connections to the supported provider origins only – even a compromised dependency could not send your key anywhere else."
-                        "No server, no account, no analytics: the app is static files, and your prompts and responses travel directly between your browser and the provider." ]
-                  yield!
-                    section
-                      "What a run costs"
-                      [ sprintf
-                          "Each prompt runs a multi-call emit → observe → repair loop on your key – typically a handful of model calls, each capped at %s output tokens."
-                          (RunStats.fmtTokens AgentMaxTokensPerCall)
-                        "The status bar shows a live call / token / approximate-cost tally while it runs; Stop halts the loop immediately, and a stopped run is resumable."
-                        sprintf
-                          "Hard backstop: the loop halts itself at %d calls, %s tokens, or %d minutes – whichever comes first."
-                          budget.MaxIterations
-                          (RunStats.fmtTokens budget.MaxTokens)
-                          (budget.MaxWallClockMs / 60_000) ]
-                  Html.p
-                    [ prop.className "fl-trust-note"
-                      prop.text
-                        "Cost figures are indicative, computed from published per-token prices for the default models – your provider's own billing is authoritative." ]
-                  Html.a
-                    [ prop.className "fl-trust-link"
-                      prop.href SecurityDocUrl
-                      prop.target "_blank"
-                      prop.rel "noreferrer"
-                      prop.text "Read the full threat model (SECURITY.md)" ] ] ] ] ]
+  Fuaran.disclosure
+    "fl-trust"
+    { Defaults.disclosure<Msg> with
+        Open = Binding.Static None
+        Heading =
+          TextSource.Literal(
+            sprintf
+              "🔒 Your key stays in this tab – memory only, sent solely to %s. Every run shows a live token/cost tally with hard caps."
+              desc.Label
+          )
+        Children =
+          [ yield!
+              section
+                "where"
+                "Where your key can go"
+                [ "Held in this tab's memory only – never written to localStorage, sessionStorage, IndexedDB, a cookie, or any other storage. Reloading or closing the tab forgets it."
+                  sprintf
+                    "Sent only as the auth header on the direct call to %s at %s – never in a URL, a request body, or a log."
+                    desc.Label
+                    desc.Origin
+                  "The page's Content-Security-Policy allows network connections to the supported provider origins only – even a compromised dependency could not send your key anywhere else."
+                  "No server, no account, no analytics: the app is static files, and your prompts and responses travel directly between your browser and the provider." ]
+            yield!
+              section
+                "cost"
+                "What a run costs"
+                [ sprintf
+                    "Each prompt runs a multi-call emit → observe → repair loop on your key – typically a handful of model calls, each capped at %s output tokens."
+                    (RunStats.fmtTokens AgentMaxTokensPerCall)
+                  "The status bar shows a live call / token / approximate-cost tally while it runs; Stop halts the loop immediately, and a stopped run is resumable."
+                  sprintf
+                    "Hard backstop: the loop halts itself at %d calls, %s tokens, or %d minutes – whichever comes first."
+                    budget.MaxIterations
+                    (RunStats.fmtTokens budget.MaxTokens)
+                    (budget.MaxWallClockMs / 60_000) ]
+            Fuaran.text
+              "fl-trust-note"
+              "Cost figures are indicative, computed from published per-token prices for the default models – your provider's own billing is authoritative."
+            Fuaran.linkSpec
+              "fl-trust-link"
+              { Defaults.link with
+                  Href = Binding.Static(Some SecurityDocUrl)
+                  Label = TextSource.Literal "Read the full threat model (SECURITY.md)"
+                  Target = Some "_blank"
+                  Rel = Some "noreferrer" } ] }
 
 /// The audience view (Phase 295) – a window booted with `?live=audience`. It
 /// only renders the preview, live-driven from the presenting window over the
 /// same-origin channel; there is no authoring chrome and no key input here.
-let private audienceView (model: Model) : ReactElement =
-  Html.div
-    [ prop.className (
-        if model.Dark then
-          "fl-shell fl-dark fl-audience"
-        else
-          "fl-shell fl-audience"
-      )
-      prop.children
-        [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
-          Html.div
-            [ prop.className "fl-audience-banner"
-              prop.text
-                "🔴 Live audience – this screen is being driven from another window. No server: the UI arrives as data and re-renders live." ]
-          paneCard "Live preview" (previewPane None model |> drawNode ignore) ] ]
+let private audienceView (model: Model) : Node<Msg> =
+  Fuaran.box
+    "pg-audience"
+    { Defaults.box with
+        Role = BoxRole.Main
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children =
+          [ Fuaran.text
+              "fl-audience-banner"
+              "🔴 Live audience – this screen is being driven from another window. No server: the UI arrives as data and re-renders live."
+            paneCard "pg-card-preview" "Live preview" [ previewPane None model ] ] }
 
 /// A collapsible "tool" panel – progressive disclosure for the secondary
 /// features so the core prompt→preview workspace stays front-and-centre. The
-/// body is built and mounted only while the panel is open (Phase 2047), so a
-/// collapsed tool costs nothing on a keystroke — see `Disclosure.fs`.
+/// body is built only while the panel is open (Phase 2047), so a collapsed tool
+/// costs nothing on a keystroke — see `Disclosure.fs`.
 let private toolDetails
   (model: Model)
-  (dispatch: Msg -> unit)
+  (id: string)
   (title: string)
   (byDefault: bool)
-  (body: unit -> ReactElement)
-  : ReactElement =
-  Disclosure.ToolDetails
-    {| title = title
-       isOpen = Disclosure.isOpen title byDefault model.Tools
-       body = body
-       onToggle = fun now -> dispatch (ToolToggled(Disclosure.Msg.Toggled(title, byDefault, now))) |}
+  (body: unit -> Node<Msg> list)
+  : Node<Msg> =
+  Disclosure.view id title (Disclosure.isOpen title byDefault model.Tools) body (fun now ->
+    ToolToggled(Disclosure.Msg.Toggled(title, byDefault, now)))
 
 // ─── the left-column workspace tabs (2026-07-30 recomposition) ────────────────
 
 /// The Conversation | Editor tab strip. The Conversation tab carries an
 /// activity dot when transcript entries arrived while the Editor was showing —
 /// a run streams (and can ASK a typed question) regardless of which tab is up.
-let private workspaceTabs (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  let tab (t: WorkspaceTab) (label: string) (dot: bool) : ReactElement =
-    Html.button
-      [ prop.className (
-          if model.WorkspaceTab = t then
-            "pg-ws-tab pg-ws-tab-active"
-          else
-            "pg-ws-tab"
-        )
-        prop.role "tab"
-        prop.ariaSelected (model.WorkspaceTab = t)
-        prop.onClick (fun _ -> dispatch (SelectWorkspaceTab t))
-        prop.children
-          [ Html.span [ prop.text label ]
-            (if dot then
-               Html.span [ prop.className "pg-ws-dot"; prop.title "New activity in the conversation" ]
-             else
-               Html.none) ] ]
+let private workspaceTabs (model: Model) : Node<Msg> =
+  let tab (id: string) (t: WorkspaceTab) (label: string) (dot: bool) : Node<Msg> =
+    let selected = model.WorkspaceTab = t
 
-  Html.div
-    [ prop.className "pg-ws-tabs"
-      prop.role "tablist"
-      prop.ariaLabel "Workspace surface"
-      prop.children
-        [ tab WorkspaceTab.Conversation "Conversation" model.ConvUnseen
-          tab WorkspaceTab.Editor "Editor" false ] ]
+    Fuaran.button
+      id
+      { Defaults.button<Msg> with
+          Label = TextSource.Literal label
+          Tooltip =
+            if dot then
+              Some(TextSource.Literal "New activity in the conversation")
+            else
+              None
+          OnClick = Action.dispatch (SelectWorkspaceTab t) }
+    |> UiNode.withAccessibility (
+      Some
+        { Defaults.Accessibility.empty with
+            Role = Some Fuaran.UI.HostPrelude.AriaRole.Tab }
+    )
+    |> UiNode.withExtraAttribute "aria-selected" (if selected then "true" else "false")
+    |> UiNode.withExtraAttribute "data-pg-unseen" (if dot then "true" else "false")
+
+  Fuaran.box
+    "pg-ws-tabs"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, false, None)
+        Children =
+          [ tab "pg-ws-tab-conversation" WorkspaceTab.Conversation "Conversation" model.ConvUnseen
+            tab "pg-ws-tab-editor" WorkspaceTab.Editor "Editor" false ] }
+  |> UiNode.withAccessibility (
+    Some
+      { Defaults.Accessibility.empty with
+          Role = Some Fuaran.UI.HostPrelude.AriaRole.Tablist
+          Label = Some(Binding.Static(Some "Workspace surface")) }
+  )
 
 /// The Editor surface: the Navigator's walk + property/structural editing with
 /// the refine loop beneath it (Phase 715). The source projections that used to
 /// sit beside the walk now live in the right column's Source card, cursor-synced
 /// across the columns by subscription. `#navigator` (the showcase's cross-door
-/// deep link) selects this tab at boot — the id keeps the anchor resolvable.
-let private editorPane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Html.div
-    [ prop.id "navigator"
-      prop.children
-        [ Html.div
-            [ prop.className "fl-nav-loop"
-              prop.children
-                [ Navigator.view model.Nav model.Site model.SiteUi model.Session
-                  |> drawNode (Nav >> dispatch)
-                  Refine.view model.Refine model.Session model.RefineBaseline model.AgentRunning model.KeyPresent
-                  |> drawNode (RefinePane >> dispatch) ] ]
-          // Phase 718 — the other half of the cross-link. The showcase's
-          // Navigator page is the same walk on a canned tree with no key,
-          // which is the better first look.
-          Html.p
-            [ prop.className "pg-tool-crosslink"
-              prop.children
-                [ Html.a
-                    [ prop.href (showcaseHref + "#/demo/navigator")
-                      prop.text "See the Navigator explained step by step, on a canned tree (no key needed) →" ] ] ] ] ]
+/// deep link) selects this tab at boot — the box's id keeps the anchor
+/// resolvable.
+let private editorPane (model: Model) : Node<Msg> =
+  Fuaran.box
+    "navigator"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children =
+          [ Fuaran.box
+              "fl-nav-loop"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                  Children =
+                    [ Navigator.view model.Nav model.Site model.SiteUi model.Session
+                      |> UiNode.mapMsg Nav
+                      Refine.view model.Refine model.Session model.RefineBaseline model.AgentRunning model.KeyPresent
+                      |> UiNode.mapMsg RefinePane ] }
+            // Phase 718 — the other half of the cross-link. The showcase's
+            // Navigator page is the same walk on a canned tree with no key,
+            // which is the better first look.
+            Fuaran.link
+              "pg-tool-crosslink"
+              (showcaseHref + "#/demo/navigator")
+              "See the Navigator explained step by step, on a canned tree (no key needed) →" ] }
 
 /// The right column's Source card: wire JSON + the nine language projections,
 /// one tab at a time, cursor-synced to the Editor's walk. Supersedes the
 /// Inspector and Output disclosures.
-let private sourcePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
+let private sourcePane (model: Model) : Node<Msg> =
   ProjectionSync.view
     (Session.canonicalWire model.Session)
     model.OutputTab
     (Navigator.cursorPath model.Nav model.Session)
-  |> drawNode (SourceCard >> dispatch)
+  |> UiNode.mapMsg SourceCard
 
-/// The Console pane: the shipped in-page introspection surface, driven from the
-/// page instead of from a DevTools global. It sits with the other developer
-/// affordances under "More tools" rather than in the workspace columns — the
-/// left column's tabs are the two AUTHOR surfaces (Conversation | Editor) and
-/// the right column's Source card tabs are host LANGUAGES, so a console is a
-/// member of neither set. See `Console.fs` for why it does not register
-/// `window.__fuaran`.
-let private consolePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Console.view model.Console |> drawNode (ConsolePane >> dispatch)
-
-/// The contribution pane: the honest copy, then the consent tick and the send.
-/// Rendered only when a sink is configured — see `contributeSection` below.
-let private contributePane (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  Contribute.view model.Contribute (Option.isSome model.Session.Tree)
-  |> drawNode (ContributePane >> dispatch)
-
-/// The "More tools" entry for the contribution pane — or nothing at all.
+/// The secondary tools – collapsed by default; Examples opens on first run.
 ///
-/// `Contribute.configured` is false in the public build, and then this renders
-/// `Html.none`: the shipped artefact carries no contribution affordance, not a
-/// disabled one. A control that is present-but-disabled invites the question of
-/// what disables it; an absent one answers it.
-let private contributeSection (model: Model) (dispatch: Msg -> unit) : ReactElement =
-  if Contribute.configured then
-    toolDetails model dispatch "Contribute this session (anonymous)" false (fun () -> contributePane model dispatch)
-  else
-    Html.none
+/// The Console is the shipped in-page introspection surface, driven from the
+/// page instead of from a DevTools global. It sits with the other developer
+/// affordances here rather than in the workspace columns — the left column's
+/// tabs are the two AUTHOR surfaces (Conversation | Editor) and the right
+/// column's Source card tabs are host LANGUAGES, so a console is a member of
+/// neither set. See `Console.fs` for why it does not register `window.__fuaran`.
+let private toolsSection (model: Model) : Node<Msg> =
+  let noTree = Option.isNone model.Session.Tree
 
-let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
+  Fuaran.box
+    "pg-tools"
+    { Defaults.box with
+        Role = BoxRole.Section
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+        Children =
+          [ Fuaran.heading
+              "pg-tools-title"
+              { Level = 2
+                Text = TextSource.Literal "More tools" }
+            toolDetails model "pg-tool-examples" "Examples & pattern bank" noTree (fun () -> galleryPane model)
+            toolDetails model "pg-tool-console" "Console: query and poke the live tree" false (fun () ->
+              [ Console.view model.Console |> UiNode.mapMsg ConsolePane ])
+            toolDetails model "pg-tool-compare" "Compare: Fuaran vs conventional JS" false (fun () ->
+              [ Compare.comparePane model.KeyPresent model.Compare |> UiNode.mapMsg ComparePane ])
+            toolDetails
+              model
+              "pg-tool-host"
+              "Host fidelity: this tree per declared render tier and speech class"
+              false
+              (fun () -> [ HostPreview.view model.HostView model.Session.Tree |> UiNode.mapMsg HostViewPane ])
+            if HostPreview.Parity.enabled then
+              toolDetails model "pg-tool-parity" "Dual-host wire parity" false (fun () ->
+                [ HostPreview.Parity.view (Session.canonicalWire model.Session) model.Parity
+                  |> UiNode.mapMsg ParityPane ])
+            // The contribution pane — or nothing at all. `Contribute.configured`
+            // is false in the public build, and then there is no entry: the
+            // shipped artefact carries no contribution affordance, not a
+            // disabled one. A control that is present-but-disabled invites the
+            // question of what disables it; an absent one answers it.
+            if Contribute.configured then
+              toolDetails model "pg-tool-contribute" "Contribute this session (anonymous)" false (fun () ->
+                [ Contribute.view model.Contribute (Option.isSome model.Session.Tree)
+                  |> UiNode.mapMsg ContributePane ]) ] }
+
+/// The page, one tree (Phase 2078): the top line, then the main landmark — the
+/// intro, the key, the pairing panel, the two-column workspace and the tools.
+let private pageTree (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
   if model.Live.IsAudience then
     audienceView model
   else
-    let noTree = Option.isNone model.Session.Tree
+    let column (id: string) (children: Node<Msg> list) =
+      Fuaran.box
+        id
+        { Defaults.box with
+            Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+            Children = children }
 
-    Html.div
-      [ prop.className (
-          if model.Dark then
-            "fl-shell fl-dark pg-shell"
-          else
-            "fl-shell pg-shell"
-        )
-        prop.children
-          [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
-            topbar model dispatch
-            Html.div [ prop.className "pg-hero"; prop.children [ drawNode ignore heroIntro ] ]
-            connectRow model dispatch
-            trustPanel model
-            // Cross-device live-drive (Phase 295 Stage 2) – lifted to the top so a
-            // joiner arriving fresh (or via a ?live=pair link) finds it at once.
-            Html.div
-              [ prop.className "pg-pairing"
-                prop.children [ Pair.pairPanel model.Pair |> drawNode (PairPane >> dispatch) ] ]
-            // Primary workspace (2026-07-30 recomposition) – the two author
-            // surfaces tabbed on the left (Conversation | Editor), the two
-            // artefact views stacked on the right (rendered preview + the
-            // tabbed Source card); every secondary feature is
-            // progressive-disclosure below.
-            Html.div
-              [ prop.className "pg-workspace"
-                prop.children
-                  [ Html.div
-                      [ prop.className "pg-col"
-                        prop.children
-                          [ workspaceTabs model dispatch
-                            (match model.WorkspaceTab with
-                             | WorkspaceTab.Conversation -> paneCard "Conversation" (conversationPane model dispatch)
-                             | WorkspaceTab.Editor ->
-                               paneCard "Editor – walk and edit the tree" (editorPane model dispatch)) ] ]
-                    Html.div
-                      [ prop.className "pg-col"
-                        prop.children
-                          [ paneCard "Live preview" (previewPane (Some dispatch) model |> drawNode dispatch)
-                            paneCard "Source – the tree as text" (sourcePane model dispatch) ] ] ] ]
-            // Secondary tools – collapsed by default; Examples opens on first run.
-            Html.section
-              [ prop.className "pg-tools"
-                prop.children
-                  [ Html.h2 [ prop.className "pg-tools-title"; prop.text "More tools" ]
-                    toolDetails model dispatch "Examples & pattern bank" noTree (fun () -> galleryPane model dispatch)
-                    toolDetails model dispatch "Console: query and poke the live tree" false (fun () ->
-                      consolePane model dispatch)
-                    toolDetails model dispatch "Compare: Fuaran vs conventional JS" false (fun () ->
-                      Compare.comparePane model.KeyPresent model.Compare
-                      |> drawNode (ComparePane >> dispatch))
-                    toolDetails
-                      model
-                      dispatch
-                      "Host fidelity: this tree per declared render tier and speech class"
-                      false
-                      (fun () ->
-                        HostPreview.view model.HostView model.Session.Tree
-                        |> drawNode (HostViewPane >> dispatch))
-                    (if HostPreview.Parity.enabled then
-                       toolDetails model dispatch "Dual-host wire parity" false (fun () ->
-                         HostPreview.Parity.view (Session.canonicalWire model.Session) model.Parity
-                         |> drawNode (ParityPane >> dispatch))
-                     else
-                       Html.none)
-                    contributeSection model dispatch ] ]
-            (match model.Error with
-             | Some e -> Html.div [ prop.className "fl-error"; prop.text (e.Source + " error: " + e.Message) ]
-             | None -> Html.none) ] ]
+    Fuaran.box
+      "pg-shell"
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+          Children =
+            [ topbar model.Dark
+              Fuaran.box
+                "pg-main"
+                { Defaults.box with
+                    Role = BoxRole.Main
+                    Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                    Children =
+                      [ heroIntro
+                        connectRow model dispatch
+                        trustPanel model
+                        // Cross-device live-drive (Phase 295 Stage 2) – lifted to the
+                        // top so a joiner arriving fresh (or via a ?live=pair link)
+                        // finds it at once.
+                        column "pg-pairing" [ Pair.pairPanel model.Pair |> UiNode.mapMsg PairPane ]
+                        // Primary workspace (2026-07-30 recomposition) – the two
+                        // author surfaces tabbed on the left (Conversation | Editor),
+                        // the two artefact views stacked on the right (rendered
+                        // preview + the tabbed Source card); every secondary feature
+                        // is progressive-disclosure below.
+                        Fuaran.box
+                          "pg-workspace"
+                          { Defaults.box with
+                              Layout = BoxLayout.Flex(Orientation.Horizontal, false, None)
+                              Children =
+                                [ column
+                                    "pg-col-author"
+                                    [ workspaceTabs model
+                                      match model.WorkspaceTab with
+                                      | WorkspaceTab.Conversation ->
+                                        paneCard
+                                          "pg-card-conversation"
+                                          "Conversation"
+                                          [ column "fl-chat" (conversationPane model) ]
+                                      | WorkspaceTab.Editor ->
+                                        paneCard "pg-card-editor" "Editor – walk and edit the tree" [ editorPane model ] ]
+                                  column
+                                    "pg-col-artefact"
+                                    [ paneCard "pg-card-preview" "Live preview" [ previewPane (Some dispatch) model ]
+                                      paneCard "pg-card-source" "Source – the tree as text" [ sourcePane model ] ] ] }
+                        toolsSection model
+                        match model.Error with
+                        | Some e -> Fuaran.text "fl-error" (e.Source + " error: " + e.Message)
+                        | None -> () ] } ] }
+
+let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
+  drawNode dispatch (pageTree model dispatch)
 
 // ─── headless test probes (vitest) ───────────────────────────────────────────
 
@@ -2414,11 +2489,40 @@ let private hasMountRoot (_id: string) : bool = jsNative
 // narrows the window.
 Byok.scrubOnUnload (fun () -> keyStores |> Map.iter (fun _ store -> store.Clear()))
 
-/// The navigator's two after-paint effects. The Source card keeps its
+/// The transcript's catch-up after paint. The scroll area follows the end
+/// itself, but it hears its own scroll as the reader's: a row that lands in
+/// the frame between its scroll and that scroll's event reads as "the reader
+/// scrolled away", and it stops following. So the page follows too, and only
+/// the reader's own input — a wheel, a touch, a key or a press on the area —
+/// says where the reader is. A reader who scrolled up is left where they are
+/// until they come back to the end. A row that grows after its frame (a live
+/// panel drawing its own tree) is followed as it grows.
+[<Emit("""(function(){
+  var w = document.getElementById('fl-transcript');
+  var a = w && w.querySelector('.fuaran-scrollarea');
+  if (!a) return;
+  var f = a.__flFollow;
+  if (!f) {
+    f = a.__flFollow = { pinned: true, input: 0 };
+    var heard = function(){ f.input = Date.now(); };
+    ['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach(function(e){ a.addEventListener(e, heard, { passive: true }); });
+    a.addEventListener('scroll', function(){
+      if (Date.now() - f.input < 1000) { f.pinned = a.scrollHeight - a.scrollTop - a.clientHeight <= 24; }
+    }, { passive: true });
+    if (typeof ResizeObserver !== 'undefined' && a.firstElementChild) {
+      new ResizeObserver(function(){ if (f.pinned) { a.scrollTop = a.scrollHeight; } }).observe(a.firstElementChild);
+    }
+  }
+  if (f.pinned) { a.scrollTop = a.scrollHeight; }
+})()""")>]
+let private followTranscript () : unit = jsNative
+
+/// The page's after-paint effects. The Source card keeps its
 /// highlight in view after any frame that moved it (a new cursor path, a new
 /// open tab or a new tree). The Editor re-applies the preview outline after
 /// every frame it is shown in, because the preview re-creates its elements on
-/// a tree change and an outline is a class on one of them.
+/// a tree change and an outline is a class on one of them. The transcript
+/// catches up with its newest row after any frame that added one.
 let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
   let next, cmd = update msg model
 
@@ -2440,6 +2544,19 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       []
 
+  let follow =
+    if
+      next.WorkspaceTab = WorkspaceTab.Conversation
+      && not (
+        LanguagePrimitives.PhysicalEquality next.AgentTimeline model.AgentTimeline
+        && LanguagePrimitives.PhysicalEquality next.Panels model.Panels
+        && LanguagePrimitives.PhysicalEquality next.Asks model.Asks
+      )
+    then
+      [ afterPaint followTranscript ]
+    else
+      []
+
   // A child's resources start before its effects run, and stop as soon as its
   // model stops listing them.
   let resources =
@@ -2448,7 +2565,7 @@ let private updateRevealing (msg: Msg) (model: Model) : Model * Cmd<Msg> =
     else
       []
 
-  match resources, reveal @ outline with
+  match resources, reveal @ outline @ follow with
   | [], [] -> next, cmd
   | resources, effects -> next, Cmd.batch (resources @ cmd :: effects)
 

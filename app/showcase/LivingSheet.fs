@@ -152,6 +152,7 @@ let private cellFloat (c: Cell) : float =
 let private cellText (c: Cell) : string =
   match c with
   | Cell.Int i -> string i
+  | Cell.Int64 i -> string i
   | Cell.Float f -> sprintf "%g" (System.Math.Round(f, 3))
   | Cell.Str s -> s
   | Cell.Decimal s -> s

@@ -125,6 +125,10 @@ let private cellOf (ty: ColumnType) (v: JVal option) : Cell =
   // tier's lossless promotion. Text that is not decimal text is `Null`, like any mismatch.
   | DecimalType, Some(JStr s) -> Cell.decimal s |> Option.defaultValue Null
   | DecimalType, Some(JInt i) -> Cell.decimal (string i) |> Option.defaultValue Null
+  // A 64-bit integer is carried as its canonical digit TEXT, as the column codec carries
+  // it; `Int -> Int64` is the tier's widening. Any other text is `Null`, like any mismatch.
+  | Int64Type, Some(JStr s) -> Int64Text.tryParse s |> Option.map Int64 |> Option.defaultValue Null
+  | Int64Type, Some(JInt i) -> Int64(int64 i)
   | DateType, Some(JStr s) when (TemporalText.tryDays s).IsSome -> Date s
   | TimestampType unit, Some(JStr s) when TemporalText.isCanonicalTimestamp s && (TemporalText.tryInstant unit s).IsSome ->
     Timestamp s
@@ -138,6 +142,7 @@ let private cellToJs (c: Cell) : obj =
   | Bool b -> box b
   | Str s -> box s
   | Decimal s -> box s // canonical decimal text, never a JS number (exactness)
+  | Int64 i -> box (string i) // canonical digit text, never a JS number (exactness)
   | Date s -> box s
   | Timestamp s -> box s
   | Null -> null

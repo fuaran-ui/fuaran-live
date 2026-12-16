@@ -155,6 +155,7 @@ let initial: Model =
 let cellText (c: Cell) : string =
   match c with
   | Cell.Int i -> string i
+  | Cell.Int64 i -> string i
   | Cell.Float f -> string f
   | Cell.Bool b -> if b then "true" else "false"
   | Cell.Str s -> s

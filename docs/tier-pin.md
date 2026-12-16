@@ -484,6 +484,17 @@ the contract compiled against did not move at the switch.
   `Fuaran.Program.Runtime` at `0.20.0`, and raise `Fuaran.Compute.*` to
   `0.52.0`, whose `Agg` gains `Weight: string option`: every aggregate built
   here names no weight and says so with `Weight = None`.
+- **v0.120.0** (2026-12-16, Phase 3208) — taken so the playground can take
+  `Fuaran.MVU` 0.5.1, whose run helper (`Run`) the agent run and the showcase's
+  pandas cell now run through: 0.5.1 is built on `Fuaran.Core` 0.48.0, and
+  0.120.0 is the first tier release built on that Core (with `Fuaran.Compute`
+  0.53.0). Core 0.48.0 adds the 64-bit integer to the column model, so three
+  exhaustive matches over `Cell` gain the `Int64` case: the two showcase cell
+  printers (`LivingSheet.fs`, `UndoGrid.fs`) print its digits, and the fable
+  host's query-portal bridge carries it across as its canonical digit text in
+  both directions, as it carries a decimal. The tier's own change (an embedded
+  `int64` in a document is refused by name; a host's in-memory `int64` renders
+  as an exact decimal) reaches nothing here.
 
 ## The package pins — the same release, by package
 
@@ -517,6 +528,13 @@ restore-graph suite, so a raise is one act with both costs: the source migration
    `test/permalinkGallery.test.ts`, whose normalisation is deleted rather than
    kept once the tier emits the canonical spelling;
 6. the registry-evidence block in `test/restoreGraphPublic.test.ts`.
+7. **`FuaranMvuVersion`**, whenever point 2 moves the Core floor: `Fuaran.MVU`
+   names `Fuaran.Core` in its own nuspecs, so the MVU release pinned here must
+   be one built on the same Core, or the graph holds a Core it was not built
+   against (read its nuspec as for point 2). And after any raise that moves a
+   union the sources match over, compile once with `--noCache` before trusting
+   a green: a cached crack can skip the compile and print success over an
+   incomplete match (FS0025) that a fresh one reports.
 
 ### History — the package family
 
@@ -681,6 +699,19 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   playground's cached project options and report the OLD compute types; restore
   `app/FuaranLive.fsproj`, or compile once with `--noCache`, before reading its
   errors.
+- **0.119.0 → 0.120.0** (Phase 3208) — moves `FuaranUIVersion` to `0.120.0`,
+  the `FuaranCoreVersion` floor to `0.48.0` and `FuaranComputeVersion` to
+  `0.53.0`, the Core and Compute versions the `0.120.0` nuspecs declare (point
+  2), and `FuaranMvuVersion` to `0.5.1`, whose nuspecs floor Core at the same
+  `0.48.0` (point 7); `FuaranProgramVersion` (`0.20.0`) is what
+  `Fuaran.UI.Program` 0.120.0 declares, so it stays. The four playground
+  workflow `ref:`s, `scripts/fable-app.mjs`, `test/tierOutput.ts` and the
+  registry-evidence block move in lockstep; `test/permalinkGallery.test.ts`
+  needed nothing (point 5). The `Int64` cell reaches three matches (see the
+  `v0.120.0` entry above). The first compile after the raise again read the
+  cached project options and skipped, reporting only the missing `0.120.0`
+  paths; a `--noCache` compile reported the two showcase matches, which is why
+  point 7 now says so.
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

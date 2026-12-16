@@ -1120,6 +1120,14 @@ img[data-fuaran-node-id='ds-brand-mark'],
   color: var(--fuaran-tone-brand-border, #62a5be);
 }
 
+/* A form's submit button sets its label on the brand tone's solid ink, as the
+   current reference stylesheet does. An older reference stylesheet sets it
+   white, which on the dark theme's light brand tone cannot be read. Colour
+   only. */
+.fuaran-form-submit {
+  color: var(--fuaran-tone-brand-on-solid, #ffffff);
+}
+
 /* ─── 6. Code + highlight theme ────────────────────────────────────────────
    Code panes are deep loch in both themes; one highlight palette serves
    both. Inert until a host loads highlight.js (fuaran-ui.io does; the live

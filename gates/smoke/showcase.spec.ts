@@ -325,3 +325,128 @@ test('the exhibit pages keep their own arrangement', async ({ page }) => {
   await expect(page.locator(inspect)).toBeVisible({ timeout: 20_000 });
   expect(parseFloat(await style(inspect, 'padding-left'))).toBeGreaterThanOrEqual(12);
 });
+
+// ─── the Design Studio (Phase 3188) ───────────────────────────────────────────
+// The drawer opens from the masthead, restyles the page through the custom
+// properties alone (a child exhibit keeps what a visitor typed), makes no
+// request to another origin, and its emergency reset is reachable at phone
+// width in both themes. A `?studio=` link previews for the session only.
+
+const pageVar = (page: Page, name: string): Promise<string> =>
+  page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+
+function offOrigin(page: Page): string[] {
+  const own = new URL(test.info().project.use.baseURL ?? 'http://localhost').host;
+  const seen: string[] = [];
+  page.on('request', (q) => {
+    const url = q.url();
+    if (!/^(data|blob):/.test(url) && new URL(url).host !== own) seen.push(url);
+  });
+  return seen;
+}
+
+const drawer = (page: Page) => page.locator("[data-fuaran-node-id='ds-studio-drawer']");
+const openStudio = async (page: Page) => {
+  await page.locator("[data-fuaran-node-id='ds-studio-trigger'] button").click();
+  await expect(drawer(page)).toBeVisible();
+};
+
+test('the Design Studio restyles the page and a child keeps what was typed', async ({ page }) => {
+  const off = offOrigin(page);
+  await page.goto('/index.html#/demo/intake');
+  const field = page.locator('main input[type="text"], main textarea').first();
+  await expect(field).toBeVisible({ timeout: 20_000 });
+  await field.fill('kept across a restyle');
+  const before = await pageVar(page, '--fuaran-surface-bg');
+  expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toBeNull();
+
+  await openStudio(page);
+  expect(await worstContrast(drawer(page).locator('*')), 'drawer text').toBeGreaterThanOrEqual(4.5);
+  await page.locator('#ds-studio-preset').selectOption('carbon-and-citron');
+  await expect.poll(() => pageVar(page, '--fuaran-surface-bg')).not.toBe(before);
+  await page.locator('#ds-studio-display-family').selectOption('eb-garamond');
+  await expect.poll(() => pageVar(page, '--fuaran-font-display')).toMatch(/EB Garamond/);
+  for (const policy of ['Rules', 'Elevation', 'Whitespace'])
+    await page.locator('#ds-studio-separation').selectOption(policy);
+
+  // A drag: the fast path writes the changed properties within a frame.
+  await page.locator('#ds-studio-base-size').fill('17');
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.fuaranRestyle ?? ''))
+    .toMatch(/^\d/);
+  const [ms] = (await page.evaluate(() => document.documentElement.dataset.fuaranRestyle!)).split(
+    ':',
+  );
+  expect(Number(ms), 'fast-path flush, ms').toBeLessThan(8);
+
+  await expect(field).toHaveValue('kept across a restyle');
+  expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toBeNull();
+
+  await page.locator("[data-fuaran-node-id='ds-studio-reset'] button").click();
+  await expect.poll(() => pageVar(page, '--fuaran-surface-bg')).toBe(before);
+  await expect(field).toHaveValue('kept across a restyle');
+  expect(off, 'requests to another origin').toEqual([]);
+});
+
+test('a hostile import is refused, the theme is kept, and nothing leaves the page', async ({
+  page,
+}) => {
+  const off = offOrigin(page);
+  await page.goto('/index.html#/demo/chart-atlas');
+  await openStudio(page);
+  await page.locator('#ds-studio-preset').selectOption('oxide-and-slate');
+  const styled = await pageVar(page, '--fuaran-surface-bg');
+  await page.getByRole('tab', { name: 'Expert' }).click();
+  await page
+    .locator('#ds-studio-import-text')
+    .fill('{"schemaVersion":1,"overrides":{"color.accent.fg":"url(https://evil.example/x)"}}');
+  await page
+    .locator(
+      "[data-fuaran-node-id='ds-studio-import'] button[type='submit'], [data-fuaran-node-id='ds-studio-import'] button",
+    )
+    .last()
+    .click();
+  await expect(page.locator("[data-fuaran-node-id='ds-studio-refusal']")).toBeVisible();
+  expect(await pageVar(page, '--fuaran-surface-bg')).toBe(styled);
+  expect(off, 'requests to another origin').toEqual([]);
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the emergency reset is reachable at 390 px in the ${scheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto('/index.html#/');
+    await openStudio(page);
+    const reset = page.locator("[data-fuaran-node-id='ds-studio-reset'] button");
+    await expect(reset).toBeInViewport();
+    expect(await worstContrast(reset), 'reset label').toBeGreaterThanOrEqual(4.5);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+  });
+}
+
+test('a ?studio= link previews for the session and Save alone stores it', async ({ page }) => {
+  await page.goto('/index.html#/demo/chart-atlas?studio=v1.ultramarine.e30');
+  const banner = page.locator("[data-fuaran-node-id='ds-studio-banner']");
+  await expect(banner).toBeVisible({ timeout: 20_000 });
+  expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toBeNull();
+  await banner.getByRole('button', { name: /^Save/ }).click();
+  expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toContain(
+    'ultramarine',
+  );
+});
+
+test('on the colour designer’s own page the drawer repeats none of its ids', async ({ page }) => {
+  await page.goto('/index.html#/demo/colour-designer');
+  await expect(page.locator('main h1, main h2').first()).toBeVisible({ timeout: 20_000 });
+  await openStudio(page);
+  await page.getByRole('tab', { name: 'Expert' }).click();
+  await expect(page.locator("[data-fuaran-node-id='ds-studio-expert-note']")).toBeVisible();
+  const repeated = await page.evaluate(() => {
+    const seen = new Map<string, number>();
+    for (const e of document.querySelectorAll('[id]')) seen.set(e.id, (seen.get(e.id) ?? 0) + 1);
+    return [...seen].filter(([, n]) => n > 1).map(([id]) => id);
+  });
+  expect(repeated).toEqual([]);
+});

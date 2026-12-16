@@ -96,8 +96,10 @@ let private navItem (id: string) (href: string) (label: string) (titleOpt: strin
   else
     baseNode |> Node.withAppearance Appearance.Plain
 
-/// Pure-Fuaran top header (`BoxRole.Header`, id `ds-topbar`).
-let topbarTree (dark: bool) (toggleMsg: 'Msg) : Node<'Msg> =
+/// Pure-Fuaran top header (`BoxRole.Header`, id `ds-topbar`). `tools` are the
+/// shell's own masthead controls (the Design Studio trigger), placed before the
+/// theme switch.
+let topbarTree (dark: bool) (toggleMsg: 'Msg) (tools: Node<'Msg> list) : Node<'Msg> =
   let toggleLabel =
     if dark then
       "Switch to light theme"
@@ -132,6 +134,7 @@ let topbarTree (dark: bool) (toggleMsg: 'Msg) : Node<'Msg> =
               TextSource.Literal
                 "Nothing leaves your browser – no server, no upload, no account, no key. Every page runs entirely client-side, and this origin's Content-Security-Policy permits no network calls beyond the site itself."
             )
+            yield! tools
             Fuaran.secondaryButton
               "ds-theme-toggle"
               { Defaults.button<'Msg> with

@@ -3200,3 +3200,122 @@ body.rcv {
   width: 100%;
   height: auto;
 }
+
+/* ─── the Design Studio (Phase 3188) ───
+   The masthead trigger wears the theme toggle's look. The drawer is a fixed
+   side panel over the page, never a column of it, so opening it reflows
+   nothing behind it; on a phone it takes the full width. Every colour is a
+   theme variable, so the drawer restyles with the page it is styling. */
+/* The trigger wears the theme toggle's frame (brand layer, section 5) and sits
+   beside it. On a phone the masthead has no room for its words: it becomes a
+   toggle-sized "Aa", so the lockup keeps its size. The words stay the button's
+   name; the glyph's own alternative text is empty, so it adds none. */
+[data-fuaran-node-id='ds-studio-trigger'] {
+  flex: none;
+}
+
+[data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button {
+  height: 2.75rem;
+  padding: 0 0.9rem;
+  border: var(--ds-border);
+  border-radius: 0.6rem;
+  background: var(--fuaran-color-elevated);
+  color: var(--fuaran-color-brand);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button:hover {
+  border-color: var(--fuaran-color-accent);
+}
+
+[data-fuaran-node-id='ds-studio-trigger']:not(:hover):not(:has(:focus-visible)) > .fuaran-tooltip {
+  visibility: hidden;
+}
+
+@media (max-width: 560px) {
+  [data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button {
+    width: 2.75rem;
+    padding: 0;
+    font-size: 0;
+  }
+  [data-fuaran-node-id='ds-studio-trigger'] > .fuaran-button::before {
+    content: 'Aa' / '';
+    font-family: var(--ds-font-serif);
+    font-size: 1.05rem;
+    font-style: italic;
+  }
+}
+
+[data-fuaran-node-id='ds-studio-drawer'] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 40;
+  box-sizing: border-box;
+  width: min(30rem, 100vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  background: var(--fuaran-surface-bg);
+  color: var(--fuaran-surface-ink);
+  border-left: 1px solid var(--fuaran-surface-rule);
+  box-shadow: -0.5rem 0 1.5rem color-mix(in srgb, var(--fuaran-surface-ink) 14%, transparent);
+}
+
+[data-fuaran-node-id='ds-studio-head'] {
+  position: sticky;
+  top: -1rem;
+  z-index: 1;
+  margin: -1rem -1.25rem 0;
+  padding: 1rem 1.25rem 0.6rem;
+  background: var(--fuaran-surface-bg);
+  border-bottom: 1px solid var(--fuaran-surface-rule);
+  align-items: center;
+}
+
+/* The drawer draws its own edge, so the aside box inside it draws none. */
+[data-fuaran-node-id='ds-studio-drawer'] > aside.fuaran-box-aside {
+  border-inline-start: none;
+  padding-inline-start: 0;
+}
+
+/* The title takes the head's first row, its three controls the second. */
+[data-fuaran-node-id='ds-studio-title'] {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+[data-fuaran-node-id='ds-studio-source'] {
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+[data-fuaran-node-id='ds-studio-export-text'] pre {
+  max-height: 16rem;
+  overflow: auto;
+}
+
+[data-fuaran-node-id='ds-studio-banner'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (max-width: 560px) {
+  [data-fuaran-node-id='ds-studio-drawer'] {
+    width: 100vw;
+    border-left: none;
+    padding-inline: 0.9rem;
+  }
+  [data-fuaran-node-id='ds-studio-head'] {
+    margin-inline: -0.9rem;
+    padding-inline: 0.9rem;
+    flex-wrap: wrap;
+  }
+}

@@ -96,6 +96,20 @@ type AgentRun =
     SystemSuffix: string
   }
 
+/// What the Design Studio styles the playground as (Phase 3188). The playground
+/// has no drawer: a `?studio=` link previews for the session with a Save /
+/// Revert banner, and a recipe saved here or in the gallery restyles it.
+[<RequireQualifiedAccess>]
+type StudioLook =
+  /// The published look; nothing of the Studio is loaded.
+  | Published
+  /// A `?studio=` link's look, for this session only, with its recipe's JSON.
+  | Preview of light: Theme * dark: Theme * json: string
+  /// The recipe this origin saved.
+  | Saved of light: Theme * dark: Theme
+  /// A link or a saved recipe that was refused; the published look stays.
+  | Refused of message: string
+
 type Model =
   {
     Session: Session.SessionState
@@ -202,6 +216,9 @@ type Model =
     /// Which "More tools" panels the visitor has opened or closed against their
     /// default (Phase 2078).
     Tools: Disclosure.Model
+    /// The Design Studio look a `?studio=` link or a saved recipe gives the
+    /// page (Phase 3188); the published look when there is neither.
+    Studio: StudioLook
   }
 
 type Msg =
@@ -210,6 +227,11 @@ type Msg =
   | SelectProvider of string
   | Send
   | ToggleTheme
+  /// The lazily loaded Studio's verdict on the link or saved recipe.
+  | StudioLooked of session: bool * Result<Theme * Theme * string, string>
+  | StudioSave
+  | StudioRevert
+  | StudioDismiss
   | LoadTree of Node<obj>
   | Share
   // The comparison's own messages.
@@ -435,8 +457,12 @@ type Effect =
   | HostView of HostPreview.Effect
   /// Empty the running app's state scope (a run starts, or stops).
   | ResetRunScope
-  | ApplyTheme of dark: bool
+  | ApplyTheme of dark: bool * theme: Theme
   | PersistDark of dark: bool
+  /// Load the Studio chunk and judge the link in the address, or the saved recipe.
+  | LoadStudioLook of href: string
+  /// Save: the previewed recipe's JSON into the one storage key.
+  | PersistStudioRecipe of json: string
   /// Hand a typed key to the provider's in-tab key store. The one value that
   /// carries a key: the runtime keeps no record of steps, messages or refusals
   /// (see `pageHost`), and nothing prints an effect.
@@ -542,6 +568,25 @@ let private resources (model: Model) : Map<ResourceKey, Resource> =
 [<Emit("(window.location.hash || '')")>]
 let private locationHash () : string = jsNative
 
+/// This tab's whole address, read once at boot for a `?studio=` link (Phase 3188).
+[<Emit("(window.location.href || '')")>]
+let private locationHref () : string = jsNative
+
+/// The recipe this origin saved from the Design Studio, or `""`. Only the key is
+/// read here; the Studio chunk that judges it loads only when there is one.
+[<Emit("(function(k){ try { return window.localStorage.getItem(k) || ''; } catch (e) { return ''; } })($0)")>]
+let private readStudioRecipe (key: string) : string = jsNative
+
+let private savedStudioRecipe () : string =
+  readStudioRecipe Fuaran.Showcase.StudioDrawer.StorageKey
+
+/// Store the previewed recipe under the Studio's one key: Save's one effect.
+[<Emit("(function(k, v){ try { window.localStorage.setItem(k, v); return true; } catch (e) { return false; } })($0, $1)")>]
+let private writeStudioRecipe (key: string) (json: string) : bool = jsNative
+
+let private storeStudioRecipe (json: string) : bool =
+  writeStudioRecipe Fuaran.Showcase.StudioDrawer.StorageKey json
+
 /// The current tree as a live-drive first sync, or nothing when there is none.
 let private fullTree (session: Session.SessionState) : LiveDriveMessage list =
   match session.Tree with
@@ -631,8 +676,23 @@ let private init () : Model * Step<Msg, Effect> list =
     Console = Console.empty
     Contribute = Contribute.empty
     PatternBank = PatternBank.init
-    Tools = Disclosure.init },
-  [ Do(Effect.ApplyTheme(Brand.initialDark ())); Do Effect.MathEnhance ]
+    Tools = Disclosure.init
+    Studio = StudioLook.Published },
+  [ yield Do(Effect.ApplyTheme(Brand.initialDark (), Brand.theme (Brand.initialDark ())))
+    yield Do Effect.MathEnhance
+    // The Studio chunk loads only when there is a look to judge.
+    let href = locationHref ()
+
+    if href.Contains "studio=" || savedStudioRecipe () <> "" then
+      yield Do(Effect.LoadStudioLook href) ]
+
+/// The page theme for `look` in one mode.
+let private studioTheme (dark: bool) (look: StudioLook) : Theme =
+  match look with
+  | StudioLook.Preview(light, darkTheme, _)
+  | StudioLook.Saved(light, darkTheme) -> if dark then darkTheme else light
+  | StudioLook.Published
+  | StudioLook.Refused _ -> Brand.theme dark
 
 // ─── update – the unified loop ───────────────────────────────────────────────
 
@@ -692,7 +752,37 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
   | ToggleTheme ->
     let dark = not model.Dark
 
-    { model with Dark = dark }, [ Effect.PersistDark dark; Effect.ApplyTheme dark ]
+    { model with Dark = dark },
+    [ Effect.PersistDark dark
+      Effect.ApplyTheme(dark, studioTheme dark model.Studio) ]
+  | StudioLooked(session, verdict) ->
+    let look =
+      match verdict with
+      | Ok(light, dark, json) when session -> StudioLook.Preview(light, dark, json)
+      | Ok(light, dark, _) -> StudioLook.Saved(light, dark)
+      | Error message -> StudioLook.Refused message
+
+    { model with Studio = look }, [ Effect.ApplyTheme(model.Dark, studioTheme model.Dark look) ]
+  | StudioSave ->
+    match model.Studio with
+    | StudioLook.Preview(light, dark, json) ->
+      { model with
+          Studio = StudioLook.Saved(light, dark) },
+      [ Effect.PersistStudioRecipe json ]
+    | _ -> model, []
+  | StudioRevert ->
+    // Back to what this origin saved, or to the published look.
+    let saved = savedStudioRecipe ()
+
+    { model with
+        Studio = StudioLook.Published },
+    [ yield Effect.ApplyTheme(model.Dark, Brand.theme model.Dark)
+      if saved <> "" then
+        yield Effect.LoadStudioLook "" ]
+  | StudioDismiss ->
+    { model with
+        Studio = StudioLook.Published },
+    []
   | VoicePane msg ->
     let voice, steps = Voice.update msg model.Voice
 
@@ -1764,6 +1854,61 @@ let private galleryPane (model: Model) : Node<Msg> list =
 /// The top line (Phase 2078): the gallery's lockup, node for node – the same
 /// ids, styled once in the shared brand layer – so the two entries of the site
 /// read as one product. The mark is the Mist asset in the dark theme.
+/// The session banner a `?studio=` link raises (Save / Revert), or a refusal's
+/// account; no banner otherwise. No masthead chrome: the drawer is the gallery's.
+let private studioBanner (look: StudioLook) : Node<Msg> option =
+  let banner (tone: ToneVariant) (heading: string) (body: string) (actions: Node<Msg> list) =
+    Fuaran.box
+      "pg-studio-banner"
+      { Defaults.box with
+          Role = BoxRole.Section
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+          Children =
+            [ Fuaran.callout
+                "pg-studio-banner-note"
+                { Defaults.callout with
+                    Heading = Some(TextSource.Literal heading)
+                    Body = TextSource.Literal body }
+              |> UiNode.withTone tone
+              Fuaran.box
+                "pg-studio-banner-actions"
+                { Defaults.box with
+                    Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+                    Children = actions } ] }
+
+  match look with
+  | StudioLook.Preview _ ->
+    Some(
+      banner
+        ToneVariant.Info
+        "Previewing a shared Design Studio look"
+        "This tab shows the look a link carried. Nothing is stored unless you save it; Revert returns the page to its own look."
+        [ Fuaran.primaryButton
+            "pg-studio-save"
+            { Defaults.button<Msg> with
+                Label = TextSource.Literal "Save this look"
+                OnClick = Action.dispatch StudioSave }
+          Fuaran.secondaryButton
+            "pg-studio-revert"
+            { Defaults.button<Msg> with
+                Label = TextSource.Literal "Revert"
+                OnClick = Action.dispatch StudioRevert } ]
+    )
+  | StudioLook.Refused message ->
+    Some(
+      banner
+        ToneVariant.Critical
+        "That design was refused; the page keeps its current look"
+        message
+        [ Fuaran.secondaryButton
+            "pg-studio-dismiss"
+            { Defaults.button<Msg> with
+                Label = TextSource.Literal "Dismiss"
+                OnClick = Action.dispatch StudioDismiss } ]
+    )
+  | StudioLook.Published
+  | StudioLook.Saved _ -> None
+
 let private topbar (dark: bool) : Node<Msg> =
   let toggleLabel =
     if dark then
@@ -2158,6 +2303,7 @@ let private pageTree (model: Model) : Node<Msg> =
           Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
           Children =
             [ topbar model.Dark
+              yield! studioBanner model.Studio |> Option.toList
               Fuaran.box
                 "pg-main"
                 { Defaults.box with
@@ -2241,7 +2387,8 @@ let probeEmptyModel () : Model =
     Console = Console.empty
     Contribute = Contribute.empty
     PatternBank = PatternBank.init
-    Tools = Disclosure.init }
+    Tools = Disclosure.init
+    Studio = StudioLook.Published }
 
 let probeWithPresenting (presenting: bool) (model: Model) : Model =
   { model with
@@ -2621,7 +2768,16 @@ let private handle (effect: Effect) : Handled<Msg> =
   | Effect.Parity e -> Handled.mapMsg ParityPane (HostPreview.Parity.handle e)
   | Effect.HostView e -> Handled.mapMsg HostViewPane (HostPreview.handle e)
   | Effect.ResetRunScope -> signal "page/reset-run-scope" RunMode.resetScope
-  | Effect.ApplyTheme dark -> signal "page/apply-theme" (fun () -> ThemeMount.applyTheme dark (Brand.theme dark))
+  | Effect.ApplyTheme(dark, theme) -> signal "page/apply-theme" (fun () -> ThemeMount.applyTheme dark theme)
+  | Effect.LoadStudioLook href ->
+    reply "page/studio-look" (fun deliver ->
+      (importValueDynamic Fuaran.Showcase.StudioDrawer.playgroundLook)
+        .``then`` (fun look ->
+          match look href with
+          | Some(session, verdict) -> deliver "looked" (StudioLooked(session, verdict))
+          | None -> ())
+      |> ignore)
+  | Effect.PersistStudioRecipe json -> signal "page/studio-save" (fun () -> storeStudioRecipe json |> ignore)
   | Effect.PersistDark dark -> signal "page/persist-dark" (fun () -> Brand.persistDark dark)
   | Effect.StoreKey(providerId, key) -> signal "page/store-key" (fun () -> (keyStoreFor providerId).Set key)
   | Effect.Share tree ->
@@ -2949,13 +3105,16 @@ let private kinds: EffectKind list =
      "answer-ask"
      "copy"
      "download-log"
-     "after-paint" ]
+     "after-paint"
+     "studio-save" ]
    |> List.map (fun id -> kind ("page/" + id) Shape.Signal page []))
   @ [ // The page's own calls.
       kind "page/ask-seed" Call page [ "written" ]
       kind "page/ask-tick" Call page [ "tick" ]
       kind "page/ask-gate" Call page [ "resolved"; "refused" ]
       kind "page/contribute" Call page [ "done" ]
+      // The Design Studio's look, judged by its lazily loaded chunk (Phase 3188).
+      kind "page/studio-look" Call page [ "looked" ]
       // The page's own resources.
       kind "page/agent" Stream model [ "emit"; "session"; "panels"; "messages"; "ask"; "done"; "failed" ]
       kind "page/panel-watch" Stream page [ "written" ]

@@ -395,7 +395,10 @@ let private view (model: Model) : TreeView<Msg> =
       hashCaption
       stage
       auditor
-      Exhibit.wireDrawerTree "sk-wire" "The app's JSON – search it for a colour" treeJson ]
+      Exhibit.wireDrawerTree "sk-wire" "The app's JSON – search it for a colour" treeJson
+      Exhibit.proseTree
+        "sk-measured"
+        "To restyle the whole gallery and measure what moved – the trees, the state, the design and the painted page – see [Design Independence, Measured](#/demo/design-independence)." ]
     (Exhibit.honestyTree "sk-honesty" "Why this works" honestyNotes)
   |> TreeView.ofTree
 

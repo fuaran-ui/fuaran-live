@@ -83,36 +83,47 @@ describe('design independence: the trees and the state do not move with the desi
   it('drives both specimens through their moves under three design swaps', () => {
     let page: Page = P.diApply(P.diMount(), house());
 
-    // The states the specimens pass through, each taken under every design.
+    // Three swaps away from the house look and back, with each design's own hashes.
+    const sequence = [...designs(), house()].map(
+      (d) => [d, [P.diRecipeHash(d), P.diResolvedHash(d)]] as const,
+    );
+
+    // The states the specimens pass through. The first and the last are taken
+    // under all three swaps and the way back; each one between under the design
+    // its move was made in and the next swap (measuring is the costly step).
     const states: { wire: string; state: string; wires: string[] }[] = [];
 
-    const measureUnderEveryDesign = () => {
+    // The page measures every design it is handed; read back its own row each time.
+    const measureUnder = (designsHere: typeof sequence) => {
       const at = projections(page);
-      const geometryWire = P.diGeometryWire(page) as string;
-      const rosettaWire = P.diRosettaWire(page) as string;
-      for (const d of [...designs(), house()]) {
+      const wires = [P.diGeometryWire(page) as string, P.diRosettaWire(page) as string];
+      // The row the move itself added, in the design already applied.
+      const [moveWire, moveState] = Array.from(P.diLastRow(page) as string[]);
+      expect({ wire: moveWire, state: moveState }).toEqual(at);
+      for (const [d, hashes] of designsHere) {
         page = P.diApply(page, d);
-        // 1 and 2: the same bytes and the same state, whatever the design.
-        expect(projections(page)).toEqual(at);
-        expect(P.diGeometryWire(page)).toBe(geometryWire);
-        expect(P.diRosettaWire(page)).toBe(rosettaWire);
+        const [wire, state, recipe, resolved] = Array.from(P.diLastRow(page) as string[]);
+        // 1 and 2: the same tree and the same state, whatever the design.
+        expect({ wire, state }).toEqual(at);
+        // 3: the row carries this design's own hashes.
+        expect([recipe, resolved]).toEqual(hashes);
       }
-      states.push({ ...at, wires: [geometryWire, rosettaWire] });
+      states.push({ ...at, wires });
     };
 
-    measureUnderEveryDesign();
+    measureUnder(sequence);
     expect(P.diSide(page)).toBe('inside');
 
     // Drag D out across the circle: the side test flips, and the figure's tree moves.
     page = P.diDragD(page, 54, 1);
     expect(P.diSide(page)).toBe('outside');
-    measureUnderEveryDesign();
+    measureUnder(sequence.slice(0, 1));
 
     // Rosetta: edit a metric, then select the next host tab.
     page = P.diNudgeValueA(page);
-    measureUnderEveryDesign();
+    measureUnder(sequence.slice(1, 2));
     page = P.diNextTab(page);
-    measureUnderEveryDesign();
+    measureUnder(sequence);
 
     // Every move changed the state and the tree; no design did.
     expect(new Set(states.map((s) => s.state)).size).toBe(states.length);
@@ -126,10 +137,10 @@ describe('design independence: the trees and the state do not move with the desi
 
     // The page's own verdicts over every row it measured: one tree per state, one
     // theme per recipe, every replay at the state it replayed.
-    expect(P.diRowCount(page)).toBeGreaterThan(16);
+    expect(P.diRowCount(page)).toBe(1 + 4 + 2 + 2 + 5);
     expect(Array.from(P.diVerdicts(page) as boolean[])).toEqual([true, true, true]);
     expect(fetchSpy).not.toHaveBeenCalled();
-  }, 120_000); // sixteen measured states, each hashing two whole page trees
+  }, 120_000); // each measured row hashes two whole page trees
 
   it('carries the Drawing in the measured wire, so a restyle reaching it would show', () => {
     const page = P.diMount();

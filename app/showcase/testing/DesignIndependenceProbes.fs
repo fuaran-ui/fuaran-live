@@ -152,6 +152,12 @@ let diVerdicts (model: DI.Model) : bool array =
 
 let diRowCount (model: DI.Model) : int = List.length model.Rows
 
+/// The newest row the page measured, as `[| tree; state; recipe; resolved |]`.
+let diLastRow (model: DI.Model) : string array =
+  match model.Rows with
+  | r :: _ -> [| r.Wire; r.State; r.Recipe; r.Resolved |]
+  | [] -> [||]
+
 /// The page's own tree, encoded: it shows the design's hashes, so this one is
 /// meant to move with the design.
 let diPageWire (model: DI.Model) : string =

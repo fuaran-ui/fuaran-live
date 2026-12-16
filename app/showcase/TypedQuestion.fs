@@ -593,10 +593,11 @@ let private askPanel (rounds: Round list) (model: Model) : Node<Msg> =
           yield
             hostButton
               "tq-supersede"
-              Fuaran.primaryButton
+              Fuaran.secondaryButton
               "Agent re-asks (tighter contract)"
               "The agent replaces its question with a stricter one – the first resolves Superseded, and your draft carries over."
-              Msg.Supersede ]
+              Msg.Supersede
+            |> Exhibit.part "accent-outline" ]
 
   Exhibit.panelTree
     "tq-ask"
@@ -611,6 +612,7 @@ let private askPanel (rounds: Round list) (model: Model) : Node<Msg> =
               [ Fuaran.badge
                   "tq-ask-id"
                   { Label = TextSource.Literal(sprintf "elicitation %s" active.Envelope.ElicitationId) }
+                |> Exhibit.part "tq-id"
                 status ] }
       // The DECODED artefact, presented with the page's draft.
       present resolved model active.Envelope.Tree
@@ -644,6 +646,7 @@ let private contractPanel (rounds: Round list) (model: Model) : Node<Msg> =
                   [ TextSource.Literal f.Name
                     TextSource.Literal(spaceText f.Space)
                     TextSource.Literal(if f.Required then "yes" else "no") ] ] }
+      |> Exhibit.part "table table-caps tq-table"
       Fuaran.heading
         "tq-answer-heading"
         { Defaults.heading with
@@ -652,7 +655,8 @@ let private contractPanel (rounds: Round list) (model: Model) : Node<Msg> =
       muted
         "tq-answer-note"
         "Built from the draft as you type – canonical bytes, ready for the gate. This is ALL the agent will ever see."
-      Fuaran.codeBlock "tq-answer-json" "json" (answerJson model.Draft) ]
+      Fuaran.codeBlock "tq-answer-json" "json" (answerJson model.Draft)
+      |> Exhibit.part "code-light" ]
 
 let private verdictTree (model: Model) : Node<Msg> list =
   match model.Verdict with
@@ -709,10 +713,11 @@ let private chipRow (id: string) (chips: (string * string) list) (msg: int -> Ms
         Children =
           chips
           |> List.mapi (fun i (chip, story) ->
-            hostButton (sprintf "%s-%d" id i) Fuaran.tertiaryButton chip story (msg i)) }
+            hostButton (sprintf "%s-%d" id i) Fuaran.secondaryButton chip story (msg i)
+            |> Exhibit.part "chip") }
 
 let private cheatPanel (model: Model) : Node<Msg> =
-  Exhibit.panelTree
+  Exhibit.sectionNoteTree
     "tq-cheats"
     "Try to cheat the contract"
     "Each chip is a hand-crafted answer document run through the shipped gate against the live contract. None of them resolves the elicitation – a refused answer never reaches the agent."
@@ -735,7 +740,7 @@ let private cheatPanel (model: Model) : Node<Msg> =
           |> Node.withTone ToneVariant.Info ]
 
 let private forgePanel (model: Model) : Node<Msg> =
-  Exhibit.panelTree
+  Exhibit.sectionNoteTree
     "tq-forges"
     "Forge the envelope itself"
     "Each chip takes the real envelope bytes above, flips one thing, and runs the shipped decoder. The refusal is the decoder's actual first error – the same one every conformant host surfaces."

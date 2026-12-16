@@ -320,6 +320,7 @@ let private view (model: Model) : TreeView<Msg> =
         "css"
         ("/* read from this page's stylesheets – shipped by the renderer; you author none of this */\n"
          + (rules |> List.map (fun r -> r.CssText) |> String.concat "\n"))
+      |> Exhibit.part "code-light"
 
   let notWritten =
     Exhibit.panelTree "rw-notwritten" "The media queries you didn't write" "Shipped by the renderer." [ shipped ]

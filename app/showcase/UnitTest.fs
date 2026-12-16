@@ -546,23 +546,22 @@ let private editor (model: Model) : Node<Msg> =
               ) } ]
       row
         "ut-editor-actions"
-        [ yield button "ut-add-btn" Fuaran.primaryButton "Add" Msg.Add
+        [ yield button "ut-add-btn" Fuaran.secondaryButton "Add" Msg.Add
           if not (List.isEmpty model.UserAsserts) then
             yield button "ut-clear-btn" Fuaran.tertiaryButton "Clear added" Msg.ClearAdded ] ]
 
 let private breakRow (model: Model) : Node<Msg> =
   let b = model.Breaks
 
-  let toggle (name: string) (label: string) (isOn: bool) : FilterSpec<Msg> =
-    { Name = name
-      Label = TextSource.Literal label
-      Kind = FormFieldKind.toggleControl (Binding.Static(Some isOn), fun _ -> Action.dispatch (Msg.Flip name)) }
+  let toggle (name: string) (label: string) (isOn: bool) : Node<Msg> =
+    button ("ut-break-" + name) Fuaran.secondaryButton label (Msg.Flip name)
+    |> Node.withExtraAttribute "aria-pressed" (if isOn then "true" else "false")
+    |> Exhibit.part (if isOn then "critical-outline" else "ut-break")
 
-  Exhibit.panelTree
+  Exhibit.sectionTree
     "ut-break-block"
     "Break it"
-    ""
-    [ Fuaran.filters
+    [ row
         "ut-breaks"
         [ toggle "empty-grid" "Empty the grid" b.EmptyGrid
           toggle "no-kpi" "Remove the revenue node" b.NoKpi
@@ -602,12 +601,19 @@ let private view (model: Model) : TreeView<Msg> =
       "px-lede-ut"
       "Write an assertion; it runs against the living interface in microseconds. Break the app and watch it catch you – then restyle the whole thing and every test stays green, because they test structure, not pixels.")
     [ probe model
-      Fuaran.box
+      Fuaran.gridLayoutTemplated
         "ut-split"
-        { Defaults.box<Msg> with
-            Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 16)
-            Role = BoxRole.Group
-            Children = [ stage model; suitePanel model; editor model ] }
+        "repeat(auto-fit, minmax(min(100%, 24rem), 1fr))"
+        { Defaults.gridLayout<Msg> with
+            Children =
+              [ stage model
+                Fuaran.box
+                  "ut-side"
+                  { Defaults.box<Msg> with
+                      Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 16)
+                      Role = BoxRole.Group
+                      Children = [ suitePanel model; editor model ] } ] }
+      |> Exhibit.part "ut-split"
       breakRow model
       contrastMock ]
     (Exhibit.honestyMarkdownTree "px-honesty-ut" "Assertions against the living UI" honestyNotes)

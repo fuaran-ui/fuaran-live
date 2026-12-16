@@ -448,30 +448,38 @@ let private hostRowNode
               Children =
                 [ Fuaran.text (sprintf "rosetta-fullhash-%s" slug) ("sha-256  " + h)
                   diffNode
-                  Fuaran.codeBlock (sprintf "rosetta-wire-%s" slug) "json" w ] } ]
+                  Fuaran.codeBlock (sprintf "rosetta-wire-%s" slug) "json" w ] }
+        |> Exhibit.part "wire" ]
     | _ -> []
+
+  let main =
+    Fuaran.box
+      (sprintf "rosetta-main-%s" slug)
+      { Defaults.box<Msg> with
+          Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
+          Role = BoxRole.Group
+          Children =
+            [ Fuaran.badge (sprintf "rosetta-badge-%s" slug) { Label = TextSource.Literal statusText }
+              |> Node.withTone tone
+              |> Exhibit.part "rosetta-status"
+              Fuaran.text (sprintf "rosetta-lang-%s" slug) lang
+              |> Node.withEmphasis Emphasis.Loud
+              |> Exhibit.part "rosetta-lang"
+              Fuaran.text (sprintf "rosetta-mech-%s" slug) mechanism
+              |> Node.withRole StyleRole.Caption
+              |> Exhibit.part "rosetta-mech"
+              Fuaran.text (sprintf "rosetta-hash-%s" slug) hashText
+              |> Node.withRole StyleRole.Data
+              |> Exhibit.part "rosetta-hash" ] }
+    |> Exhibit.part "rosetta-main"
 
   Fuaran.box
     (sprintf "rosetta-row-%s" slug)
     { Defaults.box<Msg> with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 6)
         Role = BoxRole.Group
-        Children =
-          (Fuaran.box
-            (sprintf "rosetta-main-%s" slug)
-            { Defaults.box<Msg> with
-                Layout = BoxLayout.Flex(Orientation.Horizontal, true, Some 10)
-                Role = BoxRole.Group
-                Children =
-                  [ Fuaran.badge (sprintf "rosetta-badge-%s" slug) { Label = TextSource.Literal statusText }
-                    |> Node.withTone tone
-                    Fuaran.text (sprintf "rosetta-lang-%s" slug) lang
-                    |> Node.withEmphasis Emphasis.Loud
-                    Fuaran.text (sprintf "rosetta-mech-%s" slug) mechanism
-                    |> Node.withRole StyleRole.Caption
-                    Fuaran.text (sprintf "rosetta-hash-%s" slug) hashText
-                    |> Node.withRole StyleRole.Data ] }
-           :: drawerNode) }
+        Children = main :: drawerNode }
+  |> Exhibit.part "rosetta-row"
 
 let private nativeRowNode (lang: string) (mechanism: string) : Node<Msg> =
   let slug = idSlug lang
@@ -486,10 +494,14 @@ let private nativeRowNode (lang: string) (mechanism: string) : Node<Msg> =
               (sprintf "rosetta-badge-%s" slug)
               { Label = TextSource.Literal "native surface over the Rust reference core – renders the Rust hash above" }
             |> Node.withTone ToneVariant.Subdued
+            |> Exhibit.part "rosetta-native"
             Fuaran.text (sprintf "rosetta-lang-%s" slug) lang
             |> Node.withEmphasis Emphasis.Loud
+            |> Exhibit.part "rosetta-lang"
             Fuaran.text (sprintf "rosetta-mech-%s" slug) mechanism
-            |> Node.withRole StyleRole.Caption ] }
+            |> Node.withRole StyleRole.Caption
+            |> Exhibit.part "rosetta-mech" ] }
+  |> Exhibit.part "rosetta-main rosetta-row"
 
 let private tierHeading (id: string) (text: string) : Node<Msg> =
   Fuaran.heading
@@ -498,6 +510,7 @@ let private tierHeading (id: string) (text: string) : Node<Msg> =
         Level = 4
         Text = TextSource.Literal text }
   |> Node.withRole StyleRole.Eyebrow
+  |> Exhibit.part "rosetta-tier"
 
 let private langs =
   [ "F#", "Fuaran.UI", "fsharp", Lang.Target.FSharp
@@ -596,7 +609,9 @@ let private view (model: Model) : TreeView<Msg> =
             Children =
               [ Fuaran.badge (sprintf "rosetta-tabtag-%d" i) { Label = TextSource.Literal tag }
                 |> Node.withTone ToneVariant.Brand
-                Fuaran.codeBlock (sprintf "rosetta-tabsrc-%d" i) codeLang src ] })
+                |> Exhibit.part "rosetta-tag"
+                Fuaran.codeBlock (sprintf "rosetta-tabsrc-%d" i) codeLang src
+                |> Exhibit.part "code-light" ] })
 
   let langTabs =
     Fuaran.tabs
@@ -617,7 +632,7 @@ let private view (model: Model) : TreeView<Msg> =
   let pythonControl =
     match model.PyPhase with
     | HostPhase.NotLoaded ->
-      Fuaran.secondaryButton
+      Fuaran.primaryButton
         "rosetta-py-run"
         { Defaults.button<Msg> with
             Label = TextSource.Literal "Run the Python host"
@@ -636,7 +651,7 @@ let private view (model: Model) : TreeView<Msg> =
   let goControl =
     match model.GoPhase with
     | HostPhase.NotLoaded ->
-      Fuaran.secondaryButton
+      Fuaran.primaryButton
         "rosetta-go-run"
         { Defaults.button<Msg> with
             Label = TextSource.Literal "Run the Go host"
@@ -721,6 +736,7 @@ let private view (model: Model) : TreeView<Msg> =
             TextSource.Literal
               "Because the app is a portable wire value – not framework-bound code – the same design renders on any conformant host, from a .NET or Python service to the browser, and outlives any single framework." }
     |> Node.withTone ToneVariant.Brand
+    |> Exhibit.part "rosetta-portability"
 
   let breakItButton =
     (if model.BreakIt then
@@ -737,6 +753,7 @@ let private view (model: Model) : TreeView<Msg> =
                 "Break it – add a naïve serialiser"
             )
           OnClick = Action.dispatch Msg.ToggleBreakIt }
+    |> Exhibit.part "rosetta-breakit-btn"
 
   let breakItChildren =
     if model.BreakIt then
@@ -758,6 +775,9 @@ let private view (model: Model) : TreeView<Msg> =
           Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 10)
           Role = BoxRole.Group
           Children = breakItChildren }
+    |> Node.withSurface SurfaceRole.Region
+    |> Node.withAppearance Appearance.Outline
+    |> Exhibit.part "rosetta-breakit"
 
   let honestyBox =
     Fuaran.box
@@ -784,8 +804,7 @@ let private view (model: Model) : TreeView<Msg> =
                     Label = TextSource.Literal "Read the wire specification at fuaran-ui.io"
                     Target = Some "_blank"
                     Rel = Some "noreferrer" } ] }
-    |> Node.withSurface SurfaceRole.Sunken
-    |> Node.withAppearance Appearance.Subtle
+    |> Exhibit.part "honesty"
 
   Exhibit.frameTree
     "rosetta"

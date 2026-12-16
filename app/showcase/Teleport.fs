@@ -951,7 +951,7 @@ let private viewState (state: ModelWithResume) : TreeView<Msg> =
 
       let actionButtons =
         [ yield
-            Fuaran.secondaryButton
+            Fuaran.primaryButton
               "tp-copy-link"
               { Defaults.button<Msg> with
                   Label =
@@ -963,7 +963,7 @@ let private viewState (state: ModelWithResume) : TreeView<Msg> =
                     )
                   OnClick = Action.dispatch Msg.CopyLink }
           yield
-            Fuaran.primaryButton
+            Fuaran.secondaryButton
               "tp-hop"
               { Defaults.button<Msg> with
                   Label =
@@ -974,6 +974,7 @@ let private viewState (state: ModelWithResume) : TreeView<Msg> =
                         "No phone handy? Hop it to a bare host"
                     )
                   OnClick = Action.dispatch Msg.Hop }
+            |> Exhibit.part "accent-outline"
           yield
             Fuaran.secondaryButton
               "tp-tamper-btn"
@@ -986,6 +987,7 @@ let private viewState (state: ModelWithResume) : TreeView<Msg> =
                         "Flip one byte"
                     )
                   OnClick = Action.dispatch Msg.ToggleTamper }
+            |> Exhibit.part "critical-outline"
           if not m.Bare then
             yield
               Fuaran.secondaryButton
@@ -1102,6 +1104,7 @@ let private viewState (state: ModelWithResume) : TreeView<Msg> =
       { Defaults.disclosure<Msg> with
           Heading = TextSource.Literal "The app as a string – no page, no URL, just the value"
           Children = stringDrawerChildren }
+    |> Exhibit.part "wire"
 
   let arrivalBannerNodes =
     match m.Arrival with
@@ -1217,8 +1220,7 @@ let private viewState (state: ModelWithResume) : TreeView<Msg> =
                           "Default-deny gate"
                         Fuaran.link "tp-bare-rcv-link" (receiverOrigin () + "/receiver.html") "Bare receiver"
                         Fuaran.link "tp-ts-rcv-link" (receiverOrigin () + "/ts-receiver.html") "TypeScript receiver" ] } ] }
-    |> Node.withSurface SurfaceRole.Sunken
-    |> Node.withAppearance Appearance.Subtle
+    |> Exhibit.part "honesty"
 
   let rootTree =
     if m.Bare && not m.ArrivedLive then

@@ -302,8 +302,47 @@ let private countRows (c: Counts) : TextSource list list =
     check "scroll region" "present" (string c.Scroll) (c.Scroll > 0)
     check "rich-layer highlight spans" "0" (string c.HighlightSpans) (c.HighlightSpans = 0) ]
 
+/// A rung: a numbered head band (the number, the title, one line under it) over
+/// its stage.
 let private rung (n: int) (title: string) (sub: string) (children: Node<Msg> list) : Node<Msg> =
-  Exhibit.panelTree (sprintf "dl-rung-%d" n) (sprintf "%d · %s" n title) sub children
+  let id = sprintf "dl-rung-%d" n
+
+  let vbox (suffix: string) (gap: int option) (kids: Node<Msg> list) : Node<Msg> =
+    Fuaran.box
+      (id + suffix)
+      { Defaults.box with
+          Layout = BoxLayout.Flex(Orientation.Vertical, false, gap)
+          Role = BoxRole.Group
+          Children = kids }
+
+  Fuaran.box
+    id
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 0)
+        Role = BoxRole.Section
+        Children =
+          [ Fuaran.box
+              (id + "-head")
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, false, Some 10)
+                  Role = BoxRole.Group
+                  Children =
+                    [ Fuaran.text (id + "-num") (string n) |> Exhibit.part "dl-num"
+                      vbox
+                        "-titles"
+                        None
+                        [ Fuaran.heading
+                            (id + "-title")
+                            { Defaults.heading with
+                                Level = 2
+                                Text = TextSource.Literal title }
+                          |> Exhibit.part "dl-title"
+                          Fuaran.text (id + "-sub") sub |> Exhibit.part "dl-sub" ] ] }
+            |> Exhibit.part "dl-head"
+            vbox "-stage" (Some 10) children |> Exhibit.part "dl-stage" ] }
+  |> Node.withSurface SurfaceRole.Region
+  |> Node.withAppearance Appearance.Outline
+  |> Exhibit.part "dl-rung"
 
 let private view (model: Model) : TreeView<Msg> =
   let rung1 =
@@ -317,6 +356,7 @@ let private view (model: Model) : TreeView<Msg> =
             { Defaults.button with
                 Label = TextSource.Literal "Open the dialog"
                 OnClick = Action.dispatch Msg.OpenDialog }
+          |> Exhibit.part "dl-reopen"
         Fuaran.box
           "dl-rung1-stage"
           { Defaults.box with
@@ -350,7 +390,8 @@ let private view (model: Model) : TreeView<Msg> =
                   TextSource.Literal "Expected"
                   TextSource.Literal "Counted"
                   TextSource.Literal "" ]
-              Rows = countRows c } ]
+              Rows = countRows c }
+        |> Exhibit.part "table dl-counts" ]
     | None -> []
 
   let rung2 =
@@ -398,7 +439,8 @@ let private view (model: Model) : TreeView<Msg> =
                   [ TextSource.Literal k
                     TextSource.Literal s
                     TextSource.Literal f
-                    TextSource.Literal r ]) } ]
+                    TextSource.Literal r ]) }
+        |> Exhibit.part "table dl-legend" ]
 
   let honestyNotes =
     [ "Both rungs render the same tree through the shipped renderer. The fidelity contract puts everything deterministic on the wire, so the base render needs no JavaScript – the rich layer (highlighting, the copy button, opening and dismissing the dialog) is declared client-only, layered on top. That's why rung 1 lets you drive the dialog and rung 2 cannot."

@@ -396,7 +396,7 @@ let private choice (id: string) (on: bool) (label: string) (disabled: bool) (msg
         Disabled = (if disabled then Some(Binding.Static(Some true)) else None) }
 
   if on then
-    Fuaran.primaryButton id spec
+    Fuaran.secondaryButton id spec |> Exhibit.part "accent-outline"
   else
     Fuaran.secondaryButton id spec
 

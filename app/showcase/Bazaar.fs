@@ -213,19 +213,24 @@ let private stallCard (s: Stall) : Node<Msg> =
     { Defaults.card with
         Heading = Some(TextSource.Literal s.Name)
         Children =
-          [ Fuaran.text ("bz-stall-blurb-" + s.Key) s.Blurb
+          [ Fuaran.text ("bz-stall-blurb-" + s.Key) s.Blurb |> Exhibit.part "bz-blurb"
             hbox
               ("bz-manifest-" + s.Key)
               [ yield
                   Fuaran.text ("bz-manifest-tag-" + s.Key) "asks for:"
                   |> Node.withRole StyleRole.Caption
+                  |> Exhibit.part "bz-asks"
                 for c in s.Manifest do
-                  yield badge (sprintf "bz-cap-%s-%s" s.Key c) ToneVariant.Subdued (plainLabel c) ]
-            Fuaran.secondaryButton
+                  yield
+                    badge (sprintf "bz-cap-%s-%s" s.Key c) ToneVariant.Subdued (plainLabel c)
+                    |> Exhibit.part "bz-cap" ]
+            Fuaran.primaryButton
               ("bz-add-" + s.Key)
               { Defaults.button<Msg> with
                   Label = TextSource.Literal "Mount →"
-                  OnClick = Action.dispatch (Msg.Mount s.Key) } ] }
+                  OnClick = Action.dispatch (Msg.Mount s.Key) }
+            |> Exhibit.part "bz-add" ] }
+  |> Exhibit.part "bz-stall"
 
 // ── one mounted guest, with its live tree + gate rows ──
 let private mountCard (granted: Map<int, Set<string>>) (m: Mounted) : Node<Msg> =
@@ -290,7 +295,10 @@ let private view (model: Model) : TreeView<Msg> =
     CJson.encodeNode hostTree
 
   let stallWall =
-    Exhibit.panelTree "bz-stalls" "The stalls" "" [ hbox "bz-stall-wall" (stalls |> List.map stallCard) ]
+    Exhibit.sectionTree
+      "bz-stalls"
+      "The stalls"
+      [ Exhibit.tilesTree "bz-stall-wall" 14.0 (stalls |> List.map stallCard) ]
 
   let workspace =
     Exhibit.panelTree
@@ -302,8 +310,9 @@ let private view (model: Model) : TreeView<Msg> =
             "bz-empty"
             "Mount a stall – each arrives as a sandboxed guest wearing its permissions on its sleeve."
           |> Node.withRole StyleRole.Caption
+          |> Exhibit.part "bz-empty"
         else
-          hbox "bz-mounts" (model.Mounted |> List.map (mountCard model.Granted)) ]
+          Exhibit.tilesTree "bz-mounts" 15.0 (model.Mounted |> List.map (mountCard model.Granted)) ]
 
   let export =
     if List.isEmpty model.Mounted then

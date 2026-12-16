@@ -206,6 +206,7 @@ let private row (id: string) (label: string) (value: string) : Node<Msg> =
     { Defaults.fact with
         Label = TextSource.Literal label
         Value = TextSource.Literal(if value = "" then "—" else value) }
+  |> Exhibit.part "fact-row"
 
 /// The accent answer as a swatch: the chosen value scoped as a token on the
 /// row, which the chip inside it paints with. It is the submitter's value shown
@@ -245,8 +246,10 @@ let private view (model: Model) : TreeView<Msg> =
               Fuaran.markdown
                 "ik-note"
                 "Nothing here is transmitted. This page has no server and no key; the values are the tab's."
-              |> Node.withRole StyleRole.Caption ] }
+              |> Node.withRole StyleRole.Caption
+              |> Exhibit.part "ik-note" ] }
     |> Node.withSurface SurfaceRole.Sunken
+    |> Exhibit.part "ik-readback"
 
   let formPanel =
     Exhibit.panelTree
@@ -255,7 +258,7 @@ let private view (model: Model) : TreeView<Msg> =
       "Edit anything. The pane beside it is not a mock-up of a submission — it is the value each field holds, read back as you type."
       [ Fuaran.gridLayoutTemplated
           "ik-split"
-          "repeat(auto-fit, minmax(min(20rem, 100%), 1fr))"
+          "minmax(0, 1.35fr) minmax(0, 1fr)"
           { Defaults.gridLayout<Msg> with
               Cols = 2
               Children = [ submission model; readback ] } ]

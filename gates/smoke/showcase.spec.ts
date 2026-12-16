@@ -262,3 +262,61 @@ test('the page frame keeps the site’s own type and ground', async ({ page }) =
   expect(honesty.background, 'the honesty section is not a box').toBe(clear);
   expect((await look('eb-frames-panel-note', ' p')).style).toBe('normal');
 });
+
+// The exhibit pages' own look, where a renderer default is a different design.
+// Each check holds one shared cause, on one page that shows it.
+test('the exhibit pages keep their own arrangement', async ({ page }) => {
+  const style = (selector: string, property: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), property);
+  const widths = (selector: string) =>
+    page
+      .locator(selector)
+      .evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().width)));
+
+  // Tiles share a row in equal columns, and stand one to a row on a phone.
+  const tiles = "[data-fuaran-node-id='bz-stall-wall'] > .fuaran-layout-grid > *";
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/index.html#/demo/bazaar');
+    await expect(page.locator(tiles).first()).toBeVisible({ timeout: 20_000 });
+    const sizes = await widths(tiles);
+    expect(Math.max(...sizes) - Math.min(...sizes), `tiles at ${width}px are equal`).toBeLessThan(
+      2,
+    );
+    const grid = await widths("[data-fuaran-node-id='bz-stall-wall'] > .fuaran-layout-grid");
+    const perRow = Math.floor(grid[0] / sizes[0]);
+    if (width === 390) expect(perRow, 'one tile to a row on a phone').toBe(1);
+    else expect(perRow, 'tiles share a row').toBeGreaterThanOrEqual(2);
+  }
+
+  // A row of buttons stays a row on a phone, wrapping where it must.
+  await page.goto('/index.html#/demo/unit-test');
+  const breaks = "[data-fuaran-node-id='ut-breaks'] > .fuaran-layout-stack";
+  await expect(page.locator(breaks)).toBeVisible({ timeout: 20_000 });
+  expect(await style(breaks, 'flex-direction')).toBe('row');
+
+  // A secondary button draws one outline, its own, not a second one around it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/index.html#/demo/teleport');
+  const hop = "[data-fuaran-node-id='tp-hop']";
+  await expect(page.locator(hop)).toBeVisible({ timeout: 20_000 });
+  expect(await style(hop, 'border-top-width')).toBe('0px');
+  expect(await style(`${hop} button`, 'border-top-width')).not.toBe('0px');
+  // The boarding pass's QR code is drawn at its size, not squeezed to nothing.
+  expect((await widths("[data-fuaran-node-id='tp-qr']"))[0]).toBeGreaterThan(100);
+
+  // A wire drawer is a quiet line, not a framed bar.
+  await page.goto('/index.html#/demo/infinite-skins');
+  const drawer = "[data-fuaran-node-id='sk-wire'] > .fuaran-layout-disclosure";
+  await expect(page.locator(drawer)).toBeVisible({ timeout: 20_000 });
+  expect(await style(drawer, 'border-top-width')).toBe('0px');
+
+  // A raised, titled group keeps its text off its edge.
+  await page.goto('/index.html#/demo/time-machine');
+  const inspect = "[data-fuaran-node-id='tm-inspect'] > .fuaran-box-group";
+  await expect(page.locator(inspect)).toBeVisible({ timeout: 20_000 });
+  expect(parseFloat(await style(inspect, 'padding-left'))).toBeGreaterThanOrEqual(12);
+});

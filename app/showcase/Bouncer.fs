@@ -321,7 +321,8 @@ let private chips: Node<Msg> =
               { Defaults.button<Msg> with
                   Label = TextSource.Literal a.Chip
                   Tooltip = Some(TextSource.Literal a.Story)
-                  OnClick = Action.dispatch (Msg.Run i) }) }
+                  OnClick = Action.dispatch (Msg.Run i) }
+            |> Exhibit.part "bnc-attack") }
 
 let private verdictPanel (log: LogRow list) : Node<Msg> =
   match List.tryHead log with

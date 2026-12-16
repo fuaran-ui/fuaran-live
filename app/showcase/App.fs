@@ -90,11 +90,17 @@ let private childRuntime: Runtime.IFuaranRuntime =
 // ─── host MVU state, messages, effects & resources ──────────────────────────
 
 type HostModel =
-  { Route: Pages.Route
+  {
+    Route: Pages.Route
     Children: ChildrenState
     Links: ChildLinks
     Conformance: Conformance.PanelState
-    Dark: bool }
+    Dark: bool
+    /// The Design Studio drawer (Phase 3188) and the theme it applies.
+    Studio: StudioDrawer.Model
+    /// The newest drag's number: a settle that answers an older one is stale.
+    SettleToken: int
+  }
 
 [<RequireQualifiedAccess>]
 type HostMsg =
@@ -103,6 +109,8 @@ type HostMsg =
   | ChildLoadMsg of ChildLoad
   | ConformanceResult of Conformance.PanelState
   | ToggleDark
+  | Studio of StudioDrawer.Msg
+  | StudioSettled of token: int
 
 [<RequireQualifiedAccess>]
 type HostEffect =
@@ -110,8 +118,18 @@ type HostEffect =
   | Child of ChildValue
   | LoadChild of string
   | LoadConformance
-  | ApplyTheme of dark: bool
+  | ApplyTheme of dark: bool * theme: Theme
   | PersistDark of dark: bool
+  /// The fast path: diffed custom properties, next animation frame.
+  | Restyle of theme: Theme
+  /// The committed path: queued properties now, then the chart style.
+  | CommitTheme of theme: Theme
+  /// A drag's settle: answers `StudioSettled token` once the drag pauses.
+  | Settle of token: int
+  /// Save: the recipe's JSON into the one storage key.
+  | PersistRecipe of json: string
+  /// Reset to Mineral & Copper: forget the save, re-apply the brand whole.
+  | ResetToBrand of dark: bool
 
 [<RequireQualifiedAccess>]
 type HostResource =
@@ -201,31 +219,82 @@ let private init (initialHref: string) : HostModel * Step<HostMsg, HostEffect> l
   let dark = Brand.initialDark ()
   let initialRoute = Pages.parseHref initialHref
 
+  let studio =
+    StudioDrawer.init (StudioDrawer.readSaved ()) (StudioDrawer.tokenOfHref initialHref)
+
   let seed =
     { Route = initialRoute
       Children = ChildrenState.empty
       Links = ChildLinks.empty
       Conformance = Conformance.PanelState.Pending
-      Dark = dark }
+      Dark = dark
+      Studio = studio
+      SettleToken = 0 }
 
   let routeModel, routeSteps = startRoute initialRoute seed
 
-  routeModel, [ Do(HostEffect.ApplyTheme dark); Do HostEffect.LoadConformance ] @ routeSteps
+  routeModel,
+  [ Do(HostEffect.ApplyTheme(dark, StudioDrawer.theme dark studio))
+    Do HostEffect.LoadConformance ]
+  @ routeSteps
+
+/// The pause after the last drag change that counts as its release: the
+/// slider carries one change channel, so the committed path keys on the pause.
+[<Literal>]
+let private SettleMs = 160
+
+/// The shell's steps for what the drawer's update asked for.
+let private studioSteps
+  (outcome: StudioDrawer.Outcome)
+  (model: HostModel)
+  : HostModel * Step<HostMsg, HostEffect> list =
+  let themeNow () =
+    StudioDrawer.theme model.Dark model.Studio
+
+  match outcome with
+  | StudioDrawer.Outcome.Nothing -> model, []
+  | StudioDrawer.Outcome.Restyle ->
+    let token = model.SettleToken + 1
+
+    { model with SettleToken = token }, [ Do(HostEffect.Restyle(themeNow ())); Do(HostEffect.Settle token) ]
+  | StudioDrawer.Outcome.Commit -> model, [ Do(HostEffect.CommitTheme(themeNow ())) ]
+  | StudioDrawer.Outcome.Persist json ->
+    model, [ Do(HostEffect.PersistRecipe json); Do(HostEffect.CommitTheme(themeNow ())) ]
+  | StudioDrawer.Outcome.ResetToBrand -> model, [ Do(HostEffect.ResetToBrand model.Dark) ]
+  | StudioDrawer.Outcome.ToggleDark ->
+    let dark = not model.Dark
+
+    { model with Dark = dark },
+    [ Do(HostEffect.ApplyTheme(dark, StudioDrawer.theme dark model.Studio))
+      Do(HostEffect.PersistDark dark) ]
 
 let private update (stamp: Stamp) (msg: HostMsg) (model: HostModel) : HostModel * Step<HostMsg, HostEffect> list =
   match Linking.step showcaseLinking stamp msg model with
   | Some(model', steps) -> model', steps
   | None ->
     match msg with
-    | HostMsg.BrowserAnswer(StandardAnswer.LocationChanged href) -> enterRoute (Pages.parseHref href) model
+    | HostMsg.BrowserAnswer(StandardAnswer.LocationChanged href) ->
+      let routed, routeSteps = enterRoute (Pages.parseHref href) model
+
+      match StudioDrawer.tokenOfHref href with
+      | Some token ->
+        let studio, outcome = StudioDrawer.preview token routed.Studio
+        let model', steps = studioSteps outcome { routed with Studio = studio }
+        model', routeSteps @ steps
+      | None -> routed, routeSteps
     | HostMsg.BrowserAnswer _ -> model, []
     | HostMsg.ChildMsg _
     | HostMsg.ChildLoadMsg _ -> model, []
     | HostMsg.ConformanceResult state -> { model with Conformance = state }, []
-    | HostMsg.ToggleDark ->
-      let dark = not model.Dark
-
-      { model with Dark = dark }, [ Do(HostEffect.ApplyTheme dark); Do(HostEffect.PersistDark dark) ]
+    | HostMsg.ToggleDark -> studioSteps StudioDrawer.Outcome.ToggleDark model
+    | HostMsg.Studio msg ->
+      let studio, outcome = StudioDrawer.update msg model.Studio
+      studioSteps outcome { model with Studio = studio }
+    | HostMsg.StudioSettled token ->
+      if token = model.SettleToken then
+        model, [ Do(HostEffect.CommitTheme(StudioDrawer.theme model.Dark model.Studio)) ]
+      else
+        model, []
 
 // ─── resources & effect performers ──────────────────────────────────────────
 
@@ -264,6 +333,46 @@ let private persistDarkKind: EffectKind =
     Answers = FirstParty
     Replies = [] }
 
+let private restyleKind: EffectKind =
+  { Id = "showcase/studio-restyle"
+    Shape = Shape.Signal
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
+let private commitThemeKind: EffectKind =
+  { Id = "showcase/studio-commit"
+    Shape = Shape.Signal
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
+let private settleKind: EffectKind =
+  { Id = "showcase/studio-settle"
+    Shape = Call
+    Classes = Set.empty
+    Determinism = Set.singleton Clock
+    Answers = FirstParty
+    Replies = [ "settled" ] }
+
+let private persistRecipeKind: EffectKind =
+  { Id = "showcase/studio-save"
+    Shape = Shape.Signal
+    Classes = Set.singleton Standard.Writes
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
+let private resetKind: EffectKind =
+  { Id = "showcase/studio-reset"
+    Shape = Shape.Signal
+    Classes = Set.singleton Standard.Writes
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
 let private mathObserverKind: EffectKind =
   { Id = "showcase/math-observer"
     Shape = Stream
@@ -273,7 +382,15 @@ let private mathObserverKind: EffectKind =
     Replies = [] }
 
 let private ownKinds: EffectKind list =
-  [ loadConformanceKind; applyThemeKind; persistDarkKind; mathObserverKind ]
+  [ loadConformanceKind
+    applyThemeKind
+    persistDarkKind
+    restyleKind
+    commitThemeKind
+    settleKind
+    persistRecipeKind
+    resetKind
+    mathObserverKind ]
 
 let private extractErrorMessage (err: obj) : string =
   if isNull err then
@@ -344,9 +461,32 @@ let private handleOwnEffect (eff: HostEffect) : Handled<HostMsg> =
   | HostEffect.LoadConformance ->
     { Invocation = inv loadConformanceKind.Id None
       Perform = fun _ -> Reply(fun deliver -> Conformance.load (HostMsg.ConformanceResult >> deliver "ready")) }
-  | HostEffect.ApplyTheme dark ->
+  | HostEffect.ApplyTheme(dark, theme) ->
     { Invocation = inv applyThemeKind.Id (Some(if dark then "dark" else "light"))
-      Perform = fun _ -> Signal(fun () -> ThemeMount.applyTheme dark (Brand.theme dark)) }
+      Perform = fun _ -> Signal(fun () -> ThemeMount.applyTheme dark theme) }
+  | HostEffect.Restyle theme ->
+    { Invocation = inv restyleKind.Id None
+      Perform = fun _ -> Signal(fun () -> ThemeMount.restyle theme) }
+  | HostEffect.CommitTheme theme ->
+    { Invocation = inv commitThemeKind.Id None
+      Perform = fun _ -> Signal(fun () -> ThemeMount.commit theme |> ignore) }
+  | HostEffect.Settle token ->
+    { Invocation = inv settleKind.Id (Some(string token))
+      Perform =
+        fun _ ->
+          Reply(fun deliver ->
+            window.setTimeout ((fun () -> deliver "settled" (HostMsg.StudioSettled token)), SettleMs)
+            |> ignore) }
+  | HostEffect.PersistRecipe json ->
+    { Invocation = inv persistRecipeKind.Id None
+      Perform = fun _ -> Signal(fun () -> StudioDrawer.writeSaved json |> ignore) }
+  | HostEffect.ResetToBrand dark ->
+    { Invocation = inv resetKind.Id None
+      Perform =
+        fun _ ->
+          Signal(fun () ->
+            StudioDrawer.clearSaved ()
+            ThemeMount.resetToBrand dark) }
   | HostEffect.PersistDark dark ->
     { Invocation = inv persistDarkKind.Id (Some(if dark then "dark" else "light"))
       Perform = fun _ -> Signal(fun () -> Brand.persistDark dark) }
@@ -419,7 +559,17 @@ let private view (model: HostModel) : TreeView<HostMsg> =
         Layout = BoxLayout.Flex(Orientation.Vertical, false, Some 20)
         Role = BoxRole.Group
         Children =
-          [ Pages.topbarTree model.Dark HostMsg.ToggleDark
+          [ Pages.topbarTree
+              model.Dark
+              HostMsg.ToggleDark
+              [ StudioDrawer.trigger model.Studio |> Fuaran.UI.Node.mapMsg HostMsg.Studio ]
+            if model.Studio.Open then
+              StudioDrawer.view model.Dark model.Studio
+              |> Fuaran.UI.Node.mapMsg HostMsg.Studio
+            yield!
+              StudioDrawer.banner model.Studio
+              |> Option.map (Fuaran.UI.Node.mapMsg HostMsg.Studio)
+              |> Option.toList
             Pages.pillarNavTree model.Route
             Fuaran.box
               "ds-main"

@@ -450,3 +450,40 @@ test('on the colour designer’s own page the drawer repeats none of its ids', a
   });
   expect(repeated).toEqual([]);
 });
+
+// ─── design independence, measured (Phase 3189) ───────────────────────────────
+// Two restyles from the drawer: the page's tree and state hashes hold, its
+// design hashes move, and its own read-back of the painted page finds no
+// contrast breach and nothing fetched from another origin.
+
+test('design independence: two restyles move the design and nothing else', async ({ page }) => {
+  const off = offOrigin(page);
+  const fact = (id: string) =>
+    page.locator(`[data-fuaran-node-id='${id}']`).innerText({ timeout: 20_000 });
+  await page.goto('/index.html#/demo/design-independence');
+  await expect(page.locator("[data-fuaran-node-id='di-p4-breaches']")).toBeVisible({
+    timeout: 20_000,
+  });
+  const tree = await fact('di-p1-geometry');
+  const state = await fact('di-p2-state');
+  const recipes = [await fact('di-p3-recipe')];
+
+  await openStudio(page);
+  for (const preset of ['carbon-and-citron', 'oxide-and-slate']) {
+    await page.locator('#ds-studio-preset').selectOption(preset);
+    await expect.poll(() => fact('di-p3-recipe')).not.toBe(recipes[recipes.length - 1]);
+    recipes.push(await fact('di-p3-recipe'));
+  }
+  await page.locator('#ds-studio-separation').selectOption('Borders');
+  await expect.poll(() => fact('di-p3-recipe')).not.toBe(recipes[recipes.length - 1]);
+
+  expect(await fact('di-p1-geometry')).toBe(tree);
+  expect(await fact('di-p2-state')).toBe(state);
+  for (const verdict of ['di-p1-verdict', 'di-p2-verdict', 'di-p3-verdict', 'di-p4-verdict'])
+    await expect(page.locator(`[data-fuaran-node-id='${verdict}']`)).toHaveClass(
+      /\bfuaran-tone-success\b/,
+    );
+  await expect.poll(() => fact('di-p4-breaches')).toMatch(/\b0\s*$/);
+  expect(await fact('di-p4-requests')).toMatch(/\/ 0\s*$/);
+  expect(off, 'requests to another origin').toEqual([]);
+});

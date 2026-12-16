@@ -114,6 +114,13 @@ let private pageKind (id: string) (shape: Shape) (clock: bool) (replies: string 
 
 let private pageManifest (id: string) (kinds: EffectKind list) : ChildManifest = { Id = id; Kinds = kinds; Uses = [] }
 
+let private designIndependenceManifest: ChildManifest =
+  pageManifest
+    "design-independence"
+    [ pageKind "design-independence/audit" Shape.Call false [ "audited" ]
+      pageKind "design-independence/handles" Shape.Stream false [ "handles" ]
+      pageKind "design-independence/design" Shape.Stream false [ "design" ] ]
+
 let private degradationManifest: ChildManifest =
   pageManifest
     "degradation"
@@ -526,7 +533,7 @@ let pages: Page list =
       "Switch Fuaran's ambient default-deny EgressPolicy live and watch undeclared origins and mailto: links rewrite to about:blank#fuaran-egress-refused with host-only markers, while javascript: and protocol-relative payloads fail the scheme floor under every policy."
       (child (ChildManifest.usingHost "egress-firewall" []) (fun () -> importValueDynamic EgressFirewall.childBody))
 
-    // ── 4. Intent, not implementation (13) ───────────────────────────────────
+    // ── 4. Intent, not implementation (14) ───────────────────────────────────
     page
       "infinite-skins"
       "Infinite Skins"
@@ -535,6 +542,14 @@ let pages: Page list =
       false
       "One tree across five design systems, with a live contrast auditor."
       (child skinsManifest (fun () -> importValueDynamic Skins.childBody))
+    page
+      "design-independence"
+      "Design Independence, Measured"
+      Pillar.Intent
+      gTheme
+      false
+      "Restyle the gallery from the Design Studio and watch four projections: the trees and the state hash the same, the design's own hashes move, and the painted page stays readable with nothing fetched."
+      (child designIndependenceManifest (fun () -> importValueDynamic DesignIndependence.childBody))
     page
       "bring-your-own-tokens"
       "Bring Your Own Tokens"

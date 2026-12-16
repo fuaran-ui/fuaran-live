@@ -292,7 +292,7 @@ let private sideColour (s: Side option) : string =
 let handleKeyX (i: int) : string = sprintf "geo.pt.%d.x" i
 let handleKeyY (i: int) : string = sprintf "geo.pt.%d.y" i
 
-let private handleKeySet: Set<string> =
+let handleKeySet: Set<string> =
   [ for i in 0 .. initialPoints.Length - 1 do
       yield handleKeyX i
       yield handleKeyY i ]
@@ -313,7 +313,7 @@ let pointHandles: DrawingHandle list =
         HitRadius = Some 4.5
         Step = Some 1.0 })
 
-let private readPointsFromStore (inst: StateStore.StateStoreInstance) : Pt list =
+let readPointsFromStore (inst: StateStore.StateStoreInstance) : Pt list =
   let sources =
     { BindingResolver.empty with
         State = inst.Snapshot() }
@@ -411,7 +411,7 @@ let figure (points: Pt list) : Node<obj> =
           ) }
   |> Fuaran.withHandles pointHandles
 
-let private sideWord (s: Side option) : string =
+let sideWord (s: Side option) : string =
   match s with
   | Some Side.Inside -> "inside"
   | Some Side.On -> "on"
@@ -489,12 +489,14 @@ let private claims: Exhibit.Claim list =
     Exhibit.Claim.Limit
       "The triangles are found by testing every triple, which suits seven points and is not how a triangulation of thousands would be built." ]
 
-let private view (model: Model) : TreeView<Msg> =
-  let pts = Array.ofList model.Points
+/// The page's tree for `points`: what `view` draws, and what the design
+/// independence page encodes and hashes (Phase 3189).
+let private pageTree (points: Pt list) : Node<Msg> =
+  let pts = Array.ofList points
   let circle = circleThrough pts.[0] pts.[1] pts.[2]
   let side = circle |> Option.bind (sideOf pts.[3])
   let power = circle |> Option.bind (powerOf pts.[3])
-  let drawingObj = figure model.Points
+  let drawingObj = figure points
   let drawingMsg = Node.mapMsg (fun _ -> Msg.NoOp) drawingObj
 
   let verdictTone =
@@ -523,17 +525,16 @@ let private view (model: Model) : TreeView<Msg> =
     |> Node.withTone verdictTone
 
   let figurePanel =
-    Exhibit.panelTree
+    ExhibitPatterns.region
       "geo-figure-panel"
       "Drag the points"
       "A, B and C make the circle. D is tested against it: drag D across the circle and the sign flips. The coloured cells are the Voronoi cells of all seven points, and the thin lines the Delaunay triangles they are read from."
-      [ drawingMsg; verdictCallout ]
+      [ drawingMsg ]
 
   let howPanel =
-    Exhibit.panelTree
+    Exhibit.sectionTree
       "geo-how-panel"
       "One algebra, one operation, applied everywhere"
-      ""
       [ Exhibit.pointsTree "geo-steps" howSteps |> Exhibit.part "geo-steps" ]
 
   let currentBitsNodes =
@@ -574,33 +575,38 @@ let private view (model: Model) : TreeView<Msg> =
           TextSource.Literal(if matches.[i] then "same" else "DIFFERENT") ] ]
 
   let bytesPanel =
-    Exhibit.panelTree
+    ExhibitPatterns.evidenceLedger
       "geo-bytes-panel"
       "The same bits"
       "The package pins its arithmetic: a fixed order of every sum, no fused multiply-add and no call into the host's maths library, so it answers the same bits in this browser as on .NET."
-      (currentBitsNodes
-       @ [ Fuaran.heading
-             "geo-ex-heading"
-             { Defaults.heading with
-                 Level = 4
-                 Text = TextSource.Literal("The published example: " + publishedId) }
-           Fuaran.text
-             "geo-match"
-             (sprintf
-               "%d of %d coefficients equal the published bits, computed in this browser from the published inputs."
-               matchCount
-               example.Length)
-           |> Exhibit.part "geo-match"
-           Fuaran.table
-             "geo-ex-bits"
-             { Defaults.table<Msg> with
-                 Headers =
-                   [ TextSource.Literal "Blade"
-                     TextSource.Literal "Computed here"
-                     TextSource.Literal "Published"
-                     TextSource.Literal "Verdict" ]
-                 Rows = exampleRows }
-           |> Exhibit.part "table table-compact geo-bits geo-ex" ])
+      [ yield!
+          match currentBitsNodes with
+          | [] -> []
+          | nodes -> [ ExhibitPatterns.entry "geo-cur-entry" nodes ]
+        ExhibitPatterns.entry
+          "geo-ex-entry"
+          [ Fuaran.heading
+              "geo-ex-heading"
+              { Defaults.heading with
+                  Level = 4
+                  Text = TextSource.Literal("The published example: " + publishedId) }
+            Fuaran.text
+              "geo-match"
+              (sprintf
+                "%d of %d coefficients equal the published bits, computed in this browser from the published inputs."
+                matchCount
+                example.Length)
+            |> Exhibit.part "geo-match"
+            Fuaran.table
+              "geo-ex-bits"
+              { Defaults.table<Msg> with
+                  Headers =
+                    [ TextSource.Literal "Blade"
+                      TextSource.Literal "Computed here"
+                      TextSource.Literal "Published"
+                      TextSource.Literal "Verdict" ]
+                  Rows = exampleRows }
+            |> Exhibit.part "table table-compact geo-bits geo-ex" ] ]
 
   let wireDrawer =
     Exhibit.wireDrawerTree
@@ -612,21 +618,23 @@ let private view (model: Model) : TreeView<Msg> =
     "geometry"
     "Drag the Points"
     "Geometric algebra, running in your browser. In conformal geometric algebra a point and a circle are each one object of the same algebra, and building or testing them is a product, not a formula solved case by case. Drag the points: the circle through three of them is one outer product, whether a fourth is inside it is the sign of one more product, and the Voronoi cells of all seven are that same test applied to every triple. All of it is recomputed on every move by Fuaran.Compute.GeometricAlgebra, a pinned geometric algebra package compiled into this page."
-    [ figurePanel; howPanel; bytesPanel; wireDrawer ]
+    [ ExhibitPatterns.scientificInstrument "geo-bench" figurePanel [ verdictCallout; howPanel ]
+      bytesPanel
+      wireDrawer ]
     claims
-  |> TreeView.ofTree
+
+/// The page's tree for `points`, at the message type the design independence
+/// page measures it at.
+let specimenTree (points: Pt list) : Node<obj> = pageTree points |> Node.mapMsg box
+
+let private view (model: Model) : TreeView<Msg> =
+  pageTree model.Points |> TreeView.ofTree
 
 let private componentSpec: Component<string, Model, Msg, NoEffect, GeometryResource, TreeView<Msg>> =
   { Init = init
     Update = update
     Resources = resources
     View = view }
-
-/// Manifest declared eagerly by the registry before lazy chunk load.
-let manifest: ChildManifest =
-  { Id = "geometry"
-    Kinds = [ handleResourceKind ]
-    Uses = [] }
 
 /// Lazy-linked child body erased at the module's concrete types.
 let childBody: ChildBody<string, TreeView<obj>> =

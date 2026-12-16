@@ -130,6 +130,8 @@ type HostEffect =
   | PersistRecipe of json: string
   /// Reset to Mineral & Copper: forget the save, re-apply the brand whole.
   | ResetToBrand of dark: bool
+  /// The design just applied, announced to whoever measures it.
+  | AnnounceDesign of design: StudioDrawer.AppliedDesign
 
 [<RequireQualifiedAccess>]
 type HostResource =
@@ -235,6 +237,7 @@ let private init (initialHref: string) : HostModel * Step<HostMsg, HostEffect> l
 
   routeModel,
   [ Do(HostEffect.ApplyTheme(dark, StudioDrawer.theme dark studio))
+    Do(HostEffect.AnnounceDesign(StudioDrawer.applied dark studio))
     Do HostEffect.LoadConformance ]
   @ routeSteps
 
@@ -251,22 +254,29 @@ let private studioSteps
   let themeNow () =
     StudioDrawer.theme model.Dark model.Studio
 
+  let announce (dark: bool) =
+    Do(HostEffect.AnnounceDesign(StudioDrawer.applied dark model.Studio))
+
   match outcome with
   | StudioDrawer.Outcome.Nothing -> model, []
   | StudioDrawer.Outcome.Restyle ->
     let token = model.SettleToken + 1
 
     { model with SettleToken = token }, [ Do(HostEffect.Restyle(themeNow ())); Do(HostEffect.Settle token) ]
-  | StudioDrawer.Outcome.Commit -> model, [ Do(HostEffect.CommitTheme(themeNow ())) ]
+  | StudioDrawer.Outcome.Commit -> model, [ Do(HostEffect.CommitTheme(themeNow ())); announce model.Dark ]
   | StudioDrawer.Outcome.Persist json ->
-    model, [ Do(HostEffect.PersistRecipe json); Do(HostEffect.CommitTheme(themeNow ())) ]
-  | StudioDrawer.Outcome.ResetToBrand -> model, [ Do(HostEffect.ResetToBrand model.Dark) ]
+    model,
+    [ Do(HostEffect.PersistRecipe json)
+      Do(HostEffect.CommitTheme(themeNow ()))
+      announce model.Dark ]
+  | StudioDrawer.Outcome.ResetToBrand -> model, [ Do(HostEffect.ResetToBrand model.Dark); announce model.Dark ]
   | StudioDrawer.Outcome.ToggleDark ->
     let dark = not model.Dark
 
     { model with Dark = dark },
     [ Do(HostEffect.ApplyTheme(dark, StudioDrawer.theme dark model.Studio))
-      Do(HostEffect.PersistDark dark) ]
+      Do(HostEffect.PersistDark dark)
+      announce dark ]
 
 let private update (stamp: Stamp) (msg: HostMsg) (model: HostModel) : HostModel * Step<HostMsg, HostEffect> list =
   match Linking.step showcaseLinking stamp msg model with
@@ -292,7 +302,9 @@ let private update (stamp: Stamp) (msg: HostMsg) (model: HostModel) : HostModel 
       studioSteps outcome { model with Studio = studio }
     | HostMsg.StudioSettled token ->
       if token = model.SettleToken then
-        model, [ Do(HostEffect.CommitTheme(StudioDrawer.theme model.Dark model.Studio)) ]
+        model,
+        [ Do(HostEffect.CommitTheme(StudioDrawer.theme model.Dark model.Studio))
+          Do(HostEffect.AnnounceDesign(StudioDrawer.applied model.Dark model.Studio)) ]
       else
         model, []
 
@@ -373,6 +385,14 @@ let private resetKind: EffectKind =
     Answers = FirstParty
     Replies = [] }
 
+let private announceDesignKind: EffectKind =
+  { Id = "showcase/studio-announce"
+    Shape = Shape.Signal
+    Classes = Set.empty
+    Determinism = Set.empty
+    Answers = FirstParty
+    Replies = [] }
+
 let private mathObserverKind: EffectKind =
   { Id = "showcase/math-observer"
     Shape = Stream
@@ -390,6 +410,7 @@ let private ownKinds: EffectKind list =
     settleKind
     persistRecipeKind
     resetKind
+    announceDesignKind
     mathObserverKind ]
 
 let private extractErrorMessage (err: obj) : string =
@@ -490,6 +511,9 @@ let private handleOwnEffect (eff: HostEffect) : Handled<HostMsg> =
   | HostEffect.PersistDark dark ->
     { Invocation = inv persistDarkKind.Id (Some(if dark then "dark" else "light"))
       Perform = fun _ -> Signal(fun () -> Brand.persistDark dark) }
+  | HostEffect.AnnounceDesign design ->
+    { Invocation = inv announceDesignKind.Id None
+      Perform = fun _ -> Signal(fun () -> StudioDrawer.announce design) }
   | HostEffect.Browser _
   | HostEffect.Child _
   | HostEffect.LoadChild _ -> invalidOp "Routed through outer Standard/Linking interpreter"

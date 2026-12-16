@@ -413,7 +413,8 @@ let private showcaseHref: string =
 [<Emit("(function(u){try{var p=new URL(u);return (p.protocol==='https:'||p.protocol==='http:')?p.hostname:null;}catch(e){return null;}})($0)")>]
 let private absoluteHost (url: string) : string option = jsNative
 
-/// Where the PAGE's own trees may link (Phase 2078): the docs site, and the
+/// Where the PAGE's own trees may link (Phase 2078): the docs site, this
+/// repository's SECURITY.md on its forge, and the
 /// gallery's origin when the build names one, for hyperlinks only — exactly the
 /// allowance the gallery's shell makes for the docs site and the playground.
 /// Every other destination stays refused. A model's tree never reads this:
@@ -424,7 +425,8 @@ let private pageEgress: Sanitize.EgressPolicy =
   let link host policy =
     Sanitize.allowOrigin (Sanitize.EgressOrigin.ExactHost host) [ Sanitize.EgressClass.Hyperlink ] policy
 
-  let docs = Sanitize.denyNonLocalEgress |> link "fuaran-ui.io"
+  // The trust panel's threat model is the repository's SECURITY.md.
+  let docs = Sanitize.denyNonLocalEgress |> link "fuaran-ui.io" |> link "github.com"
 
   match absoluteHost showcaseHref with
   | Some host -> link host docs
@@ -1263,7 +1265,7 @@ and private beginRun (agentCmd: Cmd<Msg>) (model: Model) : Model * Cmd<Msg> =
 // chrome is Fuaran too). Mirrors the showcase landing's intro so a visitor who
 // lands straight on the playground gets the same framing + the nine-host claim,
 // plus a door across to the showcase (the reciprocal of the showcase's door here).
-let private heroIntro: Node<unit> =
+let private heroIntro: Node<Msg> =
   Fuaran.dashboard
     "pg-hero-block"
     { Defaults.dashboard with
@@ -1867,76 +1869,107 @@ let private topbar (dark: bool) : Node<Msg> =
             // the docs-site masthead lockup.
             Fuaran.markdown "ds-brand-tagline" "The source for generative UI" ] }
 
+/// The key field: the one control the page draws outside `Node`, in a page
+/// control slot of its own (Phase 2078). The renderer's text control is
+/// controlled, and a controlled input carries what was typed as its `value`
+/// attribute, so a key typed into it would sit in the DOM. This input is
+/// uncontrolled: the browser holds what was typed, the page never reads it
+/// back, and each keystroke goes to the provider's in-tab key store.
+///
+/// Masked, and opted out of form autofill / spellcheck: the value is a
+/// credential, so it should not enter the browser's saved-form history or be
+/// shipped to a spellcheck service. (A password manager may still offer to
+/// store it — that is the user's own vault, and their call.)
+let private keyField (providerLabel: string) (dispatch: Msg -> unit) : Node<Msg> =
+  ModelTree.control "fl-key" (fun () ->
+    Html.input
+      [ prop.className "fl-key"
+        prop.type' "password"
+        prop.autoComplete "off"
+        prop.spellCheck false
+        prop.placeholder (providerLabel + " key · in-tab only")
+        prop.onChange (fun (v: string) -> dispatch (SetKey v)) ]
+    |> Rendered.ofReact)
+
 /// The BYOK connect row – provider + key + the in-tab-only badge. Lives beneath
 /// the intro and above the workspace: pasting a key is a step you take before
 /// building, not brand chrome, so it sits with the work rather than in the header.
-let private connectRow (model: Model) (dispatch: Msg -> unit) : ReactElement =
+let private connectRow (model: Model) (dispatch: Msg -> unit) : Node<Msg> =
   let providerLabel = (Byok.descriptorFor model.ProviderId).Label
 
-  Html.div
-    [ prop.className "pg-connect"
-      prop.children
-        [ Html.span
-            [ prop.className "pg-byok-badge"
-              prop.title
+  Fuaran.box
+    "pg-connect"
+    { Defaults.box with
+        Layout = BoxLayout.Flex(Orientation.Horizontal, true, None)
+        Children =
+          [ Fuaran.box
+              "pg-byok-badge"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Horizontal, false, None)
+                  Children =
+                    [ Fuaran.text "pg-byok-lock" "🔒"
+                      Fuaran.text "pg-byok-text" "BYOK – key in-tab only" ] }
+            |> UiNode.withTooltip (
+              TextSource.Literal
                 "Bring your own key. Your key is held in this tab's memory only and sent solely to your chosen provider – never persisted, never to any other origin. Expand \"Your key & what a run costs\" below for the full posture."
-              prop.children
-                [ Html.span [ prop.text "🔒" ]
-                  Html.span [ prop.className "pg-byok-text"; prop.text "BYOK – key in-tab only" ] ] ]
-          // ONE combined model picker (operator decision 2026-07-15): a single
-          // curated model per provider – the one the evaluation measures as
-          // the best default for wire emission (increasingly a high-capability
-          // mid-tier model at a low reasoning setting, not the frontier
-          // flagship) – so the only choice offered is WHOSE key you bring.
-          // Selecting an entry selects its provider; the model follows
-          // (SelectProvider sets Model = the provider's DefaultModel).
-          Html.select
-            [ prop.className "fl-provider"
-              prop.value model.ProviderId
-              prop.title
-                "The model your key runs – one per provider, the one the evaluation measured best for emitting valid wire JSON."
-              prop.onChange (fun (v: string) -> dispatch (SelectProvider v))
-              prop.children
-                [ for p in Byok.providers ->
-                    let modelLabel =
-                      p.Models |> List.tryHead |> Option.map _.Label |> Option.defaultValue p.Label
+            )
+            // ONE combined model picker (operator decision 2026-07-15): a single
+            // curated model per provider – the one the evaluation measures as
+            // the best default for wire emission (increasingly a high-capability
+            // mid-tier model at a low reasoning setting, not the frontier
+            // flagship) – so the only choice offered is WHOSE key you bring.
+            // Selecting an entry selects its provider; the model follows
+            // (SelectProvider sets Model = the provider's DefaultModel).
+            Fuaran.select
+              "fl-provider"
+              { Defaults.select<Msg> with
+                  Label = TextSource.Literal "Model"
+                  Source =
+                    Binding.Static(
+                      Some
+                        [ for p in Byok.providers ->
+                            let modelLabel =
+                              p.Models |> List.tryHead |> Option.map _.Label |> Option.defaultValue p.Label
 
-                    Html.option [ prop.value p.Id; prop.text (modelLabel + " · " + p.Label) ] ] ]
-          // Masked, and opted out of form autofill / spellcheck: the value is a
-          // credential, so it should not enter the browser's saved-form history
-          // or be shipped to a spellcheck service. (A password manager may still
-          // offer to store it — that is the user's own vault, and their call.)
-          Html.input
-            [ prop.className "fl-key"
-              prop.type' "password"
-              prop.autoComplete "off"
-              prop.spellCheck false
-              prop.placeholder (providerLabel + " key · in-tab only")
-              prop.onChange (fun (v: string) -> dispatch (SetKey v)) ]
-          // The recommended-settings explainer: WHY one model per provider, and
-          // what each call already carries (measured posture + caching) so the
-          // visitor knows the knobs are set, not unset. The numbers behind
-          // every claim live on the published evaluation – link, don't quote.
-          Html.p
-            [ prop.className "pg-connect-note"
-              prop.children
-                [ Html.strong [ prop.text "Why one model per provider? " ]
-                  Html.span
-                    [ prop.text
-                        "A Fuaran emission must be exactly-valid typed wire JSON – the decoder refuses anything malformed rather than guessing at it. For each provider we offer the single model the evaluation measures as the best default for that job – not necessarily the frontier flagship: high-capability mid-tier models at modest reasoning settings keep winning on correct wire per token. The choice is whose key you bring, not which tier." ] ] ]
-          Html.p
-            [ prop.className "pg-connect-note"
-              prop.children
-                [ Html.strong [ prop.text "Settings are pre-tuned. " ]
-                  Html.span
-                    [ prop.text
-                        "Every call already carries the reasoning posture the evaluation measured as each model's best default for this task – low effort for Claude, GPT and Kimi (quality holds within a couple of points at a fraction of the deliberation cost and latency), the provider default for Gemini and Grok (reducing their thinking measurably hurts wire correctness). The ~15k-token system prompt is cached per provider – explicitly on Claude, automatically elsewhere – so steady-state turns bill a fraction of first-turn input. Nothing to configure; the receipts are on the " ]
-                  Html.a
-                    [ prop.href "https://fuaran-ui.io/evaluation"
-                      prop.target "_blank"
-                      prop.rel "noreferrer"
-                      prop.text "evaluation" ]
-                  Html.span [ prop.text " – measured, with provenance, per model." ] ] ] ] ]
+                            { Value = p.Id
+                              Label = TextSource.Literal(modelLabel + " · " + p.Label) } ]
+                    )
+                  Value = Some(Binding.Static(Some model.ProviderId))
+                  OnChange =
+                    Some(fun chosen ->
+                      match chosen with
+                      | Some id -> Action.dispatch (SelectProvider id)
+                      | None -> Action.dispatch (SelectProvider model.ProviderId)) }
+            |> UiNode.withTooltip (
+              TextSource.Literal
+                "The model your key runs – one per provider, the one the evaluation measured best for emitting valid wire JSON."
+            )
+            keyField providerLabel dispatch
+            // The recommended-settings explainer: WHY one model per provider, and
+            // what each call already carries (measured posture + caching) so the
+            // visitor knows the knobs are set, not unset. The numbers behind
+            // every claim live on the published evaluation – link, don't quote.
+            Fuaran.markdown
+              "pg-connect-why"
+              "**Why one model per provider?** A Fuaran emission must be exactly-valid typed wire JSON – the decoder refuses anything malformed rather than guessing at it. For each provider we offer the single model the evaluation measures as the best default for that job – not necessarily the frontier flagship: high-capability mid-tier models at modest reasoning settings keep winning on correct wire per token. The choice is whose key you bring, not which tier."
+            // One paragraph, its link a node of its own so it opens beside the
+            // page that holds the key rather than in its place.
+            Fuaran.box
+              "pg-connect-tuned"
+              { Defaults.box with
+                  Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
+                  Children =
+                    [ Fuaran.markdown
+                        "pg-connect-tuned-text"
+                        "**Settings are pre-tuned.** Every call already carries the reasoning posture the evaluation measured as each model's best default for this task – low effort for Claude, GPT and Kimi (quality holds within a couple of points at a fraction of the deliberation cost and latency), the provider default for Gemini and Grok (reducing their thinking measurably hurts wire correctness). The ~15k-token system prompt is cached per provider – explicitly on Claude, automatically elsewhere – so steady-state turns bill a fraction of first-turn input. Nothing to configure; the receipts are on the"
+                      Fuaran.linkSpec
+                        "pg-connect-eval"
+                        { Defaults.link with
+                            Href = Binding.Static(Some "https://fuaran-ui.io/evaluation")
+                            Label = TextSource.Literal "evaluation"
+                            Target = Some "_blank"
+                            Rel = Some "noreferrer" }
+                      Fuaran.text "pg-connect-tuned-tail" " – measured, with provenance, per model." ] } ] }
 
 // ─── trust + spend panel (Phase 115) ─────────────────────────────────────────
 //
@@ -1950,61 +1983,64 @@ let private connectRow (model: Model) (dispatch: Msg -> unit) : ReactElement =
 let private SecurityDocUrl =
   "https://github.com/fuaran-ui/fuaran-live/blob/main/SECURITY.md"
 
-let private trustPanel (model: Model) : ReactElement =
+/// The trust panel: a disclosure whose open flag the browser holds, as it
+/// always has — nothing on the page reads it.
+let private trustPanel (model: Model) : Node<Msg> =
   let desc = Byok.descriptorFor model.ProviderId
   let budget = Agent.defaultBudget
 
-  let li (text: string) = Html.li [ prop.text text ]
+  let section (id: string) (title: string) (items: string list) : Node<Msg> list =
+    [ Fuaran.heading
+        ("fl-trust-" + id + "-title")
+        { Level = 3
+          Text = TextSource.Literal title }
+      Fuaran.list ("fl-trust-" + id) items ]
 
-  let section (title: string) (items: string list) : ReactElement list =
-    [ Html.h3 [ prop.text title ]
-      Html.ul [ prop.children [ for text in items -> li text ] ] ]
-
-  Html.details
-    [ prop.className "fl-trust"
-      prop.children
-        [ Html.summary
-            [ prop.className "fl-trust-summary"
-              prop.text (
-                sprintf
-                  "🔒 Your key stays in this tab – memory only, sent solely to %s. Every run shows a live token/cost tally with hard caps."
-                  desc.Label
-              ) ]
-          Html.div
-            [ prop.className "fl-trust-body"
-              prop.children
-                [ yield!
-                    section
-                      "Where your key can go"
-                      [ "Held in this tab's memory only – never written to localStorage, sessionStorage, IndexedDB, a cookie, or any other storage. Reloading or closing the tab forgets it."
-                        sprintf
-                          "Sent only as the auth header on the direct call to %s at %s – never in a URL, a request body, or a log."
-                          desc.Label
-                          desc.Origin
-                        "The page's Content-Security-Policy allows network connections to the supported provider origins only – even a compromised dependency could not send your key anywhere else."
-                        "No server, no account, no analytics: the app is static files, and your prompts and responses travel directly between your browser and the provider." ]
-                  yield!
-                    section
-                      "What a run costs"
-                      [ sprintf
-                          "Each prompt runs a multi-call emit → observe → repair loop on your key – typically a handful of model calls, each capped at %s output tokens."
-                          (RunStats.fmtTokens AgentMaxTokensPerCall)
-                        "The status bar shows a live call / token / approximate-cost tally while it runs; Stop halts the loop immediately, and a stopped run is resumable."
-                        sprintf
-                          "Hard backstop: the loop halts itself at %d calls, %s tokens, or %d minutes – whichever comes first."
-                          budget.MaxIterations
-                          (RunStats.fmtTokens budget.MaxTokens)
-                          (budget.MaxWallClockMs / 60_000) ]
-                  Html.p
-                    [ prop.className "fl-trust-note"
-                      prop.text
-                        "Cost figures are indicative, computed from published per-token prices for the default models – your provider's own billing is authoritative." ]
-                  Html.a
-                    [ prop.className "fl-trust-link"
-                      prop.href SecurityDocUrl
-                      prop.target "_blank"
-                      prop.rel "noreferrer"
-                      prop.text "Read the full threat model (SECURITY.md)" ] ] ] ] ]
+  Fuaran.disclosure
+    "fl-trust"
+    { Defaults.disclosure<Msg> with
+        Open = Binding.Static None
+        Heading =
+          TextSource.Literal(
+            sprintf
+              "🔒 Your key stays in this tab – memory only, sent solely to %s. Every run shows a live token/cost tally with hard caps."
+              desc.Label
+          )
+        Children =
+          [ yield!
+              section
+                "where"
+                "Where your key can go"
+                [ "Held in this tab's memory only – never written to localStorage, sessionStorage, IndexedDB, a cookie, or any other storage. Reloading or closing the tab forgets it."
+                  sprintf
+                    "Sent only as the auth header on the direct call to %s at %s – never in a URL, a request body, or a log."
+                    desc.Label
+                    desc.Origin
+                  "The page's Content-Security-Policy allows network connections to the supported provider origins only – even a compromised dependency could not send your key anywhere else."
+                  "No server, no account, no analytics: the app is static files, and your prompts and responses travel directly between your browser and the provider." ]
+            yield!
+              section
+                "cost"
+                "What a run costs"
+                [ sprintf
+                    "Each prompt runs a multi-call emit → observe → repair loop on your key – typically a handful of model calls, each capped at %s output tokens."
+                    (RunStats.fmtTokens AgentMaxTokensPerCall)
+                  "The status bar shows a live call / token / approximate-cost tally while it runs; Stop halts the loop immediately, and a stopped run is resumable."
+                  sprintf
+                    "Hard backstop: the loop halts itself at %d calls, %s tokens, or %d minutes – whichever comes first."
+                    budget.MaxIterations
+                    (RunStats.fmtTokens budget.MaxTokens)
+                    (budget.MaxWallClockMs / 60_000) ]
+            Fuaran.text
+              "fl-trust-note"
+              "Cost figures are indicative, computed from published per-token prices for the default models – your provider's own billing is authoritative."
+            Fuaran.linkSpec
+              "fl-trust-link"
+              { Defaults.link with
+                  Href = Binding.Static(Some SecurityDocUrl)
+                  Label = TextSource.Literal "Read the full threat model (SECURITY.md)"
+                  Target = Some "_blank"
+                  Rel = Some "noreferrer" } ] }
 
 /// The audience view (Phase 295) – a window booted with `?live=audience`. It
 /// only renders the preview, live-driven from the presenting window over the
@@ -2154,9 +2190,9 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
         prop.children
           [ Render.themeStyleElement (Brand.theme model.Dark) |> Rendered.toReact
             topbar model.Dark |> drawNode dispatch
-            Html.div [ prop.className "pg-hero"; prop.children [ drawNode ignore heroIntro ] ]
-            connectRow model dispatch
-            trustPanel model
+            heroIntro |> drawNode dispatch
+            connectRow model dispatch |> drawNode dispatch
+            trustPanel model |> drawNode dispatch
             // Cross-device live-drive (Phase 295 Stage 2) – lifted to the top so a
             // joiner arriving fresh (or via a ?live=pair link) finds it at once.
             Html.div
@@ -2210,7 +2246,7 @@ let private view (model: Model) (dispatch: Msg -> unit) : ReactElement =
                        Html.none)
                     contributeSection model dispatch ] ]
             (match model.Error with
-             | Some e -> Html.div [ prop.className "fl-error"; prop.text (e.Source + " error: " + e.Message) ]
+             | Some e -> Fuaran.text "fl-error" (e.Source + " error: " + e.Message) |> drawNode dispatch
              | None -> Html.none) ] ]
 
 // ─── headless test probes (vitest) ───────────────────────────────────────────

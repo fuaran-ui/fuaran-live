@@ -235,15 +235,6 @@ body {
 
 /* ─── Error envelope ──────────────────────────────────────────────────────── */
 
-.fl-error {
-  padding: 0.6rem 0.75rem;
-  border-radius: 8px;
-  background: var(--fl-error-bg);
-  color: var(--fl-error-fg);
-  font-size: 0.85rem;
-  border: 1px solid currentColor;
-}
-
 /* ─── Inspector ───────────────────────────────────────────────────────────── */
 
 .fl-inspector-bar {
@@ -395,10 +386,6 @@ body {
   gap: 0.75rem;
   align-items: center;
   margin: 1rem 0;
-}
-.fl-key {
-  flex: 1;
-  padding: 0.5rem 0.75rem;
 }
 .fl-panes {
   display: grid;
@@ -646,66 +633,10 @@ body {
 }
 
 /* ── BYOK trust + spend panel (Phase 115) ── */
-.fl-trust {
-  margin: 0 0 1rem;
-  border: 1px solid var(--fuaran-tone-default-border, #ddd);
-  border-radius: 8px;
-  background: var(--fuaran-tone-subdued-bg, #f6f6f6);
-  font-size: 0.85rem;
-}
-.fl-trust-summary {
-  padding: 0.5rem 0.75rem;
-  cursor: pointer;
-  font-weight: 600;
-}
-.fl-trust-body {
-  padding: 0 0.75rem 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.fl-trust-body h3 {
-  margin: 0.5rem 0 0.15rem;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--fl-muted);
-}
-.fl-trust-body ul {
-  margin: 0;
-  padding-left: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.fl-trust-note {
-  margin: 0.4rem 0 0;
-  color: #888;
-  font-style: italic;
-}
-.fl-trust-link {
-  align-self: flex-start;
-  margin-top: 0.4rem;
-  color: var(--fuaran-tone-brand-fg, #339);
-}
-.fl-dark .fl-trust {
-  background: var(--fl-surface);
-  border-color: var(--fl-border);
-}
-.fl-dark .fl-trust-body h3 {
-  color: #94a3b8;
-}
 
 .fl-empty {
   color: #888;
   font-style: italic;
-}
-.fl-error {
-  margin-top: 1rem;
-  padding: 0.75rem;
-  border-radius: 6px;
-  background: var(--fuaran-tone-critical-bg, #fee);
-  color: var(--fuaran-tone-critical-fg, #900);
 }
 .fl-dark {
   background: var(--fl-bg);
@@ -717,9 +648,6 @@ body {
 }
 
 /* ── multi-provider + gallery + sharing (Phase 326 parity) ── */
-.fl-provider {
-  padding: 0.5rem;
-}
 .fl-gallery {
   display: flex;
   flex-direction: column;
@@ -1214,13 +1142,25 @@ body {
 /* ── branded topbar — the lockup + toggle now come from the shared brand
       layer (app/brand/fuaran-brand.css); both entries read as one product. ── */
 
-/* ── project intro hero (mirrors the showcase landing) ── */
-.pg-hero {
-  /* Full-width like the showcase landing intro – no artificial narrow cap. The
-     text size/colour below is the shared "intro lede" treatment (both pages). */
+/* The page's own trees sit in the shell's column, whose gap spaces them: a
+   node's own bottom margin is the renderer's spacing for a node in no stack. */
+.pg-shell > .fuaran-node {
+  margin-bottom: 0;
+}
+.pg-shell > [data-fuaran-node-id='fl-trust'] {
+  margin-bottom: 1rem;
+}
+.pg-shell > [data-fuaran-node-id='pg-hero-block'] {
+  margin-bottom: 8px;
+}
+
+/* ── project intro hero (mirrors the showcase landing) ──
+   Full-width like the showcase landing intro – no artificial narrow cap. The
+   text size/colour is the shared "intro lede" treatment (both pages). */
+[data-fuaran-node-id='pg-hero-block'] {
   margin-top: 0.25rem;
 }
-.pg-hero p {
+[data-fuaran-node-id='pg-hero-block'] p {
   color: var(--fuaran-color-text-muted);
   font-size: 1.02rem;
   margin: 0.2rem 0 0;
@@ -1326,37 +1266,18 @@ body {
 
 /* ── connect row (provider + key + BYOK badge) – beneath the intro, above the
       workspace. The key is a step before building, not brand chrome. ── */
-.pg-connect {
-  display: flex;
+[data-fuaran-node-id='pg-connect'] > .fuaran-layout-stack {
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
 }
-.pg-connect .fl-provider,
-.pg-connect .fl-model {
-  padding: 0.5rem 0.6rem;
-  border-radius: 0.5rem;
-  border: var(--ds-border);
-  background: var(--fuaran-color-elevated);
-  color: var(--fuaran-color-text);
+[data-fuaran-node-id='pg-byok-badge'] {
+  flex: none;
+  cursor: help;
 }
-.pg-connect .fl-key {
-  flex: 1 1 20rem;
-  min-width: 12rem;
-  padding: 0.5rem 0.7rem;
-  border-radius: 0.5rem;
-  border: var(--ds-border);
-  background: var(--fuaran-color-elevated);
-  color: var(--fuaran-color-text);
-}
-.pg-connect-note {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: 0.76rem;
-  color: var(--fuaran-color-text-muted, #55606b);
-}
-.pg-byok-badge {
-  display: inline-flex;
+[data-fuaran-node-id='pg-byok-badge'] > .fuaran-layout-stack {
+  flex-direction: row;
   align-items: center;
   gap: 0.35rem;
   font-size: 0.72rem;
@@ -1370,10 +1291,161 @@ body {
   padding: 0.25rem 0.65rem;
   white-space: nowrap;
 }
+[data-fuaran-node-id='pg-connect'] .fuaran-tooltip {
+  font-size: 0.8rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+}
 @media (max-width: 640px) {
-  .pg-byok-text {
+  [data-fuaran-node-id='pg-byok-text'] {
     display: none;
   }
+}
+/* The model picker: its name is for a screen reader; the options say it. */
+[data-fuaran-node-id='fl-provider'] .fuaran-select-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-fuaran-node-id='fl-provider'] select {
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.5rem;
+  border: var(--ds-border);
+  background: var(--fuaran-color-elevated);
+  color: var(--fuaran-color-text);
+  font: inherit;
+  font-size: 13.3333px;
+}
+/* The key field is the page's own control in a slot of its own. */
+[data-fuaran-node-id='fl-key'] {
+  flex: 1 1 20rem;
+  min-width: 12rem;
+}
+.fl-key {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.5rem;
+  border: var(--ds-border);
+  background: var(--fuaran-color-elevated);
+  color: var(--fuaran-color-text);
+}
+[data-fuaran-node-id='pg-connect-why'],
+[data-fuaran-node-id='pg-connect-tuned'] {
+  flex-basis: 100%;
+  font-size: 0.76rem;
+  color: var(--fuaran-color-text-muted, #55606b);
+}
+[data-fuaran-node-id='pg-connect-why'] .fuaran-markdown,
+[data-fuaran-node-id='pg-connect-tuned'] .fuaran-markdown,
+[data-fuaran-node-id='pg-connect-why'] p,
+[data-fuaran-node-id='pg-connect-tuned'] p {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+}
+/* One paragraph: the text, the link and the tail run on as one line. */
+[data-fuaran-node-id='pg-connect-tuned'] > .fuaran-layout-stack {
+  display: block;
+}
+[data-fuaran-node-id='pg-connect-tuned'] > .fuaran-layout-stack > *,
+[data-fuaran-node-id='pg-connect-tuned'] > .fuaran-layout-stack > * > *,
+[data-fuaran-node-id='pg-connect-tuned'] .fuaran-markdown,
+[data-fuaran-node-id='pg-connect-tuned'] p {
+  display: inline;
+}
+[data-fuaran-node-id='pg-connect-eval'] {
+  margin-left: 0.22em;
+}
+[data-fuaran-node-id='pg-connect-eval'] a {
+  color: var(--fuaran-tone-brand-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── BYOK trust + spend panel (Phase 115) ── */
+[data-fuaran-node-id='fl-trust'] > details {
+  margin: 0;
+  border: 1px solid var(--fuaran-tone-default-border, #ddd);
+  border-radius: 8px;
+  background: var(--fuaran-tone-subdued-bg, #f6f6f6);
+  font-size: 0.85rem;
+}
+.fl-dark [data-fuaran-node-id='fl-trust'] > details {
+  background: var(--fl-surface);
+  border-color: var(--fl-border);
+}
+[data-fuaran-node-id='fl-trust'] > details > summary {
+  font-size: inherit;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+  font-weight: 600;
+  /* The browser's own disclosure triangle, before the text, as it was. */
+  list-style: revert;
+}
+[data-fuaran-node-id='fl-trust'] > details > summary::-webkit-details-marker {
+  display: revert;
+}
+[data-fuaran-node-id='fl-trust'] > details > summary::after {
+  content: none;
+}
+[data-fuaran-node-id='fl-trust'] .fuaran-layout-disclosure > .fuaran-disclosure-summary,
+[data-fuaran-node-id='fl-trust'] .fuaran-layout-disclosure[open] > .fuaran-disclosure-summary {
+  border-bottom: 0;
+}
+[data-fuaran-node-id='fl-trust'] .fuaran-disclosure-body {
+  padding: 0 0.75rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+[data-fuaran-node-id='fl-trust'] .fuaran-disclosure-body > .fuaran-node,
+[data-fuaran-node-id='fl-trust'] .fuaran-list-item {
+  margin: 0;
+}
+[data-fuaran-node-id$='-title'][data-fuaran-node-id^='fl-trust-'] h3 {
+  margin: 0.5rem 0 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--fuaran-color-text-muted);
+}
+[data-fuaran-node-id='fl-trust-where'] ul,
+[data-fuaran-node-id='fl-trust-cost'] ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+[data-fuaran-node-id='fl-trust-note'] {
+  padding-top: 0.4rem;
+  color: var(--fuaran-color-text-muted);
+  font-style: italic;
+}
+[data-fuaran-node-id='fl-trust-link'] {
+  align-self: flex-start;
+  padding-top: 0.4rem;
+}
+[data-fuaran-node-id='fl-trust-link'] a {
+  color: var(--fuaran-tone-brand-fg, #339);
+}
+
+/* The error line. */
+[data-fuaran-node-id='fl-error'] {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border-radius: 6px;
+  background: var(--fuaran-tone-critical-bg, #fee);
+  color: var(--fuaran-tone-critical-fg, #900);
+  font-size: 0.85rem;
+  border: 1px solid currentColor;
 }
 
 /* ── the task-first workspace ── */

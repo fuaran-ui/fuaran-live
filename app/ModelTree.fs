@@ -19,6 +19,13 @@ module Fuaran.Live.ModelTree
 //  the renderer's unregistered placeholder, as it gets for any component its
 //  host does not serve.
 //
+//  One control the page owns is drawn the same way, under its own name: the
+//  key field (`control`). The renderer's text control is controlled, and a
+//  controlled input carries its value as the element's `value` attribute, so a
+//  key typed into one would sit in the DOM. The page keeps that field
+//  uncontrolled, outside `Node`, in a slot that says it is a page control and
+//  not a model's tree.
+//
 //  Why a `Custom` node and not a `Mount`: the renderer draws a `Mount` guest in
 //  a store keyed by the mount's scope, with the runtime the process-wide guest
 //  seam grants and the host's sources; a model's tree here needs the runtime
@@ -41,31 +48,56 @@ let ModuleId = "fuaran-live"
 [<Literal>]
 let ComponentId = "model-tree"
 
-/// How each slot the page has placed is drawn, by slot id: the latest draw
-/// the page's view recorded for it.
-let private slots =
-  System.Collections.Generic.Dictionary<string, unit -> RenderedElement>()
+/// The component a page-owned control that must stay outside `Node` is drawn as.
+[<Literal>]
+let ControlComponentId = "page-control"
 
-/// A slot in the page's tree, drawn by `draw`. The page calls this from its
-/// view each time it draws, so the slot always draws the current tree.
-let slot (slotId: string) (draw: unit -> RenderedElement) : Node<'msg> =
-  slots[slotId] <- draw
-  Generated.mkCustom slotId ModuleId ComponentId (Map.ofList [ "slot", JStr slotId ])
+type private Draws = System.Collections.Generic.Dictionary<string, unit -> RenderedElement>
+
+/// How each slot the page has placed is drawn, by slot id: the latest draw
+/// the page's view recorded for it. Model trees and page controls apart.
+let private slots = Draws()
+
+let private controls = Draws()
+
+let private place (draws: Draws) (componentId: string) (slotId: string) (draw: unit -> RenderedElement) : Node<'msg> =
+  draws[slotId] <- draw
+  Generated.mkCustom slotId ModuleId componentId (Map.ofList [ "slot", JStr slotId ])
+
+/// A slot in the page's tree for a model's tree, drawn by `draw`. The page
+/// calls this from its view each time it draws, so the slot always draws the
+/// current tree.
+let slot (slotId: string) (draw: unit -> RenderedElement) : Node<'msg> = place slots ComponentId slotId draw
+
+/// A slot in the page's tree for a control the page owns that must stay
+/// outside `Node` (the key field), drawn by `draw`.
+let control (controlId: string) (draw: unit -> RenderedElement) : Node<'msg> =
+  place controls ControlComponentId controlId draw
+
+/// The draws of the component `componentId` names, if it is one of ours.
+let private drawsOf (componentId: string) : Draws option =
+  match componentId with
+  | ComponentId -> Some slots
+  | ControlComponentId -> Some controls
+  | _ -> None
 
 /// The renderer that draws a slot: the draw the page last recorded for the
 /// slot its props name, or nothing.
-let private drawSlot (props: Map<string, JVal>) : RenderedElement =
+let private drawSlot (draws: Draws) (props: Map<string, JVal>) : RenderedElement =
   match Map.tryFind "slot" props with
   | Some(JStr slotId) ->
-    match slots.TryGetValue slotId with
+    match draws.TryGetValue slotId with
     | true, draw -> draw ()
     | _ -> unbox null
   | _ -> unbox null
 
-/// Whether a lookup names this module's component, from the page's own
-/// render scope (no scope: the page draws its tree in none).
-let private ours (scope: string option) (moduleId: string) (componentId: string) : bool =
-  scope.IsNone && moduleId = ModuleId && componentId = ComponentId
+/// The draws a lookup names, when it names one of this module's components
+/// from the page's own render scope (no scope: the page draws its tree in none).
+let private ours (scope: string option) (moduleId: string) (componentId: string) : Draws option =
+  if scope.IsNone && moduleId = ModuleId then
+    drawsOf componentId
+  else
+    None
 
 /// The runtime the page draws its own tree under: `inner`, which serves the
 /// page's slots as well. Every other member, and every other component, is
@@ -93,16 +125,14 @@ let runtime (inner: Runtime.IFuaranRuntime) : Runtime.IFuaranRuntime =
         inner.TryGetCustomRenderer(moduleId, componentId)
 
       member _.TryRenderCustomInScope(scope, moduleId, componentId, props) =
-        if ours scope moduleId componentId then
-          Some(drawSlot props)
-        else
-          inner.TryRenderCustomInScope(scope, moduleId, componentId, props)
+        match ours scope moduleId componentId with
+        | Some draws -> Some(drawSlot draws props)
+        | None -> inner.TryRenderCustomInScope(scope, moduleId, componentId, props)
 
       member _.TryGetCustomRendererInScope(scope, moduleId, componentId) =
-        if ours scope moduleId componentId then
-          Some(drawSlot, None)
-        else
-          inner.TryGetCustomRendererInScope(scope, moduleId, componentId)
+        match ours scope moduleId componentId with
+        | Some draws -> Some(drawSlot draws, None)
+        | None -> inner.TryGetCustomRendererInScope(scope, moduleId, componentId)
 
       member _.TryLoadGuest(scopeId) = inner.TryLoadGuest(scopeId) }
 

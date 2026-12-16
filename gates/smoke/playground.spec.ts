@@ -846,18 +846,17 @@ test('the demo stops while it asks, starts again and finishes', async ({ page },
   await expect(demo).toBeEnabled();
   await shoot(page, info, '3208-01-demo-stopped');
 
-  // Start again: the run goes to its end. The demo's question has one fixed
-  // id, and a row draws the question its id names, so the stopped run's row
-  // draws the new question too; the newest row is the one to answer.
+  // Start again: each run asks under an id of its own, so the stopped run's
+  // row keeps its Declined outcome and exactly one question is open.
   await demo.click();
   const again = page
     .getByRole('listitem')
     .filter({ hasText: 'The agent asks – typed answer' })
-    .filter({ hasText: 'awaiting your answer' })
-    .last();
-  await expect(again.getByRole('button', { name: 'Send typed answer' })).toBeVisible({
-    timeout: 60_000,
-  });
+    .filter({ hasText: 'awaiting your answer' });
+  await expect(again).toHaveCount(1, { timeout: 60_000 });
+  await expect(again.getByRole('button', { name: 'Send typed answer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send typed answer' })).toHaveCount(1);
+  await expect(ask.filter({ hasText: 'Declined' })).toHaveCount(1);
   await again.getByRole('button', { name: 'Send typed answer' }).click();
   await expect(page.getByText('Loop complete – the model is satisfied.')).toBeVisible({
     timeout: 60_000,

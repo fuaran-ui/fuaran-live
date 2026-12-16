@@ -19,7 +19,7 @@ import {
   // @ts-expect-error untyped Fable output (no .d.ts for app/output/testing/AgentProbes.js)
 } from '../app/output/testing/AgentProbes.js';
 // @ts-expect-error untyped Fable output (no .d.ts for app/output/testing/AskProbes.js)
-import { buildAnswerJsonFlat } from '../app/output/testing/AskProbes.js';
+import { buildAnswerJsonFlat, demoAskIds } from '../app/output/testing/AskProbes.js';
 
 describe('askUser – the ask-and-answer round trip (scripted human)', () => {
   it('threads an Answered outcome back as the tool result the model reads', async () => {
@@ -119,4 +119,12 @@ describe('the answer builder (committed state → canonical answer object)', () 
     );
     expect(JSON.parse(json)).toEqual({ count: 1, flavour: 'compact', note: 'go fast' });
   });
+});
+
+describe('the scripted demo – one question id per run', () => {
+  it('asks each run under an id of its own, so a stopped run keeps its row', async () => {
+    const ids: string[] = await demoAskIds(2);
+    expect(ids.every((id) => id.length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(2);
+  }, 30_000);
 });

@@ -411,6 +411,23 @@ describe('the agent run, one run at a time (Phase 3208)', () => {
     for (const wire of outcomes) expect(JSON.parse(wire).elicitationId).toBe('probe-ask-1');
   });
 
+  it('every transcript row has an id of its own, across runs', async () => {
+    const page = App.probeAgentPage();
+    const first = page.Send('build a metric');
+    await settle();
+    page.Answer(first, textTurn());
+    await settle();
+    const second = page.Send('and another');
+    await settle();
+    page.Answer(second, textTurn());
+    await settle();
+
+    const ids: string[] = page.RowIds();
+    expect(ids.length).toBe(page.Timeline());
+    expect(ids.length).toBeGreaterThan(2);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('a stopped run can be resumed: the follow-up carries the turns it completed', async () => {
     const page = App.probeAgentPage();
     const first = page.Send('build a metric');

@@ -1239,12 +1239,18 @@ let private paneCard (id: string) (title: string) (body: Node<Msg> list) : Node<
 
 // ─── the unified conversation pane (the streamed self-debug loop) ─────────────
 
+/// A transcript row's key: the run that wrote its entry and the entry's
+/// ordinal within that run.
+let private rowKey (run: int) (entry: Agent.TimelineEntry) : string =
+  sprintf "%d-%d" run (Agent.entryOrd entry)
+
 /// One transcript row: its kind (the page styles each), whether it went wrong,
-/// and its content. The row's id is the entry's ordinal, so a row keeps its
-/// place as later rows arrive.
-let private tlRow (key: int) (kind: string) (bad: bool) (children: Node<Msg> list) : Node<Msg> =
+/// and its content. The row's id is `rowKey`, its run and the entry's ordinal,
+/// so a row keeps its place as later rows arrive and no two runs' rows share
+/// an id (each run's ordinals start again at 0).
+let private tlRow (key: string) (kind: string) (bad: bool) (children: Node<Msg> list) : Node<Msg> =
   Fuaran.box
-    (sprintf "fl-tl-%d" key)
+    (sprintf "fl-tl-%s" key)
     { Defaults.box with
         Layout = BoxLayout.Flex(Orientation.Vertical, false, None)
         Children = children }
@@ -1260,13 +1266,13 @@ let private tlRow (key: int) (kind: string) (bad: bool) (children: Node<Msg> lis
         id)
 
 /// A row of a tag and a line of text.
-let private tlText (key: int) (kind: string) (bad: bool) (tag: string) (body: string) : Node<Msg> =
+let private tlText (key: string) (kind: string) (bad: bool) (tag: string) (body: string) : Node<Msg> =
   tlRow
     key
     kind
     bad
-    [ Fuaran.text (sprintf "fl-tl-%d-tag" key) tag
-      Fuaran.text (sprintf "fl-tl-%d-body" key) body ]
+    [ Fuaran.text (sprintf "fl-tl-%s-tag" key) tag
+      Fuaran.text (sprintf "fl-tl-%s-body" key) body ]
 
 // ─── live panel rows (Phase 466) ─────────────────────────────────────────────
 //
@@ -1473,7 +1479,7 @@ let private timelineEntryView
   (asks: Map<string, Ask.AskRecord>)
   (run: int, entry: Agent.TimelineEntry)
   : Node<Msg> =
-  let key = Agent.entryOrd entry
+  let key = rowKey run entry
 
   match entry with
   | Agent.TimelineEntry.UserPrompt(_, text) -> tlText key "user" false "you" text
@@ -1492,16 +1498,16 @@ let private timelineEntryView
       key
       "tool"
       (not ok)
-      [ Fuaran.text (sprintf "fl-tl-%d-tag" key) ("🔧 " + name)
+      [ Fuaran.text (sprintf "fl-tl-%s-tag" key) ("🔧 " + name)
         // The browser holds the call's open flag: nothing on the page reads it.
         Fuaran.disclosure
-          (sprintf "fl-tl-%d-call" key)
+          (sprintf "fl-tl-%s-call" key)
           { Defaults.disclosure<Msg> with
               Open = Binding.Static None
               Heading = TextSource.Literal resultSummary
               Children =
                 [ Fuaran.codeBlockSpec
-                    (sprintf "fl-tl-%d-input" key)
+                    (sprintf "fl-tl-%s-input" key)
                     { Defaults.codeBlock with
                         Language = "json"
                         Code = Agent.jsonPretty input
@@ -2881,6 +2887,17 @@ let probeAgentPage () =
                  | None -> "open"
                | None -> "none"
              | _ -> () |]
+     // The id of each row the transcript view draws, in transcript order.
+     RowIds =
+      fun () ->
+        let rec rows (n: Node<Msg>) : string list =
+          match n.Kind with
+          | NodeKind.ScrollArea s -> List.collect rows s.Children
+          | NodeKind.Box s when n.Id = "fl-timeline" -> s.Children |> List.map _.Id
+          | NodeKind.Box s -> List.collect rows s.Children
+          | _ -> []
+
+        rows (transcriptView model) |> Array.ofList
      // The state scope each question's answer is kept in.
      Scopes =
       fun () ->

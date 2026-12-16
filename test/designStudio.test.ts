@@ -251,13 +251,13 @@ describe('a ?studio= link is a session preview, and only Save writes storage', (
     expect(summary(model).Banner).toBe(true);
     expect(changed(vars(model), brand()).length).toBeGreaterThan(10);
     let m = model;
-    for (const [name, arg] of [
+    const steps: [string, string][] = [
       ['toggle', ''],
       ['preset', 'ultramarine'],
       ['base-size', '17'],
       ['revert', ''],
-    ])
-      m = step(m, name, arg).Model;
+    ];
+    for (const [name, arg] of steps) m = step(m, name, arg).Model;
     expect(storageWrites).toEqual([]);
     expect(readSaved()).toBeUndefined();
   });

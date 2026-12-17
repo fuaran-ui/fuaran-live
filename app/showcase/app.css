@@ -148,6 +148,22 @@ body {
   background: none;
 }
 
+/* Two sections are drawn as cards inside a wrapper that paints nothing of its
+   own: the relay's waiting stations (a subtle wrapper) and the contact page's note
+   preview (in a sunken well). The renderer leaves a section undrawn when its
+   wrapper has an appearance or a separating surface, so these draw the card
+   the page's other sections get. */
+:is(
+    [data-fuaran-node-id^='rl-station-'].fuaran-appearance-subtle,
+    [data-fuaran-node-id='ct-preview']
+  )
+  > .fuaran-box-section {
+  background: var(--fuaran-section-auto-bg);
+  border: var(--fuaran-section-auto-border-width) solid var(--fuaran-section-auto-border-color);
+  border-radius: var(--fuaran-section-auto-radius);
+  padding: var(--fuaran-section-auto-padding);
+}
+
 [data-fuaran-node-id='ds-header-title'] > .fuaran-heading,
 [data-fuaran-node-id='ds-pp-title'] > .fuaran-heading {
   letter-spacing: normal;

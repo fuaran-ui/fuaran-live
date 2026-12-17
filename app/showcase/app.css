@@ -2750,21 +2750,6 @@ body.rcv {
   border: var(--ds-border);
   background: var(--fuaran-ik-accent);
 }
-/* The rating's pointer layer is absolutely placed over its stars, but the
-   control itself is not a containing block, so the layer stretched over the
-   whole form and swallowed every click. Contain it to the control, and size
-   the control to its stars: as a full-width form control the layer's ten
-   half-star cells spread across the whole row, so a click on the fifth star
-   chose one and a half. The layer is inset by the control's own padding so
-   each cell sits over its half star. */
-[data-fuaran-field='intake-level'] {
-  position: relative;
-  width: fit-content;
-  padding-inline: 8px;
-}
-[data-fuaran-field='intake-level'] .fuaran-rating-hits {
-  inset-inline: 8px;
-}
 
 /* ── Right to Left (1114 / 1472) ──
    The page plays an Arabic host: the container, never a tree, sets the

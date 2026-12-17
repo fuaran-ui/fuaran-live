@@ -495,6 +495,17 @@ the contract compiled against did not move at the switch.
   both directions, as it carries a decimal. The tier's own change (an embedded
   `int64` in a document is refused by name; a host's in-memory `int64` renders
   as an exact decimal) reaches nothing here.
+- **v0.121.0** (2026-12-17, Phase 3207) — taken with the `@fuaran-ui/*` v0.36.0
+  set (`renderer` 0.32.0, `charts` 0.17.1; the renderer now names `charts`
+  ^0.17.1 as its peer), which carry two corrections to the reference
+  stylesheet's defaults: a declared appearance is painted once, on the element,
+  and an undeclared section draws no frame (Phase 3205); and below 768 px a
+  grid that declares its tracks or has one column, and below 640 px a row that
+  wraps, keep the layout the author declared (Phase 3206). The sites carried
+  rules to undo the old defaults; this raise lets them go. The `0.121.0`
+  nuspecs keep `Fuaran.Core.*` at `0.48.0` and `Fuaran.Program.Runtime` at
+  `0.20.0`, and declare `Fuaran.Compute.*` at `0.54.0` with the mathematics at
+  `0.55.0`, which is what the showcase already pinned.
 
 ## The package pins — the same release, by package
 
@@ -712,6 +723,15 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   cached project options and skipped, reporting only the missing `0.120.0`
   paths; a `--noCache` compile reported the two showcase matches, which is why
   point 7 now says so.
+- **0.120.0 → 0.121.0** (Phase 3207) — moves `FuaranUIVersion` to `0.121.0`
+  and nothing else on the F# side: the Core, Program and Compute floors the
+  `0.121.0` nuspecs declare are the ones already pinned. On the npm side
+  `@fuaran-ui/renderer` moves `^0.31.4` → `^0.32.0` and `@fuaran-ui/charts`
+  `^0.17.0` → `^0.17.1` (the renderer's peer), through `pnpm install`. The four
+  playground workflow `ref:`s, `scripts/fable-app.mjs`, `test/tierOutput.ts`
+  and the registry-evidence block move in lockstep. No source change: the first
+  compile after the raise again skipped on cached options, and a `--noCache`
+  compile of both projects was clean.
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

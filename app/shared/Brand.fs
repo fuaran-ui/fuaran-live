@@ -57,6 +57,19 @@ let private heldCode (bg: string) : CodeSyntaxTokens =
       Bg = ColorVar.Hex bg
       Fg = ColorVar.Hex "#dce3e5" }
 
+/// The section separation the pages are drawn with: a quiet frame round an undeclared section,
+/// as `app/brand/fuaran-brand.css` states it. Held while that stylesheet is shared with a site on
+/// an older renderer; the tier's own default since 0.121.0 is a rule above the section instead.
+let private heldSectionAuto: SectionAutoTokens =
+  { SectionAutoBg = "transparent"
+    SectionAutoBorderWidth = "var(--fuaran-border-width)"
+    SectionAutoBorderColor = "var(--fuaran-surface-control-border)"
+    SectionAutoRuleTop = "0px solid transparent"
+    SectionAutoShadow = "none"
+    SectionAutoRadius = "var(--fuaran-radius-sm)"
+    SectionAutoPadding = "var(--fuaran-space-lg)"
+    AsideAutoRuleStart = "1px solid var(--fuaran-surface-control-border)" }
+
 // The two themes are GENERATED from the "Scientific Modernism - Mineral & Copper" recipe by
 // app/brand/generate-brand.fsx, which writes the same values into app/brand/fuaran-brand.css
 // (locked by test/brandThemeParity.test.ts). Colours and font families come from the recipe;
@@ -182,7 +195,8 @@ let lightTheme: Theme =
             "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
           Sans = "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
           Mono = "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" }
-      CodeSyntax = heldCode "#16232b" }
+      CodeSyntax = heldCode "#16232b"
+      SectionAuto = heldSectionAuto }
 
 /// The brand DARK theme: Mineral & Copper on a deep ground.
 let darkTheme: Theme =
@@ -303,7 +317,8 @@ let darkTheme: Theme =
             "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
           Sans = "'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
           Mono = "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" }
-      CodeSyntax = heldCode "#080d10" }
+      CodeSyntax = heldCode "#080d10"
+      SectionAuto = heldSectionAuto }
 // generated:end themes
 
 /// The theme to inject for the current dark flag – brand dark or brand light.

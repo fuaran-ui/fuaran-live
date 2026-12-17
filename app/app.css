@@ -365,13 +365,6 @@ body {
   font: inherit;
   font-size: 0.72rem;
 }
-/* A solid button paints its wrapper too; the pill alone is the mark. */
-[data-fuaran-node-id^='fl-pb-kind-'],
-[data-fuaran-node-id^='fl-pb-group-'] {
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
 [data-fuaran-node-id^='fl-pb-kind-'].fuaran-appearance-solid > .fuaran-button {
   background: var(--fl-accent);
   border-color: var(--fl-accent);
@@ -400,6 +393,11 @@ body {
   padding: 0.4rem 0.55rem;
   border-radius: 0.4rem;
   cursor: pointer;
+}
+/* The item pads itself, on its frame. The renderer also pads a box on a
+   region (Phase 3205), which would double the space inside the item. */
+[data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region > .fuaran-box-group {
+  padding: 0;
 }
 [data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region:hover {
   border-color: var(--fl-accent);
@@ -972,18 +970,6 @@ body {
   background: transparent;
   color: var(--fl-fg);
   opacity: 0.5;
-}
-/* A secondary button's outline is drawn on its wrapper; these draw their own. */
-[data-fuaran-node-id='fl-pair-start'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-join'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-cancel'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-offer-copy'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-answer-copy'].fuaran-appearance-outline,
-[data-fuaran-node-id^='fl-ask-decline-'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-present'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-mic'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-status-stop'].fuaran-appearance-outline {
-  border: 0;
 }
 /* While live, the mic and the present button carry the critical tone, as
    their `-live` classes drew them. */

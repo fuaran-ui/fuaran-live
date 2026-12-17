@@ -15,7 +15,9 @@
 //   - HELD at the values the pages rendered before the recipe (`Defaults.theme`, the reference
 //     stylesheet's own `:root`): the type scale and base size, weights, line heights, spacing,
 //     radii, border width, button padding, control heights, measure, gutter, the
-//     `--fuaran-section-auto-*` / `--fuaran-aside-auto-*` separation tokens, the chart palette
+//     `--fuaran-section-auto-*` / `--fuaran-aside-auto-*` separation tokens (stated as
+//     `heldSectionAuto`, since the tier's `Defaults.theme` draws a rule there from 0.121.0, Phase
+//     3207), the chart palette
 //     (a chart's colours belong to the chart), and the code-pane colours (code panes are dark in
 //     both themes). The recipe's values for these arrive in a later phase (fuaran#3188), as do
 //     its per-surface blocks (region / sunken / chrome / overlay), which carry its tonal
@@ -79,6 +81,19 @@ let heldCode (bg: string) : CodeSyntaxTokens =
       Bg = ColorVar.Hex bg
       Fg = ColorVar.Hex "#dce3e5" }
 
+/// The section separation the pages are drawn with: a quiet frame round an undeclared section,
+/// as `app/brand/fuaran-brand.css` states it. Held while that stylesheet is shared with a site on
+/// an older renderer; the tier's own default since 0.121.0 is a rule above the section instead.
+let heldSectionAuto: Fuaran.UI.Types.SectionAutoTokens =
+  { SectionAutoBg = "transparent"
+    SectionAutoBorderWidth = "var(--fuaran-border-width)"
+    SectionAutoBorderColor = "var(--fuaran-surface-control-border)"
+    SectionAutoRuleTop = "0px solid transparent"
+    SectionAutoShadow = "none"
+    SectionAutoRadius = "var(--fuaran-radius-sm)"
+    SectionAutoPadding = "var(--fuaran-space-lg)"
+    AsideAutoRuleStart = "1px solid var(--fuaran-surface-control-border)" }
+
 let brandTheme (recipe: Theme) (codeBg: string) : Theme =
   { Defaults.theme with
       Surfaces = recipe.Surfaces
@@ -86,7 +101,8 @@ let brandTheme (recipe: Theme) (codeBg: string) : Theme =
       ToneStates = recipe.ToneStates
       Accent = recipe.Accent
       Fonts = fonts recipe
-      CodeSyntax = heldCode codeBg }
+      CodeSyntax = heldCode codeBg
+      SectionAuto = heldSectionAuto }
 
 let light = brandTheme recipeLight "#16232b"
 let dark = brandTheme recipeDark "#080d10"
@@ -168,7 +184,8 @@ let fsTheme (name: string) (doc: string) (t: Theme) (codeBg: string) =
     sprintf "        { Display =\n            %s" (q t.Fonts.Display)
     sprintf "          Sans = %s" (q t.Fonts.Sans)
     sprintf "          Mono = %s }" (q t.Fonts.Mono)
-    sprintf "      CodeSyntax = heldCode %s }" (q codeBg) ]
+    sprintf "      CodeSyntax = heldCode %s" (q codeBg)
+    "      SectionAuto = heldSectionAuto }" ]
 
 let brandFsBlock =
   [ yield! fsTheme "lightTheme" "The brand LIGHT theme: Mineral & Copper on warm paper." light "#16232b"

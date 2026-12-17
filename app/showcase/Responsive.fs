@@ -177,6 +177,9 @@ type private RwEffect =
   var find=function(){return document.querySelector("[data-fuaran-node-id='rw-source']");};
   var read=function(el){
     var css='', rules=[];
+    // The tree's grid as the renderer emits it (a count grid: neither declared nor single), so a
+    // breakpoint rule counts exactly when it selects that grid (Phase 3206's rules exclude the others).
+    var grid=document.createElement('div'); grid.className='fuaran-layout-grid';
     for (var i=0;i<document.styleSheets.length;i++){
       var rs; try { rs=document.styleSheets[i].cssRules; } catch(e){ continue; }
       if(!rs) continue;
@@ -187,7 +190,7 @@ type private RwEffect =
         if(r.media && r.cssRules){
           for (var k=0;k<r.cssRules.length;k++){
             var s=r.cssRules[k];
-            if(s.selectorText==='.fuaran-layout-grid' && s.style && s.style.getPropertyValue('grid-template-columns')){
+            if(s.selectorText && s.selectorText.indexOf('.fuaran-layout-grid')===0 && grid.matches(s.selectorText) && s.style && s.style.getPropertyValue('grid-template-columns')){
               rules.push([r.media.mediaText, s.style.getPropertyValue('grid-template-columns'), s.style.getPropertyPriority('grid-template-columns')==='important', t]);
             }
           }

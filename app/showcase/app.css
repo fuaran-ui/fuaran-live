@@ -72,12 +72,6 @@ body {
   color: var(--ds-accent);
 }
 
-/* An outlined section is bordered on its wrapper and again on the section inside
-   it. In a row of unequal cards the inner edge shows as a second line. */
-.fuaran-appearance-outline > .fuaran-box-section {
-  border: 0;
-}
-
 /* A badge in a column is as wide as its text, not as wide as the column. */
 .fuaran-stack-vertical > .fuaran-kind-badge {
   align-self: flex-start;
@@ -119,12 +113,6 @@ body {
   color: var(--fuaran-color-accent-ink, #ffffff);
 }
 
-/* Eight short words stay a row that wraps on a phone, not a column. */
-[data-fuaran-node-id='ds-nav'] > .fuaran-layout-stack,
-[data-fuaran-node-id='ds-footer-links'] > .fuaran-layout-stack {
-  flex-direction: row;
-}
-
 [data-fuaran-node-id='ds-main'] {
   min-height: 40vh;
 }
@@ -160,6 +148,22 @@ body {
   background: none;
 }
 
+/* Two sections are drawn as cards inside a wrapper that paints nothing of its
+   own: the relay's waiting stations (a subtle wrapper) and the contact page's note
+   preview (in a sunken well). The renderer leaves a section undrawn when its
+   wrapper has an appearance or a separating surface, so these draw the card
+   the page's other sections get. */
+:is(
+    [data-fuaran-node-id^='rl-station-'].fuaran-appearance-subtle,
+    [data-fuaran-node-id='ct-preview']
+  )
+  > .fuaran-box-section {
+  background: var(--fuaran-section-auto-bg);
+  border: var(--fuaran-section-auto-border-width) solid var(--fuaran-section-auto-border-color);
+  border-radius: var(--fuaran-section-auto-radius);
+  padding: var(--fuaran-section-auto-padding);
+}
+
 [data-fuaran-node-id='ds-header-title'] > .fuaran-heading,
 [data-fuaran-node-id='ds-pp-title'] > .fuaran-heading {
   letter-spacing: normal;
@@ -179,12 +183,6 @@ body {
 
 [data-fuaran-node-id='ds-header'].fuaran-surface-region {
   background: none;
-}
-
-/* A headed group on a region gets no inner space from the renderer, where a
-   headed section gets 16px: its words touched the frame. */
-.fuaran-surface-region > .fuaran-box-group {
-  padding: var(--fuaran-space-lg, 16px);
 }
 
 /* A caption is small and quiet here, never italic. Markdown sets its own ink, so
@@ -741,9 +739,10 @@ body {
   font-weight: 700;
 }
 
-/* Equal tiles. The renderer turns every grid into two columns below 768px,
-   whatever its own template says; tiles keep filling the width instead, one
-   to a row on a phone. */
+/* Equal tiles. Each page declares its own tile template, which the renderer
+   keeps on a narrow screen (Phase 3206): a two-column exhibit split stays two
+   columns at 390px. The site's narrow look is one tile to a row on a phone,
+   filling the width, so below 768px every tile row takes this template. */
 [data-px~='tiles'] > .fuaran-layout-grid > .fuaran-node {
   min-width: 0;
 }
@@ -754,24 +753,13 @@ body {
   }
 }
 
-/* A button's node wrapper takes the button's appearance class too, and the
-   renderer paints an outline appearance on any node: one frame, the button's
-   own. */
-.fuaran-kind-button:is(
-  .fuaran-appearance-outline,
-  .fuaran-appearance-subtle,
-  .fuaran-appearance-solid
-) {
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
-/* A row that wraps already fits a narrow screen; the renderer's 640px rule
-   would turn it into a column of full-width items. */
+/* Every other grid is one column on a phone, as the renderer drew it before
+   it kept a declared template on a narrow screen (Phase 3206): the home page's
+   pillar and featured grids, the unit-test channels, the surveyor's grid and
+   the repair-bench split. */
 @media (max-width: 640px) {
-  .fuaran-stack-horizontal.fuaran-stack-wrap {
-    flex-direction: row;
+  .fuaran-layout-grid {
+    grid-template-columns: 1fr !important;
   }
 }
 
@@ -2787,21 +2775,6 @@ body.rcv {
   border-radius: 0.2rem;
   border: var(--ds-border);
   background: var(--fuaran-ik-accent);
-}
-/* The rating's pointer layer is absolutely placed over its stars, but the
-   control itself is not a containing block, so the layer stretched over the
-   whole form and swallowed every click. Contain it to the control, and size
-   the control to its stars: as a full-width form control the layer's ten
-   half-star cells spread across the whole row, so a click on the fifth star
-   chose one and a half. The layer is inset by the control's own padding so
-   each cell sits over its half star. */
-[data-fuaran-field='intake-level'] {
-  position: relative;
-  width: fit-content;
-  padding-inline: 8px;
-}
-[data-fuaran-field='intake-level'] .fuaran-rating-hits {
-  inset-inline: 8px;
 }
 
 /* ── Right to Left (1114 / 1472) ──

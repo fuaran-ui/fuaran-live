@@ -306,8 +306,8 @@ body {
   white-space: pre-wrap;
   word-break: break-all;
 }
-/* The two host frames: titled boxes side by side (a column on a phone, as the
-   renderer stacks any row there); each frame is the page's own control. */
+/* The two host frames: titled boxes side by side, a column on a phone; each
+   frame is the page's own control. */
 [data-fuaran-node-id='fl-parity-host-fs'],
 [data-fuaran-node-id='fl-parity-host-ts'] {
   flex: 1 1 0;
@@ -315,6 +315,14 @@ body {
   border: 1px solid var(--fl-border);
   border-radius: 6px;
   padding: 0.5rem;
+}
+/* Their row wraps, and the renderer keeps a wrapping row a row on a phone
+   (Phase 3206); two frames of no basis never wrap, so they would share 390 px.
+   Below 640 px they stack, as they did before. */
+@media (max-width: 640px) {
+  [data-fuaran-node-id='fl-parity-hosts'] > * {
+    flex-direction: column;
+  }
 }
 [data-fuaran-node-id='fl-parity-host-fs-title'] h3,
 [data-fuaran-node-id='fl-parity-host-ts-title'] h3 {
@@ -357,13 +365,6 @@ body {
   font: inherit;
   font-size: 0.72rem;
 }
-/* A solid button paints its wrapper too; the pill alone is the mark. */
-[data-fuaran-node-id^='fl-pb-kind-'],
-[data-fuaran-node-id^='fl-pb-group-'] {
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
 [data-fuaran-node-id^='fl-pb-kind-'].fuaran-appearance-solid > .fuaran-button {
   background: var(--fl-accent);
   border-color: var(--fl-accent);
@@ -392,6 +393,11 @@ body {
   padding: 0.4rem 0.55rem;
   border-radius: 0.4rem;
   cursor: pointer;
+}
+/* The item pads itself, on its frame. The renderer also pads a box on a
+   region (Phase 3205), which would double the space inside the item. */
+[data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region > .fuaran-box-group {
+  padding: 0;
 }
 [data-fuaran-node-id^='fl-pb-item-'].fuaran-surface-region:hover {
   border-color: var(--fl-accent);
@@ -428,27 +434,15 @@ body {
   opacity: 0.7;
 }
 
-/* ── the page's rows of small controls stay rows on a phone (Phase 2078) ──
-   The renderer turns every horizontal stack into a column below 640 px, which
-   is right for a layout and wrong for a row of pills, badges or buttons: each
-   took a line of its own. These rows wrap instead. Keyed to the page's own
-   node ids, so a model's tree keeps the renderer's behaviour. */
+/* ── two rows of controls stay rows on a phone (Phase 2078) ──
+   A row that wraps keeps its row on a narrow screen (the renderer's answer
+   since Phase 3206); a row that does not wrap still becomes a column below
+   640 px, which is right for a layout and wrong for these two: the workspace
+   tabs and the run toggle each fit the width as a row. Keyed to the page's
+   own node ids, so a model's tree keeps the renderer's behaviour. */
 @media (max-width: 640px) {
-  [data-fuaran-node-id='fl-status'] > *,
   [data-fuaran-node-id='pg-ws-tabs'] > *,
-  [data-fuaran-node-id='fl-pair-entry-head'] > *,
-  [data-fuaran-node-id='fl-pb-kinds'] > *,
-  [data-fuaran-node-id='fl-hp-hosts'] > *,
-  [data-fuaran-node-id='fl-run-toggle'] > *,
-  [data-fuaran-node-id^='fl-prh-'] > *,
-  [data-fuaran-node-id='fl-pb-groups'] > *,
-  [data-fuaran-node-id='fl-console-examples'] > *,
-  [data-fuaran-node-id^='fl-console-entry-'][data-fuaran-node-id$='-line'] > *,
-  [data-fuaran-node-id='fl-run-posture'] > *,
-  [data-fuaran-node-id^='fl-run-state-'] > *,
-  [data-fuaran-node-id^='fl-ask-head-'] > *,
-  [data-fuaran-node-id^='fl-ask-chrome-'] > *,
-  [data-fuaran-node-id^='fl-ask-refusal-'] > * {
+  [data-fuaran-node-id='fl-run-toggle'] > * {
     flex-direction: row;
   }
 }
@@ -976,18 +970,6 @@ body {
   background: transparent;
   color: var(--fl-fg);
   opacity: 0.5;
-}
-/* A secondary button's outline is drawn on its wrapper; these draw their own. */
-[data-fuaran-node-id='fl-pair-start'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-join'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-cancel'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-offer-copy'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-pair-answer-copy'].fuaran-appearance-outline,
-[data-fuaran-node-id^='fl-ask-decline-'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-present'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-mic'].fuaran-appearance-outline,
-[data-fuaran-node-id='fl-status-stop'].fuaran-appearance-outline {
-  border: 0;
 }
 /* While live, the mic and the present button carry the critical tone, as
    their `-live` classes drew them. */

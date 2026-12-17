@@ -753,6 +753,15 @@ body {
   }
 }
 
+/* Every other grid is one column on a phone, as the renderer drew it before
+   it kept a declared template on a narrow screen (Phase 3206): the home page's
+   figures, the unit-test and repair-bench splits and the surveyor's legend. */
+@media (max-width: 640px) {
+  .fuaran-layout-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 /* A secondary action that names the page's next move: outlined in the accent,
    never filled. */
 [data-px~='accent-outline'] > .fuaran-button {

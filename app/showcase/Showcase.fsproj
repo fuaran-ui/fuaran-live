@@ -97,6 +97,9 @@
          and the two render seams every page is built out of. Compiled ahead of
          every page that uses it. -->
     <Compile Include="Exhibit.fs" />
+    <!-- The six composition patterns an exhibit's body is laid out with (landmark
+         sections, asides and dividers). Ahead of every page that uses them. -->
+    <Compile Include="ExhibitPatterns.fs" />
     <!-- Thin CGA-to-Fuaran.UI.Drawing3D adapter, declarative camera manipulation
          helpers, and GeometricAlgebraOps stream helpers for the 3D exhibits. -->
     <Compile Include="Geo3D.fs" />
@@ -111,7 +114,11 @@
          independent of one another, so the glob's alphabetical order is a valid
          compile order; the files named in Exclude are the shell, compiled
          explicitly around it. -->
-    <Compile Include="*.fs" Exclude="Pillars.fs;Exhibit.fs;Geo3D.fs;Conformance.fs;ContrastReadBack.fs;Registry.fs;Pages.fs;App.fs;Receiver.fs" />
+    <Compile Include="*.fs" Exclude="Pillars.fs;Exhibit.fs;ExhibitPatterns.fs;Geo3D.fs;Conformance.fs;ContrastReadBack.fs;DesignIndependence.fs;Registry.fs;Pages.fs;App.fs;Receiver.fs" />
+    <!-- The one page that reads other pages: Design Independence measures the
+         Drag the Points and Rosetta pages and the design the drawer applied, so it
+         follows the glob. -->
+    <Compile Include="DesignIndependence.fs" />
     <!-- Test-only probes (headless surfaces the vitest suite imports). They read
          the pages above and nothing reads them, so they sit after the pages and
          before the registry; the page glob does not reach this folder. -->
@@ -138,6 +145,7 @@
     <Compile Include="testing\RepairBenchProbes.fs" />
     <Compile Include="testing\EgressFirewallProbes.fs" />
     <Compile Include="testing\ColourDesignerProbes.fs" />
+    <Compile Include="testing\DesignIndependenceProbes.fs" />
     <!-- The page registry: after the pages, because it names each page's value;
          it loads each one as its own chunk. -->
     <Compile Include="Registry.fs" />

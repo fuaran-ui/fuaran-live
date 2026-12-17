@@ -852,28 +852,32 @@ let private pageView (state: AtlasState) : Node<Msg> =
     "chart-atlas"
     "The Chart Atlas"
     "Six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — driven by one shared clean-grid telemetry dataset with zero third-party charting libraries. Switch focus, stacking, declarative sort order, temporal ISO-date scales, legend edges, data labels (a stacked bar's totals, a line's or an area's end values, a heatmap's cells), and heatmap ramps while inspecting the compact canonical wire behind every figure."
-    [ Exhibit.panelTree
+    // The controls are a full-width band over the atlas, so the six charts keep
+    // the whole width of the page; the matrix and the gates read beside each other below.
+    [ ExhibitPatterns.region
         "ca-controls-panel"
         "Declarative chart controls"
         "Every control below is a typed Fuaran.UI node updating the declarative ChartSpec fields; no charting library is imported or configured imperatively."
         [ controlsTree state ]
-      Exhibit.panelTree
-        "ca-atlas-panel"
-        (match state.Focus with
-         | AtlasFocus.AllSix -> "All six pure-SVG ChartKinds over one shared dataset"
-         | AtlasFocus.Single kind -> sprintf "Focused view — %s chart" (kindLabel kind))
-        "Each chart binds the embedded Fuaran.Core.Table directly on the wire, lowers deterministically to a DrawingSpec, and renders as inline SVG."
-        [ atlasNode ]
-      Exhibit.panelTree
-        "ca-matrix-panel"
-        "Active ChartSpec channel matrix"
-        "How the current toggles map onto each ChartKind while satisfying every PreEmitValidate rule."
-        [ capabilityTable state ]
-      Exhibit.panelTree
-        "ca-harmony-panel"
-        "Theme-token colour harmony & ramp gates"
-        "Series colours and heatmap ramps are literal hex validated at install by Fuaran.UI.ChartPalette, while axes, gridlines, and labels ink from currentColor."
-        [ harmonyTree () ]
+      ExhibitPatterns.technicalAtlas
+        "ca-atlas"
+        (ExhibitPatterns.region
+          "ca-atlas-panel"
+          (match state.Focus with
+           | AtlasFocus.AllSix -> "All six pure-SVG ChartKinds over one shared dataset"
+           | AtlasFocus.Single kind -> sprintf "Focused view — %s chart" (kindLabel kind))
+          "Each chart binds the embedded Fuaran.Core.Table directly on the wire, lowers deterministically to a DrawingSpec, and renders as inline SVG."
+          [ atlasNode ])
+        [ ExhibitPatterns.region
+            "ca-matrix-panel"
+            "Active ChartSpec channel matrix"
+            "How the current toggles map onto each ChartKind while satisfying every PreEmitValidate rule."
+            [ capabilityTable state ]
+          ExhibitPatterns.region
+            "ca-harmony-panel"
+            "Theme-token colour harmony & ramp gates"
+            "Series colours and heatmap ramps are literal hex validated at install by Fuaran.UI.ChartPalette, while axes, gridlines, and labels ink from currentColor."
+            [ harmonyTree () ] ]
       Exhibit.wireDrawerTree "ca-wire" wireLabel (CJson.encodeNode wireTargetNode) ]
     [ Exhibit.Claim.Verified
         "All six ChartKind variants (Bar, Line, Area, Scatter, Pie, Heatmap) lower through Fuaran.UI.Charts and render as inline SVG via Fuaran.UI.Renderer with zero third-party charting libraries and zero network egress."

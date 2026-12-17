@@ -403,6 +403,46 @@ let theme (dark: bool) (model: Model) : Theme =
 /// Does the page show anything but the published look?
 let isRestyled (model: Model) : bool = model.Source <> Source.Published
 
+// ─── the applied design, announced ─────────────────────────────────────────
+
+/// A design as the shell applied it: the recipe, the theme it compiled to, and
+/// the page theme composed from them in the mode applied.
+type AppliedDesign =
+  { Recipe: DesignRecipe
+    Resolved: ResolvedTheme
+    Theme: Theme }
+
+/// The design the drawer's applied recipe gives, in one mode.
+let applied (dark: bool) (model: Model) : AppliedDesign =
+  { Recipe = model.Applied
+    Resolved = model.AppliedResolved
+    Theme = theme dark model }
+
+let mutable private lastApplied: AppliedDesign option = None
+let mutable private watchers: (int * (AppliedDesign -> unit)) list = []
+let mutable private nextWatcher = 0
+
+/// The shell's announcement of a design it has applied, made on its committed
+/// path. Read by the design independence page (Phase 3189); nothing here
+/// restyles anything.
+let announce (design: AppliedDesign) : unit =
+  lastApplied <- Some design
+
+  for _, watcher in watchers do
+    watcher design
+
+/// Watch the designs the shell applies: the current one at once, if there is
+/// one, then each one announced after it, until disposed.
+let watchApplied (onDesign: AppliedDesign -> unit) : System.IDisposable =
+  let id = nextWatcher
+  nextWatcher <- nextWatcher + 1
+  watchers <- (id, onDesign) :: watchers
+  lastApplied |> Option.iter onDesign
+
+  { new System.IDisposable with
+      member _.Dispose() =
+        watchers <- watchers |> List.filter (fun (i, _) -> i <> id) }
+
 /// Preview a `?studio=` token that arrived by navigation (the same tab).
 let preview (token: string) (model: Model) : Model * Outcome =
   match model.Source with
@@ -877,6 +917,7 @@ let view (dark: bool) (embedDesigner: bool) (model: Model) : Node<Msg> =
                             OnClick = Action.dispatch Msg.Close } ] }
             Fuaran.text "ds-studio-source" (sourceLine model)
             |> Node.withTone ToneVariant.Subdued
+            Fuaran.link "ds-studio-measure" "#/demo/design-independence" "Measure what a restyle changes →"
             verdictRow dark model
             yield! model.Refusal |> Option.map refusalCallout |> Option.toList
             Fuaran.tabs

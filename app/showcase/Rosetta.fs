@@ -29,7 +29,7 @@ type Holes =
     LabelC: string
     ValueC: float }
 
-let private defaultHoles: Holes =
+let defaultHoles: Holes =
   { LabelA = "Signups"
     ValueA = 1280.0
     LabelB = "Revenue"
@@ -66,7 +66,7 @@ let private metricNode (nid: string) (label: string) (value: float) : Node<unit>
     Tooltip = None
     Visible = None }
 
-let private exemplarTree (h: Holes) : Node<unit> =
+let exemplarTree (h: Holes) : Node<unit> =
   Fuaran.box
     "rosetta-root"
     { Defaults.box with
@@ -197,24 +197,6 @@ type private RosettaEffect =
   | ComputeGo of gen: int * holes: Holes
 
 module private RosettaEffect =
-  let private callKind id =
-    { Id = id
-      Shape = Call
-      Classes = Set.empty
-      Determinism = Set.singleton Clock
-      Answers = FirstParty
-      Replies = [ "ok"; "err" ] }
-
-  let kinds: EffectKind list =
-    [ callKind "rosetta/hash-ts"
-      callKind "rosetta/hash-naive"
-      callKind "rosetta/ensure-rust"
-      callKind "rosetta/compute-rust"
-      callKind "rosetta/ensure-python"
-      callKind "rosetta/compute-python"
-      callKind "rosetta/ensure-go"
-      callKind "rosetta/compute-go" ]
-
   let handle (eff: RosettaEffect) : Handled<Msg> =
     let inv id args =
       { Kind = id
@@ -524,7 +506,7 @@ let private langs =
     "Swift", "fuaran-swift (SwiftUI)", "swift", Lang.Target.Swift
     "Kotlin", "fuaran-kt (Compose)", "kotlin", Lang.Target.Kotlin ]
 
-let private view (model: Model) : TreeView<Msg> =
+let private pageTree (model: Model) : Node<Msg> =
   let holes = model.Holes
   let ho = holesObj holes
   let fsWire = CanonicalJson.encodeNode (exemplarTree holes)
@@ -559,10 +541,9 @@ let private view (model: Model) : TreeView<Msg> =
     phaseReadout model.GoPhase model.GoResult "click “Run the Go host” →" "loading fuaran-go codec (~4 MB wasm)…"
 
   let editPanel =
-    Exhibit.panelTree
+    Exhibit.sectionTree
       "rosetta-edit-panel"
       "Edit points – change a metric and watch every host re-agree."
-      ""
       [ Fuaran.filters
           "rosetta-holes-a"
           [ { Name = "labelA"
@@ -623,7 +604,7 @@ let private view (model: Model) : TreeView<Msg> =
           Children = tabChildren }
 
   let renderedAppPanel =
-    Exhibit.panelTree
+    ExhibitPatterns.region
       "rosetta-stage"
       "The one rendered app"
       ""
@@ -667,13 +648,13 @@ let private view (model: Model) : TreeView<Msg> =
       Fuaran.badge "rosetta-go-ready" { Label = TextSource.Literal "fuaran-go running in your browser ✓" }
       |> Node.withTone ToneVariant.Success
 
-  let parityRows =
-    [ yield tierHeading "rosetta-t1" "Tier 1 · independent live encoders"
-      yield
+  let tier1 =
+    ExhibitPatterns.entry
+      "rosetta-tier-1"
+      [ tierHeading "rosetta-t1" "Tier 1 · independent live encoders"
         hostRowNode "F#" "real Fuaran.UI encoder · Fable → JS · managed SHA-256" fsWire (Some fsWire) (Some fsHash) None
-      yield hostRowNode "TypeScript" "independent encoder · Web Crypto SHA-256" fsWire (Some tsWire) tsHash None
-      yield hostRowNode "Python" "independent encoder · Pyodide (CPython/WASM) · hashlib" fsWire pyWire pyHash pyPending
-      yield
+        hostRowNode "TypeScript" "independent encoder · Web Crypto SHA-256" fsWire (Some tsWire) tsHash None
+        hostRowNode "Python" "independent encoder · Pyodide (CPython/WASM) · hashlib" fsWire pyWire pyHash pyPending
         hostRowNode
           "Rust"
           "certified reference core · fuaran-rs, wasm32 · independent canonical encode"
@@ -681,16 +662,18 @@ let private view (model: Model) : TreeView<Msg> =
           rustWire
           rustHash
           rustPending
-      yield
         hostRowNode
           "Go"
           "fuaran-go codec · GOOS=js GOARCH=wasm · independent canonical encode"
           fsWire
           goWire
           goHash
-          goPending
-      yield tierHeading "rosetta-t2" "Tier 2 · .NET authoring veneers"
-      yield
+          goPending ]
+
+  let tier2 =
+    ExhibitPatterns.entry
+      "rosetta-tier-2"
+      [ tierHeading "rosetta-t2" "Tier 2 · .NET authoring veneers"
         hostRowNode
           "C#"
           "authoring veneer · builds the identical .NET tree → same bytes by construction"
@@ -698,21 +681,26 @@ let private view (model: Model) : TreeView<Msg> =
           (Some fsWire)
           (Some fsHash)
           None
-      yield
         hostRowNode
           "Visual Basic"
           "authoring veneer · fluent factory and XML literals both lower to the identical .NET tree → same bytes"
           fsWire
           (Some fsWire)
           (Some fsHash)
-          None
-      yield tierHeading "rosetta-t3" "Tier 3 · native render surfaces"
-      yield nativeRowNode "Swift" "SwiftUI render arm · decodes the wire, renders natively"
-      yield nativeRowNode "Kotlin" "Jetpack Compose render arm · decodes the wire, renders natively"
-      if model.BreakIt then
-        yield
+          None ]
+
+  let tier3 =
+    ExhibitPatterns.entry
+      "rosetta-tier-3"
+      [ tierHeading "rosetta-t3" "Tier 3 · native render surfaces"
+        nativeRowNode "Swift" "SwiftUI render arm · decodes the wire, renders natively"
+        nativeRowNode "Kotlin" "Jetpack Compose render arm · decodes the wire, renders natively" ]
+
+  let launchers =
+    ExhibitPatterns.entry
+      "rosetta-tier-run"
+      [ if model.BreakIt then
           hostRowNode "Naïve serialiser" "same tree, non-canonical float rule" fsWire (Some naiveWire) naiveHash None
-      yield
         Fuaran.box
           "rosetta-launchers"
           { Defaults.box<Msg> with
@@ -721,11 +709,11 @@ let private view (model: Model) : TreeView<Msg> =
               Children = [ goControl; pythonControl ] } ]
 
   let parityPanel =
-    Exhibit.panelTree
+    ExhibitPatterns.evidenceLedger
       "rosetta-parity"
       "Byte-parity strip"
       "One canonical wire, three honest tiers. Tier 1: five independent encoders (F#, TypeScript, Python, Rust, Go) each recompute the bytes and converge on one hash. Tier 2: the C# and Visual Basic veneers build the identical .NET tree, so their bytes match by construction. Tier 3: the Swift and Kotlin native surfaces decode and render the same wire – they never encode, so they carry no hash."
-      parityRows
+      [ tier1; tier2; tier3; launchers ]
 
   let portabilityCallout =
     Fuaran.callout
@@ -812,26 +800,36 @@ let private view (model: Model) : TreeView<Msg> =
     (Exhibit.ledeTree
       "px-lede-rosetta"
       "One app, expressed across nine host languages – F#, C#, Visual Basic, TypeScript, Python, Go, Rust, Swift, and Kotlin – and the wire bytes are identical wherever they are computed. Pick a language, edit a value, and watch every host follow.")
-    [ editPanel
-      langTabs
-      renderedAppPanel
-      parityPanel
-      portabilityCallout
-      breakItPanel ]
+    [ ExhibitPatterns.interactiveWorkbench
+        "rosetta-bench"
+        renderedAppPanel
+        [ editPanel; portabilityCallout; breakItPanel ]
+      ExhibitPatterns.region "rosetta-langs" "" "" [ langTabs ]
+      parityPanel ]
     honestyBox
-  |> TreeView.ofTree
+
+let private view (model: Model) : TreeView<Msg> = pageTree model |> TreeView.ofTree
+
+/// The host languages, in tab order.
+let hostNames: string list = langs |> List.map (fun (name, _, _, _) -> name)
+
+/// The page's tree with `holes` filled in and host tab `lang` selected, as it is
+/// drawn before any host has answered: what the design independence page
+/// encodes and hashes (Phase 3189).
+let specimenTree (holes: Holes) (lang: int) : Node<obj> =
+  let model, _ = init ""
+
+  pageTree
+    { model with
+        Holes = holes
+        ActiveLang = lang }
+  |> Node.mapMsg box
 
 let private componentSpec: Component<string, Model, Msg, RosettaEffect, NoResource, TreeView<Msg>> =
   { Init = init
     Update = update
     Resources = fun _ -> Map.empty
     View = view }
-
-/// Manifest declared eagerly by the registry before lazy chunk load.
-let manifest: ChildManifest =
-  { Id = "rosetta"
-    Kinds = RosettaEffect.kinds
-    Uses = [] }
 
 /// Lazy-linked child body erased at the module's concrete types.
 let childBody: ChildBody<string, TreeView<obj>> =

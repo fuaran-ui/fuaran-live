@@ -453,13 +453,6 @@ let private resources (_model: Model) : Map<ResourceKey, CurveResource> =
 let private display (node: Node<obj>) : Node<Msg> =
   Node.mapMsg (fun (_: obj) -> Msg.NoOp) node
 
-let private twoColumns (id: string) (children: Node<Msg> list) : Node<Msg> =
-  Fuaran.gridLayoutTemplated
-    id
-    "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))"
-    { Defaults.gridLayout with
-        Children = children }
-
 let private steps (steps: Transform list) : string =
   steps
   |> List.mapi (fun i s -> sprintf "%d. `%s`" (i + 1) (stepWords s))
@@ -491,7 +484,7 @@ let private pageView (model: Model) : TreeView<Msg> =
                   Fuaran.secondaryButton ("dc-method-" + name.Replace(" ", "-").ToLowerInvariant()) spec ] }
 
   let pipeline =
-    Exhibit.panelTree
+    ExhibitPatterns.region
       "dc-pipeline"
       "The pipeline"
       "What the table, the total and the chart are computed by. No knot is written into it: the interpolation reads them from the parameter $response, and that parameter is the control's value."
@@ -511,14 +504,14 @@ let private pageView (model: Model) : TreeView<Msg> =
         |> Exhibit.part "code-light" ]
 
   let atKnots =
-    Exhibit.panelTree
+    ExhibitPatterns.region
       "dc-at-knots"
       "The value at each knot"
       "The same pipeline, read at each knot's own x. Each value equals the knot's y, exactly, under every method."
       [ display (atKnotsGrid method knots) ]
 
   let bytes =
-    Exhibit.panelTree
+    ExhibitPatterns.region
       "dc-bytes"
       "The knots, as bytes"
       "The control's value, as the canonical bytes it wrote. This list, and nothing else, is what the pipeline reads."
@@ -526,7 +519,7 @@ let private pageView (model: Model) : TreeView<Msg> =
         |> Exhibit.part "code-light" ]
 
   let keyboard =
-    Exhibit.panelTree
+    Exhibit.sectionNoteTree
       "dc-keys"
       "Without a mouse"
       "Each knot is a slider with its own tab stop, announced with both coordinates."
@@ -540,7 +533,7 @@ let private pageView (model: Model) : TreeView<Msg> =
   let refusal =
     let said (id: string) (text: string) : Node<Msg> = Fuaran.text ("dc-refusal-" + id) text
 
-    Exhibit.panelTree
+    Exhibit.sectionNoteTree
       "dc-refusal"
       "A move that would put two knots out of order"
       "Push knot 3 one hour past knot 4. The control clamps the move, so it never writes a list the pipeline refuses. The rule counts knots from zero, as the pipeline does, so it names them 2 and 3."
@@ -572,15 +565,16 @@ let private pageView (model: Model) : TreeView<Msg> =
     "The Curve You Can Drag"
     lede
     [ methodSwitch
-      Fuaran.box
-        "dc-desk"
-        { Defaults.box with
-            Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
-            Children = [ display tree ] }
-      |> Node.withExtraAttribute "data-dc-desk" "true"
-      pipeline
-      twoColumns "dc-split-knots" [ atKnots; bytes ]
-      twoColumns "dc-split-keys" [ keyboard; refusal ]
+      ExhibitPatterns.technicalAtlas
+        "dc-atlas"
+        (Fuaran.box
+          "dc-desk"
+          { Defaults.box with
+              Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+              Children = [ display tree ] }
+         |> Node.withExtraAttribute "data-dc-desk" "true")
+        [ atKnots; bytes ]
+      ExhibitPatterns.editorialEssay "dc-essay" pipeline [ keyboard; refusal ]
       Exhibit.wireDrawerTree "dc-wire" "The tree, as canonical bytes" (CJson.encodeNode tree) ]
     [ Exhibit.Claim.Verified
         "The control's value and the pipeline's parameter are one binding. The pipeline reads the knots through InterpolateParam, by name; no knot is written into it."

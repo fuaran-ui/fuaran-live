@@ -31,7 +31,7 @@ describe('Showcase gallery — six-pillar information architecture', () => {
     expect(Pillars.pillarBySlug('nonexistent')).toBeUndefined();
   });
 
-  it('registers all 62 exhibits across the six pillars with unique ids and one featured exhibit per pillar', () => {
+  it('registers all 63 exhibits across the six pillars with unique ids and one featured exhibit per pillar', () => {
     const src = readFileSync(join(repoRoot, 'app/showcase/Registry.fs'), 'utf8');
     const entryRe =
       /^\s*page\s*\n\s*"([^"]+)"\s*\n\s*"[^"]+"\s*\n\s*Pillar\.(\w+)\s*\n\s*(?:None|g\w+)\s*\n\s*(true|false)/gm;
@@ -45,8 +45,8 @@ describe('Showcase gallery — six-pillar information architecture', () => {
       }
     }
 
-    expect(entries.length).toBe(62);
-    expect(new Set(entries.map((e) => e.id)).size).toBe(62);
+    expect(entries.length).toBe(63);
+    expect(new Set(entries.map((e) => e.id)).size).toBe(63);
 
     const byPillar = new Map<string, typeof entries>();
     for (const e of entries) {
@@ -91,5 +91,6 @@ describe('Showcase gallery — six-pillar information architecture', () => {
     expect(pillarOf('repair-bench')).toBe('Machine');
     expect(pillarOf('egress-firewall')).toBe('Machine');
     expect(pillarOf('colour-designer')).toBe('Intent');
+    expect(pillarOf('design-independence')).toBe('Intent');
   });
 });

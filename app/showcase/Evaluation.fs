@@ -842,7 +842,12 @@ let private view (model: Model) : TreeView<Msg> =
     (Exhibit.ledeTree
       "px-lede-ev"
       "How reliably does the Fuaran orchestrator turn a natural-language prompt into correct, conformant UI? These figures come straight from the evaluation suite – a fixed, public set of prompts scored across providers – and this page reads them live from the published results feed. Nothing here is hand-typed; when a new run publishes, the dashboard updates itself.")
-    [ liveStrip model; meta model; body model ]
+    [ ExhibitPatterns.evidenceLedger
+        "ev-ledger"
+        "The published run"
+        ""
+        [ ExhibitPatterns.entry "ev-provenance" [ liveStrip model; meta model ]
+          body model ] ]
     (Exhibit.honestyMarkdownTree "px-honesty-ev" "How honest is this?" honestyNotes)
   |> TreeView.ofTree
 

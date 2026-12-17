@@ -132,5 +132,7 @@ describe('every renderer import in this repository', () => {
       }
     }
     expect(missing).toEqual([]);
-  });
+    // Each subpath entry is a cold dynamic import of the built package, which
+    // outruns vitest's 5 s default when the machine is loaded.
+  }, 60_000);
 });

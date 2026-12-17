@@ -1311,12 +1311,6 @@ let private makeInterpreter (dom: Dom) : Interpreter<Msg, TeleportEffect, Telepo
     | _ -> None)
     own
 
-/// Manifest declared eagerly by the registry before lazy chunk load.
-let manifest: ChildManifest =
-  { Id = "teleport"
-    Kinds = TeleportProtocol.customKinds
-    Uses = Standard.kinds |> List.map _.Id }
-
 /// Lazy-linked child body erased at the module's concrete types.
 let childBody: ChildBody<string, TreeView<obj>> =
   let dom = Live.dom ()

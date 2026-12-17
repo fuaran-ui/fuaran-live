@@ -755,7 +755,8 @@ body {
 
 /* Every other grid is one column on a phone, as the renderer drew it before
    it kept a declared template on a narrow screen (Phase 3206): the home page's
-   figures, the unit-test and repair-bench splits and the surveyor's legend. */
+   pillar and featured grids, the unit-test channels, the surveyor's grid and
+   the repair-bench split. */
 @media (max-width: 640px) {
   .fuaran-layout-grid {
     grid-template-columns: 1fr !important;

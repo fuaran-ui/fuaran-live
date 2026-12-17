@@ -2992,6 +2992,7 @@ body.rcv {
   }
 }
 [data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve {
+  flex-direction: row;
   flex-wrap: wrap;
   gap: 1rem;
   align-items: flex-start;

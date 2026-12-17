@@ -252,6 +252,28 @@ describe('Phase 2761 – an out-of-order move is refused', () => {
   });
 });
 
+// ─── the control's layout ───────────────────────────────────────────────────
+
+describe('the curve control lays its drawing and table out in a row', () => {
+  // The reference stylesheet makes `.fuaran-curve` a COLUMN flex box. The page's
+  // `flex: 1 1 20rem` on the drawing is a basis along the main axis, so under a
+  // column it became a 20rem HEIGHT: a 320px box round a 188px plot, with a blank
+  // band below it. The page wraps the control as a row, so it must say so.
+  const css = readFileSync(join(repoRoot, 'app/showcase/app.css'), 'utf8');
+  const block = (selector: string): string => {
+    const at = css.indexOf(selector + ' {');
+    expect(at).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf('}', at));
+  };
+
+  it('declares flex-direction: row on the control that gives its drawing a flex basis', () => {
+    const drawing = block("[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve-drawing");
+    expect(drawing).toMatch(/flex:\s*1 1 20rem/);
+    const control = block("[data-fuaran-node-id='px-page-drag-the-curve'] .fuaran-curve");
+    expect(control).toMatch(/flex-direction:\s*row/);
+  });
+});
+
 // ─── the publication-boundary sweep ─────────────────────────────────────────
 
 describe('Phase 2761 – the new files keep to the publication boundary', () => {

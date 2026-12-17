@@ -306,8 +306,8 @@ body {
   white-space: pre-wrap;
   word-break: break-all;
 }
-/* The two host frames: titled boxes side by side (a column on a phone, as the
-   renderer stacks any row there); each frame is the page's own control. */
+/* The two host frames: titled boxes side by side, a column on a phone; each
+   frame is the page's own control. */
 [data-fuaran-node-id='fl-parity-host-fs'],
 [data-fuaran-node-id='fl-parity-host-ts'] {
   flex: 1 1 0;
@@ -315,6 +315,14 @@ body {
   border: 1px solid var(--fl-border);
   border-radius: 6px;
   padding: 0.5rem;
+}
+/* Their row wraps, and the renderer keeps a wrapping row a row on a phone
+   (Phase 3206); two frames of no basis never wrap, so they would share 390 px.
+   Below 640 px they stack, as they did before. */
+@media (max-width: 640px) {
+  [data-fuaran-node-id='fl-parity-hosts'] > * {
+    flex-direction: column;
+  }
 }
 [data-fuaran-node-id='fl-parity-host-fs-title'] h3,
 [data-fuaran-node-id='fl-parity-host-ts-title'] h3 {
@@ -428,27 +436,15 @@ body {
   opacity: 0.7;
 }
 
-/* ── the page's rows of small controls stay rows on a phone (Phase 2078) ──
-   The renderer turns every horizontal stack into a column below 640 px, which
-   is right for a layout and wrong for a row of pills, badges or buttons: each
-   took a line of its own. These rows wrap instead. Keyed to the page's own
-   node ids, so a model's tree keeps the renderer's behaviour. */
+/* ── two rows of controls stay rows on a phone (Phase 2078) ──
+   A row that wraps keeps its row on a narrow screen (the renderer's answer
+   since Phase 3206); a row that does not wrap still becomes a column below
+   640 px, which is right for a layout and wrong for these two: the workspace
+   tabs and the run toggle each fit the width as a row. Keyed to the page's
+   own node ids, so a model's tree keeps the renderer's behaviour. */
 @media (max-width: 640px) {
-  [data-fuaran-node-id='fl-status'] > *,
   [data-fuaran-node-id='pg-ws-tabs'] > *,
-  [data-fuaran-node-id='fl-pair-entry-head'] > *,
-  [data-fuaran-node-id='fl-pb-kinds'] > *,
-  [data-fuaran-node-id='fl-hp-hosts'] > *,
-  [data-fuaran-node-id='fl-run-toggle'] > *,
-  [data-fuaran-node-id^='fl-prh-'] > *,
-  [data-fuaran-node-id='fl-pb-groups'] > *,
-  [data-fuaran-node-id='fl-console-examples'] > *,
-  [data-fuaran-node-id^='fl-console-entry-'][data-fuaran-node-id$='-line'] > *,
-  [data-fuaran-node-id='fl-run-posture'] > *,
-  [data-fuaran-node-id^='fl-run-state-'] > *,
-  [data-fuaran-node-id^='fl-ask-head-'] > *,
-  [data-fuaran-node-id^='fl-ask-chrome-'] > *,
-  [data-fuaran-node-id^='fl-ask-refusal-'] > * {
+  [data-fuaran-node-id='fl-run-toggle'] > * {
     flex-direction: row;
   }
 }

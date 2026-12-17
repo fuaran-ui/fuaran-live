@@ -119,12 +119,6 @@ body {
   color: var(--fuaran-color-accent-ink, #ffffff);
 }
 
-/* Eight short words stay a row that wraps on a phone, not a column. */
-[data-fuaran-node-id='ds-nav'] > .fuaran-layout-stack,
-[data-fuaran-node-id='ds-footer-links'] > .fuaran-layout-stack {
-  flex-direction: row;
-}
-
 [data-fuaran-node-id='ds-main'] {
   min-height: 40vh;
 }
@@ -741,9 +735,10 @@ body {
   font-weight: 700;
 }
 
-/* Equal tiles. The renderer turns every grid into two columns below 768px,
-   whatever its own template says; tiles keep filling the width instead, one
-   to a row on a phone. */
+/* Equal tiles. Each page declares its own tile template, which the renderer
+   keeps on a narrow screen (Phase 3206): a two-column exhibit split stays two
+   columns at 390px. The site's narrow look is one tile to a row on a phone,
+   filling the width, so below 768px every tile row takes this template. */
 [data-px~='tiles'] > .fuaran-layout-grid > .fuaran-node {
   min-width: 0;
 }
@@ -765,14 +760,6 @@ body {
   border: 0;
   border-radius: 0;
   background: none;
-}
-
-/* A row that wraps already fits a narrow screen; the renderer's 640px rule
-   would turn it into a column of full-width items. */
-@media (max-width: 640px) {
-  .fuaran-stack-horizontal.fuaran-stack-wrap {
-    flex-direction: row;
-  }
 }
 
 /* A secondary action that names the page's next move: outlined in the accent,

@@ -105,9 +105,6 @@ let private pageTree: Node<unit> =
 let private componentSpec: Component<string, unit, unit, NoEffect, NoResource, TreeView<unit>> =
   Component.plain (fun _ -> (), []) (fun () () -> (), []) (fun () -> Map.empty) (fun () -> TreeView.ofTree pageTree)
 
-/// Manifest declared eagerly by the registry before lazy chunk load.
-let manifest: ChildManifest = ChildManifest.usingHost "briefing" []
-
 /// Lazy-linked child body erased at the module's concrete types.
 let childBody: ChildBody<string, TreeView<obj>> =
   ChildBody.erasePlain componentSpec |> ChildBody.mapView (TreeView.map box)

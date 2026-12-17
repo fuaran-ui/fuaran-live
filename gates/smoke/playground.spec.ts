@@ -471,6 +471,30 @@ test('Run mode runs the emission: one interaction steps it, Inspect returns', as
   expect(errors).toEqual([]);
 });
 
+test('Run mode: the Sales explorer Region select does not yet take a pick', async ({ page }) => {
+  const errors = watch(page);
+  await page.goto('/index.html');
+  await loadExample(page, 'Sales explorer');
+  const pane = preview(page);
+  await pane.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(pane.getByRole('button', { name: 'Inspect' })).toBeEnabled();
+  const region = pane.getByRole('combobox', { name: 'Region' });
+  await expect(region).toHaveValue('All');
+  await region.selectOption('North');
+  // FINDING (a package's): picking a region does nothing in Run mode. The program
+  // re-resolves the tree against its store before it is drawn, and that pass
+  // replaces the Select's `Value` State binding with its literal
+  // (`UiWitness.resolveOwnFields`, the `NodeKind.Select` arm, in Fuaran.UI.Program).
+  // The renderer's write-back then finds no State binding to write to
+  // (`writeBackTo`, in Fuaran.UI.Renderer), so nothing is stored and nothing
+  // redraws, and the control returns to the value it was drawn with. Today's
+  // behaviour is asserted, so the fix reddens these lines: then the value is
+  // 'North', and "Revenue in view" no longer reads the all-regions total.
+  await expect(region).toHaveValue('All');
+  await expect(pane).toContainText('176800.00');
+  expect(errors).toEqual([]);
+});
+
 // A model's emission, run: a button whose id copies the page's own run-mode
 // ids, and a fact whose text is bound to the state the button writes.
 const runProbe = {

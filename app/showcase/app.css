@@ -607,6 +607,11 @@ body {
   padding-inline-start: 1.15rem;
 }
 
+/* A claim naming a long identifier breaks it rather than widen the page. */
+[data-px~='honesty'] .fuaran-markdown {
+  overflow-wrap: anywhere;
+}
+
 [data-px~='honesty'] li {
   max-width: 82ch;
   color: var(--fuaran-color-text-muted, #55606b);
@@ -3292,4 +3297,19 @@ body.rcv {
     padding-inline: 0.9rem;
     flex-wrap: wrap;
   }
+}
+
+/* ─── At a phone's width (Phase 3105) ───────────────────────────────────────
+   A card in a wrapping row takes the row's width rather than its widest line:
+   the preserved bytes scroll inside their own block, and a digest breaks. */
+[data-fuaran-node-id='wv-host-row'] > .fuaran-box-group > *,
+[data-fuaran-node-id='sr-facts-row'] > .fuaran-box-group > * {
+  min-width: 0;
+}
+
+:is(
+  [data-fuaran-node-id='sr-facts-row'] .fuaran-fact-value,
+  [data-fuaran-node-id='sr-verdict'] .fuaran-callout-heading
+) {
+  overflow-wrap: anywhere;
 }

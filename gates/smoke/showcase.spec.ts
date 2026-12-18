@@ -19,13 +19,21 @@
 // blank the routes after it); no uncaught exception (`pageerror`); `<main>` has
 // a heading and real text; and it is not the "Nothing here" page.
 //
-// CONSOLE ERRORS ARE PRINTED, NOT FAILED ON. Some pages reach the network (the
-// evaluation feed, the Pyodide CDN, the relay hosts) and log a console error
-// when it is unreachable, as on an offline or locked-down CI runner. Failing on
-// those would need an allowlist of excused messages, and an allowlist of
-// excuses is exactly the thing that lets a real error through unread. An
-// uncaught exception is the signal that a page broke, and it fails hard;
-// console errors are printed per route for a reader.
+// FOUR MORE RULES FAIL A ROUTE (Phase 3105), each named in the failure:
+//   console error   — anything the page logs at error level while it mounts;
+//   failed request  — a request the browser abandons, or one answered 400+;
+//   foreign host    — a request to any host but the gallery's own;
+//   wider than 390 px — the route, resized to a 390 px phone, scrolls sideways.
+// A page reaches no other host on mount: the Pyodide CDN, the relay hosts and
+// the evaluation feed are fetched only when a visitor asks for them, so none is
+// excused here. What IS admitted is said once, below, and nowhere else: a
+// page's own declared egress (`Registry.pageEgress`, read from the source as
+// the route list is), and `excused` — one entry per route and rule, each with
+// its reason. An entry is not a pattern that might match: it must fire on its
+// route, every run, or the route fails, so an excuse goes stale loudly the
+// moment the page stops needing it. An entry for a fault IN THE PAGE is marked
+// `defect`, printed as one on every run, and is the record of work owed, not a
+// permission.
 //
 // A route that is red for a reason outside the change in hand would be marked
 // `test.fail()` with a comment naming the page — never skipped — so the gate
@@ -59,6 +67,75 @@ const pillarRoutes = pillarSlugs.map((s) => `#/pillar/${s}`);
 const demoRoutes = demoIds.map((id) => `#/demo/${id}`);
 const routes = [...shellRoutes, ...pillarRoutes, ...demoRoutes];
 
+// ─── what a route may do besides render (Phase 3105) ──────────────────────────
+
+type Rule = 'console error' | 'failed request' | 'foreign host' | 'wider than 390 px';
+
+const routeOf = (id: string): string =>
+  shellRoutes.includes(`#/${id}`) ? `#/${id}` : `#/demo/${id}`;
+
+// A page's declared egress, read from `Registry.pageEgress` as the route list
+// is read from the registry: each arm's literal hosts and egress classes. A
+// host declared for hyperlinks only is a place a visitor may go, not one the
+// page fetches from, so it admits no request.
+const egressSource = read('Registry.fs').slice(read('Registry.fs').indexOf('let pageEgress'));
+const egressBody = egressSource.slice(0, egressSource.indexOf('\nlet ', 1));
+const declaredEgress = egressBody
+  .split(/^\s+\| "/m)
+  .slice(1)
+  .map((arm) => ({
+    route: routeOf(arm.slice(0, arm.indexOf('"'))),
+    hosts: [...arm.matchAll(/ExactHost "([^"]+)"/g)].map((m) => m[1]),
+    classes: [...arm.matchAll(/EgressClass\.(\w+)/g)].map((m) => m[1]),
+  }));
+const fetchedHosts = (route: string): string[] =>
+  declaredEgress
+    .filter((d) => d.route === route && d.classes.some((c) => c !== 'Hyperlink'))
+    .flatMap((d) => d.hosts);
+
+interface Excuse {
+  route: string;
+  rule: Rule;
+  match: RegExp;
+  reason: string;
+  // A fault in the page itself, owed a fix; printed as one on every run.
+  defect?: true;
+}
+
+const excused: Excuse[] = [
+  {
+    route: '#/demo/egress-firewall',
+    rule: 'console error',
+    match: /^Loading the image 'about:blank#fuaran-egress-refused' violates .*"img-src /,
+    reason:
+      'the page shows the firewall refusing an image: the renderer swaps the refused URL for its ' +
+      'about:blank refusal marker, and the gallery CSP then blocks and logs that marker',
+  },
+  {
+    route: '#/demo/egress-firewall',
+    rule: 'failed request',
+    match: /^about:blank\S* csp$/,
+    reason: 'the same refusal marker, blocked by the CSP (no network request is made)',
+  },
+  {
+    route: '#/demo/every-screen',
+    rule: 'console error',
+    match:
+      /^(Access to font at '[^']+\.woff2' from origin 'null' has been blocked by CORS policy|Failed to load resource: net::ERR_FAILED$)/,
+    reason:
+      'the sealed sandbox="" frames copy the page’s @font-face rules, and a null-origin frame is ' +
+      'refused the font, so each frame falls back to another face',
+    defect: true,
+  },
+  {
+    route: '#/demo/every-screen',
+    rule: 'failed request',
+    match: /\.woff2 net::ERR_FAILED$/,
+    reason: 'the same font, refused to the sealed frames',
+    defect: true,
+  },
+];
+
 test('the derived route list matches the running gallery', async ({ page }) => {
   expect(demoIds.length, 'registry pages parsed from Registry.fs').toBeGreaterThan(40);
   expect(pillarSlugs.length, 'pillar slugs parsed from Pillars.fs').toBeGreaterThan(3);
@@ -87,15 +164,39 @@ test('the derived route list matches the running gallery', async ({ page }) => {
   const notLinked = demoRoutes.filter((r) => !seen.has(r));
   expect(notDerived, 'gallery links missing from the derived route list').toEqual([]);
   expect(notLinked, 'registered exhibits the gallery does not link').toEqual([]);
+
+  // The egress read must still find the declaration the source is known to
+  // hold, and every excuse must name a route the gate opens.
+  expect(
+    declaredEgress.find((d) => d.route === '#/contact')?.hosts,
+    'declared egress parsed from Registry.pageEgress',
+  ).toEqual(['buttondown.com']);
+  expect(
+    excused.map((e) => e.route).filter((r) => !known.has(r)),
+    'excuses naming a route the gate does not open',
+  ).toEqual([]);
 });
+
+// The width a phone gives a route. Each route is mounted at the desktop width
+// and then narrowed to this; a layout set by CSS (every one the gallery has)
+// reflows to it exactly as it would have loaded there.
+const PHONE = 390;
 
 async function mount(page: Page, route: string): Promise<string[]> {
   const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
+  const seen: { rule: Rule; text: string }[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message.split('\n')[0]));
   page.on('console', (m) => {
-    if (m.type() === 'error') consoleErrors.push(m.text().split('\n')[0]);
+    if (m.type() === 'error') seen.push({ rule: 'console error', text: m.text().split('\n')[0] });
   });
+  page.on('requestfailed', (q) =>
+    seen.push({ rule: 'failed request', text: `${q.url()} ${q.failure()?.errorText ?? ''}` }),
+  );
+  page.on('response', (r) => {
+    if (r.status() >= 400)
+      seen.push({ rule: 'failed request', text: `${r.url()} HTTP ${r.status()}` });
+  });
+  const offHost = offOrigin(page);
 
   const problems: string[] = [];
   try {
@@ -110,12 +211,62 @@ async function mount(page: Page, route: string): Promise<string[]> {
     if (text.length < 80) problems.push(`<main> has only ${text.length} characters of text`);
     if ((await page.locator('#ds-notfound').count()) > 0)
       problems.push('rendered the "Nothing here" page');
+
+    await page.setViewportSize({ width: PHONE, height: 844 });
+    await page.waitForTimeout(300);
+    const wide = await widerThanViewport(page);
+    if (wide.width > PHONE)
+      seen.push({
+        rule: 'wider than 390 px',
+        text: `${wide.width} px wide, past the edge: ${wide.culprits.join(', ')}`,
+      });
   } catch (e) {
     problems.push(`did not mount: ${(e as Error).message.split('\n')[0]}`);
   }
   for (const err of pageErrors) problems.push(`uncaught exception: ${err}`);
-  for (const c of consoleErrors) console.log(`  [console error] ${route}: ${c}`);
+
+  const allowedHosts = fetchedHosts(route);
+  for (const url of offHost)
+    if (!allowedHosts.includes(new URL(url).hostname))
+      seen.push({ rule: 'foreign host', text: url });
+
+  const excuses = excused.filter((e) => e.route === route);
+  const fired = new Set<Excuse>();
+  for (const s of seen) {
+    const excuse = excuses.find((e) => e.rule === s.rule && e.match.test(s.text));
+    if (excuse) fired.add(excuse);
+    else problems.push(`${s.rule}: ${s.text}`);
+  }
+  for (const e of excuses) {
+    if (!fired.has(e))
+      problems.push(`excused ${e.rule} did not fire (drop the entry): ${e.match.source}`);
+    else if (e.defect) console.log(`  [DEFECT, excused] ${route} ${e.rule}: ${e.reason}`);
+  }
   return problems;
+}
+
+// How wide the document is, and the innermost elements whose own content runs
+// past the viewport's edge: the place to look, named by node id.
+function widerThanViewport(page: Page): Promise<{ width: number; culprits: string[] }> {
+  return page.evaluate(() => {
+    const edge = document.documentElement.clientWidth;
+    const width = document.documentElement.scrollWidth;
+    const culprits: string[] = [];
+    if (width <= edge) return { width, culprits };
+    for (const e of document.querySelectorAll<HTMLElement>('body *')) {
+      const box = e.getBoundingClientRect();
+      const runs = box.left + Math.max(box.width, e.scrollWidth) > edge + 1;
+      // Content that scrolls inside its own box (a code block) widens nothing.
+      let clipped = false;
+      for (let a: HTMLElement | null = e; a && a !== document.body && !clipped; a = a.parentElement)
+        clipped = getComputedStyle(a).overflowX !== 'visible';
+      if (!runs || clipped) continue;
+      const name =
+        e.closest('[data-fuaran-node-id]')?.getAttribute('data-fuaran-node-id') ?? e.tagName;
+      if (!culprits.includes(name)) culprits.push(name);
+    }
+    return { width, culprits: culprits.slice(-3) };
+  });
 }
 
 for (const route of routes) {
@@ -340,7 +491,7 @@ function offOrigin(page: Page): string[] {
   const seen: string[] = [];
   page.on('request', (q) => {
     const url = q.url();
-    if (!/^(data|blob):/.test(url) && new URL(url).host !== own) seen.push(url);
+    if (/^(https?|wss?):/.test(url) && new URL(url).host !== own) seen.push(url);
   });
   return seen;
 }
@@ -427,9 +578,16 @@ for (const scheme of ['light', 'dark'] as const) {
 }
 
 test('a ?studio= link previews for the session and Save alone stores it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/index.html#/demo/chart-atlas?studio=v1.ultramarine.e30');
   const banner = page.locator("[data-fuaran-node-id='ds-studio-banner']");
   await expect(banner).toBeVisible({ timeout: 20_000 });
+  // Save and Revert share one row on a phone (Phase 3105).
+  const tops = await banner
+    .getByRole('button', { name: /^(Save|Revert)/ })
+    .evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+  expect(tops, 'Save and Revert at 390 px').toHaveLength(2);
+  expect(tops[0], 'Save and Revert share a row at 390 px').toBe(tops[1]);
   expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toBeNull();
   await banner.getByRole('button', { name: /^Save/ }).click();
   expect(await page.evaluate(() => localStorage.getItem('fuaran.studio.recipe.v1'))).toContain(

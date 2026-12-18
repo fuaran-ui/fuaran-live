@@ -204,6 +204,8 @@ let private view (model: Model) : TreeView<Msg> =
                   Binding.Static(Some(targetKey model.Target)),
                   Msg.SelectTarget >> Action.dispatch
                 ) } ]
+        // Nine hosts are a row of pills that wraps, never a bar wider than a phone.
+        |> Exhibit.part "pills"
         Fuaran.codeBlockSpec
           "at-code"
           { Defaults.codeBlock with

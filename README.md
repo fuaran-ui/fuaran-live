@@ -45,6 +45,35 @@ suite (`gates/projection-conformance/`), which re-encodes every Node fixture in 
 `../wire-format-fixtures` corpus byte-identically. Both consume the Fable-compiled output, so
 run `pnpm run fable:app` (or `pnpm build`) first. `pnpm run test:unit` runs the unit leg alone.
 
+### The browser gates
+
+CI also drives the two built artifacts in a real browser (Playwright, Chromium; set
+`PLAYWRIGHT_CHANNEL=msedge` or `chrome` to use an installed browser instead):
+
+```bash
+pnpm smoke:showcase     # the showcase page-load gate (gates/smoke/showcase.spec.ts)
+pnpm smoke:playground   # the playground behaviour gate (gates/smoke/playground.spec.ts)
+```
+
+**The showcase page-load gate** builds `dist-showcase/`, serves it, and opens every route on a
+fresh page. The route list is derived, never hand-kept: it is read from the page registry
+(`app/showcase/Registry.fs`, each page at `#/demo/<id>`), the pillars (`app/showcase/Pillars.fs`,
+each at `#/pillar/<slug>`) and the shell's own three routes, and then cross-checked against the
+links the running gallery renders, so a new page is covered without editing the gate. A route
+fails on any of:
+
+- an uncaught exception, a `<main>` with no heading or real text, or the not-found page;
+- a **console error** logged while it mounts;
+- a **failed request**: one the browser abandons, or one answered 400 or above;
+- a request to a **foreign host**, any host but the gallery's own;
+- being **wider than 390 px**: the route, narrowed to a phone's width, scrolls sideways.
+
+Nothing is admitted silently. A page's own declared egress (`Registry.pageEgress`) admits
+requests to the hosts it names for anything but hyperlinks. Anything else is an entry in the
+spec's `excused` list: a route, a rule, the message it matches and the reason. An entry must
+fire on its route on every run or that route fails, so an excuse goes stale loudly; one for a
+fault in the page itself is marked `defect` and printed as owed work on every run.
+
 The static build runs from any plain static host, or directly from `file://` (`base: './'` emits relative asset URLs).
 
 ## Deploy

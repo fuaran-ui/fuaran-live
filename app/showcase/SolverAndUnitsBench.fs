@@ -899,7 +899,6 @@ let unitMs: UnitOfMeasure = mustUnit "m/s"
 let unitKmh: UnitOfMeasure = mustUnit "km/h"
 let unitKg: UnitOfMeasure = mustUnit "kg"
 let unitK: UnitOfMeasure = mustUnit "K"
-let unitFt: UnitOfMeasure = mustUnit "[ft_i]"
 
 /// Typed telemetry table with SI `UnitOfMeasure` metadata on every physical field.
 let telemetryTable: Table =

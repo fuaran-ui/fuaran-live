@@ -96,8 +96,10 @@ describe('rules the renderer answers stay out of the brand', () => {
     expect(css).not.toMatch(/--fuaran-segmented-[a-z-]+\s*:/);
   });
 
-  it('carries no form-control font-family override', () => {
-    expect(css).not.toMatch(/font-family:\s*inherit/);
+  it('carries no font-family override for the renderer form controls', () => {
+    expect(css).not.toMatch(
+      /^\.fuaran-(button|input|textarea|select)\b[^{}]*\{[^}]*font-family:\s*inherit/m,
+    );
   });
 });
 

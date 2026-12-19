@@ -76,7 +76,8 @@ let private devices = [ "Phone", 375; "Tablet", 768; "Desktop", 1280 ]
 // ─── the declared rules, found in the page's stylesheets ─────────────────────
 
 /// One of the renderer's declared narrow-screen column rules, as
-/// `@fuaran-ui/renderer` exports them (`narrowColumnRules`).
+/// `@fuaran-ui/renderer` exports them (`narrowColumnRules`, read from its
+/// React-free subpath so this page does not load the TypeScript renderer).
 type NarrowColumnRule =
   /// `grid` or `masonry`.
   abstract layout: string
@@ -92,7 +93,7 @@ type NarrowColumnRule =
   abstract columns: int
   abstract fromCount: int
 
-[<Import("narrowColumnRules", "@fuaran-ui/renderer")>]
+[<Import("narrowColumnRules", "@fuaran-ui/renderer/narrow-column-rules")>]
 let private declaredRules: NarrowColumnRule[] = jsNative
 
 /// One style rule under an `@media` condition in the page's stylesheets, as the

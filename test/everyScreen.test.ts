@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { narrowColumnRules } from '@fuaran-ui/renderer';
+import { narrowColumnRules } from '@fuaran-ui/renderer/narrow-column-rules';
 import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error untyped Fable output
@@ -144,6 +144,8 @@ describe('Every Screen reads the declared narrow-screen rules (Phase 3221)', () 
   it('Responsive.fs reads no selector text', () => {
     const source = readFileSync(join(repoRoot, 'app/showcase/Responsive.fs'), 'utf8');
     expect(source).not.toMatch(/fuaran-layout-grid|selectorText\.indexOf|\.matches\(/);
-    expect(source).toContain('[<Import("narrowColumnRules", "@fuaran-ui/renderer")>]');
+    expect(source).toContain(
+      '[<Import("narrowColumnRules", "@fuaran-ui/renderer/narrow-column-rules")>]',
+    );
   });
 });

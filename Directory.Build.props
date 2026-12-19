@@ -29,14 +29,14 @@
   <PropertyGroup>
     <!-- The Fuaran UI language tier (Fuaran.UI.*, including Fuaran.UI.AiWire,
          Fuaran.UI.MVU, and the program loop's UI adapter Fuaran.UI.Program). -->
-    <FuaranUIVersion>0.121.0</FuaranUIVersion>
+    <FuaranUIVersion>0.122.0</FuaranUIVersion>
     <!-- The shared substrate spine (Fuaran.Core.*). These are DIRECT pins on
          packages the tier also depends on, so this is a FLOOR: it must be at or
          above the Core version of EVERY tier this repo compiles, because a lower
          number downgrades that tier's own dependency (NU1605) and one NU160x
          line kills the Fable project cracker. Every project compiles the one
          packaged tier at FuaranUIVersion (the showcase since Phase 2140), so
-         the floor is that release's declared Core version (0.48.0 at 0.121.0),
+         the floor is that release's declared Core version (0.48.0 at 0.122.0),
          read from its nuspec at each raise; docs/tier-pin.md has why it is a
          floor and not derived. -->
     <FuaranCoreVersion>0.48.0</FuaranCoreVersion>
@@ -52,7 +52,7 @@
     <FuaranProgramVersion>0.20.0</FuaranProgramVersion>
     <!-- The compute packages (Fuaran.Compute.DataFrame, PipelineTree) the
          showcase pins directly. At or above the Compute version the UI
-         packages declare (0.54.0 at 0.121.0, with the mathematics below at
+         packages declare (0.54.0 at 0.122.0, with the mathematics below at
          0.55.0), so one version of each resolves. -->
     <FuaranComputeVersion>0.54.0</FuaranComputeVersion>
     <!-- The pinned mathematics the showcase pins directly

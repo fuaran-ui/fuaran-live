@@ -86,6 +86,23 @@ describe('Brand.fs themes agree with fuaran-brand.css', () => {
   });
 });
 
+// Two rules the brand once carried are answered by the renderer stylesheet it
+// layers over: a segmented control's track and dividers fall back to
+// --fuaran-tone-subdued-bg and --fuaran-surface-rule (which this brand sets to
+// its panel and border colours), and form controls inherit the page typeface.
+// Restating either here would be a second copy to keep in step.
+describe('rules the renderer answers stay out of the brand', () => {
+  it('declares no --fuaran-segmented-* variable', () => {
+    expect(css).not.toMatch(/--fuaran-segmented-[a-z-]+\s*:/);
+  });
+
+  it('carries no font-family override for the renderer form controls', () => {
+    expect(css).not.toMatch(
+      /^\.fuaran-(button|input|textarea|select)\b[^{}]*\{[^}]*font-family:\s*inherit/m,
+    );
+  });
+});
+
 describe('the brand fonts', () => {
   const fontsDir = join(brandDir, 'fonts');
   const faces = Array.from(css.matchAll(/@font-face\s*\{([^}]*)\}/g)).map((m) => m[1] ?? '');

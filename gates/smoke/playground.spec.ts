@@ -457,12 +457,10 @@ test('Run mode runs the emission: one interaction steps it, Inspect returns', as
   expect(await pane.innerText()).toContain('1 · click on ex-toggle-bold');
   await expect(pane.getByRole('term')).toHaveText('gallery.mode');
   await expect(pane.getByRole('definition')).toHaveText('"bold"');
-  // FINDING (2078 round A, a package's): the step writes `gallery.mode` = "bold"
-  // into the bounded store, but the running app's Switch still shows "Calm". The
-  // program's re-resolution does not lower a Switch's `On` binding, and the
-  // renderer's Switch reads only its state store, never the State source the page
-  // furnishes. Today's behaviour is asserted, so the fix reddens this line.
-  await expect(pane.getByRole('alert')).toContainText('Calm');
+  // The step writes `gallery.mode` = "bold" into the bounded store, and the running
+  // app's Switch reflects it: the callout it governs now reads the bold copy.
+  await expect(pane.getByRole('alert')).toContainText('Bold');
+  await expect(pane.getByRole('alert')).not.toContainText('Calm');
   await shoot(page, info, '08-run-mode');
   await pane.getByRole('button', { name: 'Inspect' }).click();
   await expect(pane.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();

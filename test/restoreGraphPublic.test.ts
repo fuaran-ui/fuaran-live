@@ -29,20 +29,20 @@
 //  REGISTRY EVIDENCE (re-checked 2026-12-17, Phase 3207, against the public flat-container
 //  index; recorded here rather than fetched by the test, which stays offline
 //  and deterministic). Every id+version below was served:
-//    Fuaran.UI 0.121.0 · Fuaran.UI.Renderer 0.121.0 · Fuaran.UI.Ops 0.121.0
-//    Fuaran.UI.Renderer.Feliz 0.121.0 · Fuaran.UI.MVU 0.121.0
-//    Fuaran.UI.OpStream.Abstractions 0.121.0 · Fuaran.UI.OpStream.Replay 0.121.0
-//    Fuaran.UI.ServerDriven 0.121.0 · Fuaran.UI.Program 0.121.0
-//    Fuaran.UI.AiWire 0.121.0 (one version with the family since Phase 2079)
+//    Fuaran.UI 0.122.0 · Fuaran.UI.Renderer 0.122.0 · Fuaran.UI.Ops 0.122.0
+//    Fuaran.UI.Renderer.Feliz 0.122.0 · Fuaran.UI.MVU 0.122.0
+//    Fuaran.UI.OpStream.Abstractions 0.122.0 · Fuaran.UI.OpStream.Replay 0.122.0
+//    Fuaran.UI.ServerDriven 0.122.0 · Fuaran.UI.Program 0.122.0
+//    Fuaran.UI.AiWire 0.122.0 (one version with the family since Phase 2079)
 //    Fuaran.UI.StyleObserver.Abstractions · Fuaran.UI.LayoutObserver.Abstractions
-//    · Fuaran.UI.OpStream.Dag.Merge 0.121.0 (each still carries its fable/
+//    · Fuaran.UI.OpStream.Dag.Merge 0.122.0 (each still carries its fable/
 //    sources: the showcase's Fable compile reads them from the restore)
-//    Fuaran.UI.Fragments 0.121.0 · Fuaran.UI.ThemeManifest 0.121.0
-//    Fuaran.UI.Drawing3D 0.121.0 · Fuaran.UI.ColourDesigner 0.121.0
+//    Fuaran.UI.Fragments 0.122.0 · Fuaran.UI.ThemeManifest 0.122.0
+//    Fuaran.UI.Drawing3D 0.122.0 · Fuaran.UI.ColourDesigner 0.122.0
 //    Fuaran.MVU 0.5.1 · Fuaran.MVU.React 0.5.1 · Fuaran.MVU.Browser 0.5.1
-//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.48.0 (floor declared by 0.121.0)
-//    Fuaran.Program.Runtime 0.20.0 (floor declared by Fuaran.UI.Program 0.121.0)
-//    Fuaran.Compute.DataFrame/PipelineTree 0.54.0 (declared by 0.121.0, which
+//    Fuaran.Core.Tree/Ops/Function/OpStream/Wire 0.48.0 (floor declared by 0.122.0)
+//    Fuaran.Program.Runtime 0.20.0 (floor declared by Fuaran.UI.Program 0.122.0)
+//    Fuaran.Compute.DataFrame/PipelineTree 0.54.0 (declared by 0.122.0, which
 //    takes the mathematics at 0.55.0); Fuaran.Compute.Elementary/Distributions/Solvers 0.55.0 and
 //    Fuaran.Compute.GeometricAlgebra/GeometricAlgebraOps 0.55.0 (each from its
 //    own repository from 0.55.0, fuaran-core#806)

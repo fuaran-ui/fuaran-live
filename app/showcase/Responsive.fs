@@ -15,12 +15,12 @@ module Fuaran.Showcase.Responsive
 //  width as the viewport, so the shipped media queries fire per frame – the
 //  actual renderer reacting, not a re-implementation. The frames are sealed
 //  (`sandbox=""`: no scripts, an opaque origin), so the page cannot read them
-//  back; each frame's column count is instead read from the shipped rule that
-//  applies at its width – the live `@media` rules for `.fuaran-layout-grid`,
-//  read from this page's stylesheets by a command and evaluated here. The
-//  smoke gate checks that each frame's real grid has the count its caption
-//  states. The frames are scaled down to sit side by side; the LAYOUT is at true
-//  device width.
+//  back; each frame's column count is instead read from the rule that applies
+//  at its width – the renderer's declared narrow-screen rules
+//  (`narrowColumnRules`), each found in this page's stylesheets by its
+//  condition and what it sets, never by its selector. The smoke gate checks
+//  that each frame's real grid has the count its caption states. The frames
+//  are scaled down to sit side by side; the LAYOUT is at true device width.
 // ============================================================================
 
 open System
@@ -73,128 +73,153 @@ let private treeWire: string = CJson.encodeNode (tree: Node<unit>)
 /// The three device frames: a name and the viewport width the frame lays out at.
 let private devices = [ "Phone", 375; "Tablet", 768; "Desktop", 1280 ]
 
-// ─── the shipped rules, and their evaluation at a width ─────────────────────
+// ─── the declared rules, found in the page's stylesheets ─────────────────────
 
-/// One shipped `@media` rule that sets `.fuaran-layout-grid`'s columns, as read
-/// from the page's stylesheets.
+/// One of the renderer's declared narrow-screen column rules, as
+/// `@fuaran-ui/renderer` exports them (`narrowColumnRules`, read from its
+/// React-free subpath so this page does not load the TypeScript renderer).
+type NarrowColumnRule =
+  /// `grid` or `masonry`.
+  abstract layout: string
+  /// The media condition, as the stylesheet serialises it.
+  abstract media: string
+  /// The widest viewport, in px, at which it applies.
+  abstract maxWidth: int
+  /// The property it sets, and the value.
+  abstract property: string
+  abstract value: string
+  abstract important: bool
+  /// The columns it lays out, and the smallest authored count it acts on.
+  abstract columns: int
+  abstract fromCount: int
+
+[<Import("narrowColumnRules", "@fuaran-ui/renderer/narrow-column-rules")>]
+let private declaredRules: NarrowColumnRule[] = jsNative
+
+/// One style rule under an `@media` condition in the page's stylesheets, as the
+/// browser serialises it: the condition, the rule's text, and its declarations
+/// (property, value, important).
+type SheetRule = string * string * (string * string * bool)[]
+
+/// A declared rule that applies to this tree's grid, with the text of the rule
+/// that carries it in this page's stylesheets (`None` when no stylesheet does).
 type GridRule =
   {
     /// The rule's media condition, e.g. `(max-width: 768px)`.
     Media: string
-    /// Its `grid-template-columns` value.
-    Columns: string
-    /// Whether it is `!important` – only then does it beat the inline template.
-    Important: bool
-    /// The rule as the stylesheet serialises it.
-    CssText: string
+    /// The widest viewport, in px, at which it applies.
+    MaxWidth: int
+    /// The columns it lays out.
+    Columns: int
+    /// The shipped rule, as this page's stylesheets serialise it.
+    CssText: string option
   }
 
-/// Whether one media condition holds at a viewport `width`. Reads `min-width`
-/// and `max-width` in px joined by `and`; anything else does not hold, so a
-/// condition this page cannot read never claims a frame.
-let mediaHolds (width: int) (media: string) : bool =
-  let feature (part: string) =
-    let p = part.Trim().TrimStart('(').TrimEnd(')').Split(':')
+let private squash (v: string) =
+  String.Join(" ", v.Split([| ' '; '\n'; '\t' |], StringSplitOptions.RemoveEmptyEntries))
 
-    if p.Length <> 2 || not (p[1].Trim().EndsWith "px") then
-      None
-    else
-      match Double.TryParse(p[1].Trim().Replace("px", "")) with
-      | true, px ->
-        match p[0].Trim() with
-        | "max-width" -> Some(float width <= px)
-        | "min-width" -> Some(float width >= px)
-        | _ -> None
-      | _ -> None
+/// The declared grid rules that act on this tree's grid (a count grid of
+/// `authoredCols`), each found in `sheet` by its condition and what it sets –
+/// never by its selector, which the renderer is free to rewrite.
+let gridRules (declared: NarrowColumnRule[]) (sheet: SheetRule[]) : GridRule[] =
+  declared
+  |> Array.filter (fun d -> d.layout = "grid" && d.fromCount <= authoredCols)
+  |> Array.map (fun d ->
+    let carries (media: string, _, decls: (string * string * bool)[]) =
+      media = d.media
+      && decls
+         |> Array.exists (fun (p, v, imp) -> p = d.property && squash v = squash d.value && imp = d.important)
 
-  let parts = media.Split([| " and " |], StringSplitOptions.None)
+    { Media = d.media
+      MaxWidth = d.maxWidth
+      Columns = d.columns
+      CssText =
+        sheet
+        |> Array.tryFind carries
+        |> Option.map (fun (media, text, _) -> "@media " + media + " {\n  " + text + "\n}") })
 
-  parts.Length > 0 && parts |> Array.forall (fun part -> feature part = Some true)
-
-/// The number of tracks a `grid-template-columns` value lays out:
-/// `repeat(n, …)` is n, otherwise the top-level tracks are counted.
-let trackCount (columns: string) : int =
-  let v = columns.Trim()
-
-  if v.StartsWith "repeat(" then
-    let first = v.Substring(7).Split(',')
-
-    match Int32.TryParse(first[0].Trim()) with
-    | true, n -> n
-    | _ -> 0
-  else
-    let mutable depth = 0
-    let mutable count = 0
-    let mutable inTrack = false
-
-    for c in v do
-      match c with
-      | '(' -> depth <- depth + 1
-      | ')' -> depth <- depth - 1
-      | ' ' when depth = 0 -> inTrack <- false
-      | _ ->
-        if not inTrack then
-          count <- count + 1
-          inTrack <- true
-
-    count
-
-/// The rule that decides the columns at `width` – the LAST important rule whose
-/// condition holds (same selector, so source order breaks the tie) – or `None`
-/// when the tree's own inline template stands.
-let ruleAt (width: int) (rules: GridRule list) : GridRule option =
+/// The rule that decides the columns at `width` – the narrowest shipped rule
+/// whose condition holds – or `None` when the tree's own inline template stands.
+/// A declared rule no stylesheet on this page carries lays nothing out.
+let ruleAt (width: int) (rules: GridRule[]) : GridRule option =
   rules
-  |> List.filter (fun r -> r.Important && mediaHolds width r.Media)
-  |> List.tryLast
+  |> Array.filter (fun r -> r.CssText.IsSome && width <= r.MaxWidth)
+  |> Array.sortBy (fun r -> r.MaxWidth)
+  |> Array.tryHead
 
 /// The column count at `width`: the deciding rule's, else the authored intent.
-let columnsAt (width: int) (rules: GridRule list) : int =
+let columnsAt (width: int) (rules: GridRule[]) : int =
   match ruleAt width rules with
-  | Some r -> trackCount r.Columns
+  | Some r -> r.Columns
   | None -> authoredCols
 
 // ─── Model, messages, effects ────────────────────────────────────────────────
 
 type private Model =
   { Document: string option
-    Rules: GridRule list option }
+    Rules: GridRule[] option }
 
 [<RequireQualifiedAccess>]
-type private Msg = Read of doc: string * rules: GridRule list
+type private Msg = Read of doc: string * rules: GridRule[]
 
 [<RequireQualifiedAccess>]
 type private RwEffect =
-  /// Read the painted source render's markup, the shipped CSS and the grid's
-  /// `@media` rules.
+  /// Read the painted source render's markup, the shipped CSS and the style
+  /// rules under every `@media` condition.
   | ReadShipped
 
 /// Serialise the shipped rules the tree needs – every rule that mentions a
-/// `fuaran` class/token, plus `:root` custom properties, `@media` (the shipped
-/// responsive breakpoints), and `@font-face`, copied VERBATIM from the live
-/// stylesheets – and the `@media` rules that set `.fuaran-layout-grid`'s
-/// columns. Waits until the source render has painted.
+/// `fuaran` class/token, plus `:root` custom properties and `@media` (the
+/// shipped responsive breakpoints), copied VERBATIM from the live stylesheets –
+/// and every style rule under an `@media` condition, with its declarations.
+/// A sealed frame's origin is opaque, so it is refused any font it would fetch:
+/// each `@font-face` whose face the page itself has loaded (the source render is
+/// the same tree) is carried into the frame inline, as a `data:` URL, and the
+/// others are left out. Waits until the source render has painted.
 [<Emit("""(function(cb){
   var find=function(){return document.querySelector("[data-fuaran-node-id='rw-source']");};
+  var faceKey=function(family,style,weight,range){
+    return [String(family||'').replace(/["']/g,'').trim(), style||'normal', weight||'normal', String(range||'U+0-10FFFF').replace(/\s+/g,'').toUpperCase()].join('|');
+  };
+  var dataUrl=function(url){
+    return fetch(url).then(function(r){ return r.ok ? r.blob() : null; }).then(function(b){
+      return b ? new Promise(function(res){ var fr=new FileReader(); fr.onload=function(){ res(String(fr.result)); }; fr.onerror=function(){ res(null); }; fr.readAsDataURL(b); }) : null;
+    }).catch(function(){ return null; });
+  };
   var read=function(el){
-    var css='', rules=[];
-    // The tree's grid as the renderer emits it (a count grid: neither declared nor single), so a
-    // breakpoint rule counts exactly when it selects that grid (Phase 3206's rules exclude the others).
-    var grid=document.createElement('div'); grid.className='fuaran-layout-grid';
+    var loaded={};
+    document.fonts.forEach(function(f){ if(f.status==='loaded') loaded[faceKey(f.family,f.style,f.weight,f.unicodeRange)]=true; });
+    var css=[], fonts=[], sheet=[];
+    var walk=function(rs, media){
+      for (var j=0;j<rs.length;j++){
+        var r=rs[j];
+        if(r.media && r.cssRules){ walk(r.cssRules, r.media.mediaText); }
+        else if(r.selectorText){
+          if(media && r.style){
+            var decls=[];
+            for (var k=0;k<r.style.length;k++){ var p=r.style.item(k); decls.push([p, r.style.getPropertyValue(p), r.style.getPropertyPriority(p)==='important']); }
+            sheet.push([media, r.cssText, decls]);
+          }
+        }
+        else if(r.cssRules){ walk(r.cssRules, media); }
+      }
+    };
     for (var i=0;i<document.styleSheets.length;i++){
-      var rs; try { rs=document.styleSheets[i].cssRules; } catch(e){ continue; }
+      var ss=document.styleSheets[i], rs; try { rs=ss.cssRules; } catch(e){ continue; }
       if(!rs) continue;
+      walk(rs, '');
       for (var j=0;j<rs.length;j++){
         var r=rs[j], t=r.cssText;
         if(!t) continue;
-        if(t.indexOf('fuaran')>=0 || t.indexOf(':root')>=0 || t.indexOf('@media')>=0 || t.indexOf('@font-face')>=0){ css+=t+'\n'; }
-        if(r.media && r.cssRules){
-          for (var k=0;k<r.cssRules.length;k++){
-            var s=r.cssRules[k];
-            if(s.selectorText && s.selectorText.indexOf('.fuaran-layout-grid')===0 && grid.matches(s.selectorText) && s.style && s.style.getPropertyValue('grid-template-columns')){
-              rules.push([r.media.mediaText, s.style.getPropertyValue('grid-template-columns'), s.style.getPropertyPriority('grid-template-columns')==='important', t]);
-            }
-          }
+        if(typeof CSSFontFaceRule!=='undefined' && r instanceof CSSFontFaceRule){
+          var st=r.style, src=st.getPropertyValue('src'), urls=src.match(/url\(/g), m=/url\((['"]?)([^'")]+)\1\)/.exec(src);
+          if(!m || !urls || urls.length!==1 || t.indexOf(m[0])<0) continue;
+          if(m[2].indexOf('data:')===0){ css.push(t); continue; }
+          if(loaded[faceKey(st.getPropertyValue('font-family'),st.getPropertyValue('font-style'),st.getPropertyValue('font-weight'),st.getPropertyValue('unicode-range'))])
+            fonts.push([t, m[0], new URL(m[2], ss.href||document.baseURI).href]);
+          continue;
         }
+        if(t.indexOf('fuaran')>=0 || t.indexOf(':root')>=0 || t.indexOf('@media')>=0){ css.push(t); }
       }
     }
     var root='';
@@ -202,9 +227,10 @@ type private RwEffect =
       var v=document.documentElement.getAttribute(n);
       if(v && /^[\w -]+$/.test(v)) root+=' '+n+'="'+v+'"';
     });
-    cb([el?el.innerHTML:'', css, rules, root]);
+    Promise.all(fonts.map(function(f){ return dataUrl(f[2]).then(function(d){ return d ? f[0].replace(f[1], 'url("'+d+'")') : ''; }); }))
+      .then(function(faces){ cb([el?el.innerHTML:'', faces.concat(css).join('\n'), sheet, root]); });
   };
-  var tick=function(left){ var el=find(); if(el||left<=0){ requestAnimationFrame(function(){ read(el); }); } else { requestAnimationFrame(function(){ tick(left-1); }); } };
+  var tick=function(left){ var el=find(); if(el||left<=0){ requestAnimationFrame(function(){ document.fonts.ready.then(function(){ read(el); }); }); } else { requestAnimationFrame(function(){ tick(left-1); }); } };
   requestAnimationFrame(function(){ tick(120); });
 })($0)""")>]
 let private readShipped (onRead: obj -> unit) : unit = jsNative
@@ -234,17 +260,9 @@ let private handle (eff: RwEffect) : Handled<Msg> =
               let parts: obj[] = unbox r
               let html: string = unbox parts[0]
               let css: string = unbox parts[1]
+              let sheet: SheetRule[] = unbox parts[2]
               let root: string = unbox parts[3]
-
-              let rules =
-                (unbox<obj[][]> parts[2])
-                |> Array.map (fun x ->
-                  { Media = unbox x[0]
-                    Columns = unbox x[1]
-                    Important = unbox x[2]
-                    CssText = unbox x[3] })
-                |> List.ofArray
-
+              let rules = gridRules declaredRules sheet
               deliver "read" (Msg.Read((if html = "" then "" else documentOf root css html), rules)))) }
 
 let private init (_flags: string) : Model * Step<Msg, RwEffect> list =
@@ -264,7 +282,7 @@ let private caption (id: string) (text: string) : Node<Msg> =
 
 let private plural (n: int) = if n = 1 then "" else "s"
 
-let private frameNode (rules: GridRule list option) (doc: string) (name: string, width: int) : Node<Msg> =
+let private frameNode (rules: GridRule[] option) (doc: string) (name: string, width: int) : Node<Msg> =
   let count =
     match rules with
     | None -> "reading the shipped rules…"
@@ -321,8 +339,14 @@ let private view (model: Model) : TreeView<Msg> =
       Fuaran.codeBlock
         "rw-css"
         "css"
-        ("/* read from this page's stylesheets – shipped by the renderer; you author none of this */\n"
-         + (rules |> List.map (fun r -> r.CssText) |> String.concat "\n"))
+        ("/* the renderer's declared narrow-screen rules for this grid, as this page's stylesheets carry them – you author none of this */\n"
+         + (rules
+            |> Array.map (fun r ->
+              r.CssText
+              |> Option.defaultValue (
+                sprintf "/* declared, but in none of this page's stylesheets: @media %s */" r.Media
+              ))
+            |> String.concat "\n"))
       |> Exhibit.part "code-light"
 
   let notWritten =
@@ -337,7 +361,7 @@ let private view (model: Model) : TreeView<Msg> =
 
   let honestyNotes =
     [ "The three frames are the renderer's inline-document frame at genuine device viewport widths (375 / 768 / 1280). A frame's document sees its own width as the viewport, so the shipped responsive CSS fires per frame – this is the actual renderer reacting, not a re-implementation."
-      "The frames are sealed: `sandbox=\"\"` grants nothing, so no script runs in them and their origin is opaque, and the page cannot read them back. Each column count is therefore read from the shipped rule that applies at that width – the live `@media` rules for the grid, read from this page's stylesheets and evaluated at the frame's width – and the site's smoke gate checks that each frame's real grid lays out the count its caption states."
+      "The frames are sealed: `sandbox=\"\"` grants nothing, so no script runs in them and their origin is opaque, and the page cannot read them back. Each column count is therefore read from the rule that applies at that width – the renderer declares its narrow-screen rules as data (`narrowColumnRules` in `@fuaran-ui/renderer`), each is found in this page's stylesheets by its condition and what it sets, and the narrowest that holds at the frame's width decides – and the site's smoke gate checks that each frame's real grid lays out the count its caption states. An opaque origin is also refused any font it would fetch, so the faces the page has loaded travel into each frame inline."
       "You authored one tree with a grid that declares Cols = 3 – an intent, not a breakpoint. You wrote zero media queries. The renderer ships the breakpoint rules shown above; the wire JSON carries only the intent, so it is byte-identical at every width."
       "The frames are scaled down so they sit side by side, but each lays out at its true device width – the fold from three columns to one is the shipped renderer's, decided by each frame's own viewport."
       "Declare the shape; the substrate resolves the CSS. This is the [intent-not-implementation](#/pillar/intent) thesis, applied to responsive layout." ]

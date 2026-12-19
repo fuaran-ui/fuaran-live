@@ -117,23 +117,6 @@ const excused: Excuse[] = [
     match: /^about:blank\S* csp$/,
     reason: 'the same refusal marker, blocked by the CSP (no network request is made)',
   },
-  {
-    route: '#/demo/every-screen',
-    rule: 'console error',
-    match:
-      /^(Access to font at '[^']+\.woff2' from origin 'null' has been blocked by CORS policy|Failed to load resource: net::ERR_FAILED$)/,
-    reason:
-      'the sealed sandbox="" frames copy the page’s @font-face rules, and a null-origin frame is ' +
-      'refused the font, so each frame falls back to another face',
-    defect: true,
-  },
-  {
-    route: '#/demo/every-screen',
-    rule: 'failed request',
-    match: /\.woff2 net::ERR_FAILED$/,
-    reason: 'the same font, refused to the sealed frames',
-    defect: true,
-  },
 ];
 
 test('the derived route list matches the running gallery', async ({ page }) => {

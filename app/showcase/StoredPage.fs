@@ -531,6 +531,9 @@ let private parsePosture (s: string option) : Posture =
   | Some "no-key" -> Posture.NoKey
   | _ -> Posture.Authentic
 
+let private shortHash (s: string) : string =
+  if s.Length > 19 then s.Substring(0, 19) + "…" else s
+
 let private verificationBadge (state: VerifyState) : Node<Msg> =
   let label, tone, detail =
     match state with
@@ -539,7 +542,10 @@ let private verificationBadge (state: VerifyState) : Node<Msg> =
     | VerifyState.Checked(Ok v) ->
       sprintf "Verified · %s · %s" AttestationAlgorithm.ecdsaP256Sha256V1 v.KeyId,
       ToneVariant.Success,
-      sprintf "Recomputed treeHash %s and requestsHash %s match the signed preimage." v.TreeHash v.RequestsHash
+      sprintf
+        "Recomputed treeHash (%s) and requestsHash (%s) match the signed preimage."
+        (shortHash v.TreeHash)
+        (shortHash v.RequestsHash)
     | VerifyState.Checked(Error refusal) ->
       let name = SignedPage.refusalName refusal
 
@@ -682,6 +688,7 @@ let private view (model: Model) : TreeView<Msg> =
                   Binding.Static(Some(postureKey model.Posture)),
                   parsePosture >> Msg.SetPosture >> Action.dispatch
                 ) } ]
+        |> Exhibit.part "pills"
         verificationBadge model.VerifyState ]
 
   let renderedPage =

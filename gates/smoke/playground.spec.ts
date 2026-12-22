@@ -479,15 +479,16 @@ test('Run mode: the Sales explorer Region select does not yet take a pick', asyn
   const region = pane.getByRole('combobox', { name: 'Region' });
   await expect(region).toHaveValue('All');
   await region.selectOption('North');
-  // FINDING (a package's): picking a region does nothing in Run mode. The program
-  // re-resolves the tree against its store before it is drawn, and that pass
-  // replaces the Select's `Value` State binding with its literal
-  // (`UiWitness.resolveOwnFields`, the `NodeKind.Select` arm, in Fuaran.UI.Program).
-  // The renderer's write-back then finds no State binding to write to
-  // (`writeBackTo`, in Fuaran.UI.Renderer), so nothing is stored and nothing
-  // redraws, and the control returns to the value it was drawn with. Today's
-  // behaviour is asserted, so the fix reddens these lines: then the value is
-  // 'North', and "Revenue in view" no longer reads the all-regions total.
+  await expect(pane).toContainText('1 · change on ex-explorer-region');
+  // FINDING (awaiting Fuaran.UI 0.125.0 pin raise): Run mode forwards the Select
+  // `change` event with its chosen value, and `0.122.0` keeps `Select.Value` as a
+  // State binding (`UiWitness.resolveOwnFields`), but `0.122.0`'s
+  // `Validation.resolveAction` (in `Fuaran.UI.ServerDriven`) still returns `None`
+  // when `OnChange` is absent — so `Program.handleEvent` no-ops, the store stays
+  // empty, and `ex-explorer-total` stays at `176800.00`. Once `fuaran-live` pins
+  // `Fuaran.UI` `0.125.0` (which resolves a declarative State-bound `Select` to
+  // `Action.SetState`), these two lines redden: flip them to `'North'` and
+  // `'54050.00'` (not `'176800.00'`) and drop "does not yet" from the test name.
   await expect(region).toHaveValue('All');
   await expect(pane).toContainText('176800.00');
   expect(errors).toEqual([]);

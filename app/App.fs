@@ -251,6 +251,7 @@ type Msg =
   // which is the whole point of the bounded path.
   | ToggleRun
   | RunInteract of nodeId: string
+  | RunChange of nodeId: string * chosen: string option
   // A site-view action (load / switch / cross-page move / paired undo): the
   // semantics live in `SiteView.step`; this only folds its result and, when the
   // live session changed, propagates it exactly like a navigator edit.
@@ -748,6 +749,13 @@ let rec private update (msg: Msg) (model: Model) : Model * Effect list =
     | Some run ->
       { model with
           Run = Some(RunMode.step run nodeId "click") },
+      []
+  | RunChange(nodeId, chosen) ->
+    match model.Run with
+    | None -> model, []
+    | Some run ->
+      { model with
+          Run = Some(RunMode.stepChange run nodeId chosen) },
       []
   | ToggleTheme ->
     let dark = not model.Dark
@@ -2738,10 +2746,11 @@ let private startAgent =
     | AgentSource.Scripted -> Demo.createProvider ()
     | AgentSource.Provider id -> Map.find id agenticById)
 
-/// Listen for clicks on the document whose target lies inside `selector`;
-/// the returned function stops listening.
-[<Emit("(function(sel, on){var h=function(ev){var t=ev&&ev.target;if(t&&t.closest&&t.closest(sel))on(ev);};document.addEventListener('click',h);return function(){document.removeEventListener('click',h);};})($0, $1)")>]
-let private listenClicksWithin (selector: string) (on: obj -> unit) : unit -> unit = jsNative
+/// Listen for `eventName` on the document (capture phase, so React's controlled-input
+/// sync on the root container cannot reset `target.value` before a `change` is read)
+/// whose target lies inside `selector`; the returned function stops listening.
+[<Emit("(function(evName, sel, on){var h=function(ev){var t=ev&&ev.target;if(t&&t.closest&&t.closest(sel))on(ev);};document.addEventListener(evName,h,true);return function(){document.removeEventListener(evName,h,true);};})($0, $1, $2)")>]
+let private listenWithin (eventName: string) (selector: string) (on: obj -> unit) : unit -> unit = jsNative
 
 /// Listen for every click on the document; the returned function stops.
 [<Emit("(function(on){document.addEventListener('click',on);return function(){document.removeEventListener('click',on);};})($0)")>]
@@ -2867,11 +2876,23 @@ let private start (_: ResourceKey) (resource: Resource) : Started<Msg> =
     { Invocation = local "page/run-clicks"
       Start =
         fun emit ->
-          listenClicksWithin ("[data-fuaran-node-id='" + Navigator.RunSlot + "']") (fun ev ->
-            match RunMode.interaction ev with
-            | Some nodeId -> emit "click" (RunInteract nodeId)
-            | None -> ())
-          |> stopping }
+          let sel = "[data-fuaran-node-id='" + Navigator.RunSlot + "']"
+
+          let stopClicks =
+            listenWithin "click" sel (fun ev ->
+              match RunMode.interaction ev with
+              | Some nodeId -> emit "click" (RunInteract nodeId)
+              | None -> ())
+
+          let stopChanges =
+            listenWithin "change" sel (fun ev ->
+              match RunMode.changeInteraction ev with
+              | Some(nodeId, chosen) -> emit "change" (RunChange(nodeId, chosen))
+              | None -> ())
+
+          stopping (fun () ->
+            stopClicks ()
+            stopChanges ()) }
   | Resource.CopyEnhance ->
     // One delegated listener copies any CodeBlock's source through the
     // clipboard effect, so every CodeBlock on the page (the Output box, an
@@ -3119,7 +3140,7 @@ let private kinds: EffectKind list =
       kind "page/agent" Stream model [ "emit"; "session"; "panels"; "messages"; "ask"; "done"; "failed" ]
       kind "page/panel-watch" Stream page [ "written" ]
       kind "page/ask-watch" Stream page [ "written" ]
-      kind "page/run-clicks" Stream page [ "click" ]
+      kind "page/run-clicks" Stream page [ "click"; "change" ]
       kind "page/copy-enhance" Stream page []
       // The children's effects (an up-call's kind is never performed: the page
       // binds it to a message first).

@@ -326,4 +326,11 @@ describe('Phase 1940 — Permalink gate, CSP restriction, lazy staticRender, and
     expect(gi).not.toContain('intentionally not committed');
     expect(gi).not.toContain('app/showcase/vendor/');
   });
+
+  it('Phase 3036 — vite.config.ts server.fs.allow does not expose parent ".." directory', () => {
+    const src = readFileSync(join(repoRoot, 'vite.config.ts'), 'utf8');
+    const serverBlock = src.slice(src.indexOf('server:'), src.indexOf('preview:'));
+    expect(serverBlock).toContain('allow:');
+    expect(serverBlock).not.toMatch(/['"]\.\.['"]/);
+  });
 });

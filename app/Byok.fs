@@ -269,39 +269,67 @@ let estimateCostUsd (model: string) (inputTokens: int) (outputTokens: int) : flo
 [<Emit("fetch($0, $1)")>]
 let private fetchApi (url: string) (init: obj) : JS.Promise<obj> = jsNative
 
+[<Emit("new AbortController()")>]
+let private createAbortController () : obj = jsNative
+
+[<Emit("$0.signal")>]
+let private abortSignalOf (controller: obj) : obj = jsNative
+
+[<Emit("$0.abort()")>]
+let private triggerAbort (controller: obj) : unit = jsNative
+
 let browserHttpTransport: IHttpTransport =
   { new IHttpTransport with
       member _.Send(request) =
         async {
-          let headerObj =
-            createObj (
-              ("content-type", box "application/json")
-              :: [ for k, v in request.Headers -> k, box v ]
-            )
+          let! ct = Async.CancellationToken
+          let controller = createAbortController ()
 
-          // `redirect: 'error'` — never the `follow` default. Browsers strip
-          // `Authorization` when a redirect crosses origins, but they do NOT
-          // strip custom headers: a 30x from one allowlisted provider origin to
-          // another would forward `x-api-key` / `x-goog-api-key` intact, and the
-          // CSP cannot see the difference because both origins are on the
-          // allow-list. No provider endpoint here legitimately redirects, so
-          // failing the request is the correct outcome and the header can never
-          // be replayed to an origin the caller did not choose.
-          let init =
-            createObj [ "method" ==> request.Method; "headers" ==> headerObj; "redirect" ==> "error" ]
+          if ct.IsCancellationRequested then
+            triggerAbort controller
+            return! Async.FromContinuations(fun (_, _, onCancel) -> onCancel (System.OperationCanceledException()))
+          else
+            use _reg = ct.Register(System.Action(fun () -> triggerAbort controller))
 
-          match request.Body with
-          | Some body -> init?body <- body
-          | None -> ()
+            let headerObj =
+              createObj (
+                ("content-type", box "application/json")
+                :: [ for k, v in request.Headers -> k, box v ]
+              )
 
-          let! response = fetchApi request.Url init |> Async.AwaitPromise
-          let status: int = response?status
-          let! bodyText = (response?text (): JS.Promise<string>) |> Async.AwaitPromise
+            // `redirect: 'error'` — never the `follow` default. Browsers strip
+            // `Authorization` when a redirect crosses origins, but they do NOT
+            // strip custom headers: a 30x from one allowlisted provider origin to
+            // another would forward `x-api-key` / `x-goog-api-key` intact, and the
+            // CSP cannot see the difference because both origins are on the
+            // allow-list. No provider endpoint here legitimately redirects, so
+            // failing the request is the correct outcome and the header can never
+            // be replayed to an origin the caller did not choose.
+            let init =
+              createObj
+                [ "method" ==> request.Method
+                  "headers" ==> headerObj
+                  "redirect" ==> "error"
+                  "signal" ==> abortSignalOf controller ]
 
-          return
-            { StatusCode = status
-              Headers = []
-              Body = bodyText }
+            match request.Body with
+            | Some body -> init?body <- body
+            | None -> ()
+
+            try
+              let! response = fetchApi request.Url init |> Async.AwaitPromise
+              let status: int = response?status
+              let! bodyText = (response?text (): JS.Promise<string>) |> Async.AwaitPromise
+
+              return
+                { StatusCode = status
+                  Headers = []
+                  Body = bodyText }
+            with ex ->
+              if ct.IsCancellationRequested then
+                return! Async.FromContinuations(fun (_, _, onCancel) -> onCancel (System.OperationCanceledException()))
+              else
+                return raise ex
         } }
 
 // ─── JsonValue ↔ JS-object bridges ───────────────────────────────────────────
@@ -409,6 +437,7 @@ let private postJson
   (body: JsonValue)
   : Async<Result<JsonValue, ProviderError>> =
   async {
+    let! ct = Async.CancellationToken
     let request = HttpRequest.post url headers (JsonHost.serialize body)
     let secrets = secretsOf headers
 
@@ -435,11 +464,14 @@ let private postJson
               Message = redactSecrets secrets detail
               Status = Some response.StatusCode }
     with ex ->
-      return
-        Result.Error
-          { Kind = Network
-            Message = redactSecrets secrets ex.Message
-            Status = None }
+      if ct.IsCancellationRequested then
+        return! Async.FromContinuations(fun (_, _, onCancel) -> onCancel (System.OperationCanceledException()))
+      else
+        return
+          Result.Error
+            { Kind = Network
+              Message = redactSecrets secrets ex.Message
+              Status = None }
   }
 
 /// Common no-key guard: read the key, else a `Config` error; on a key, run
@@ -491,16 +523,28 @@ let private anthropicHeaders (key: string) =
     "anthropic-version", anthropicVersion
     "anthropic-dangerous-direct-browser-access", "true" ]
 
-/// Pull `usage.{input_tokens,output_tokens}` when present (the loop's token
-/// counter needs real counts; absence is tolerated – a turn still returns).
+/// Pull `usage.{input_tokens,output_tokens}` when present, folding Anthropic
+/// prompt-cache creation and read token counts into `InputTokens` (Phase 3036).
 let internal anthropicUsage (json: JsonValue) : ProviderUsage option =
   match JsonValue.tryField "usage" json with
   | Some usage ->
+    let optInt field =
+      usage
+      |> JsonValue.tryField field
+      |> Option.bind JsonValue.asInt
+      |> Option.defaultValue 0
+
     match
       usage |> JsonValue.tryField "input_tokens" |> Option.bind JsonValue.asInt,
       usage |> JsonValue.tryField "output_tokens" |> Option.bind JsonValue.asInt
     with
-    | Some i, Some o -> Some { InputTokens = i; OutputTokens = o }
+    | Some i, Some o ->
+      let cacheCreation = optInt "cache_creation_input_tokens"
+      let cacheRead = optInt "cache_read_input_tokens"
+
+      Some
+        { InputTokens = i + cacheCreation + cacheRead
+          OutputTokens = o }
     | _ -> None
   | None -> None
 

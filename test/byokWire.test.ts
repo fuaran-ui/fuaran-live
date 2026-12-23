@@ -10,9 +10,23 @@
 //
 // Requires `pnpm run fable:app` (the app build) to have produced app/output/.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 
 // Fable-generated JS – no .d.ts; vitest runs it via esbuild (no typecheck).
+// @ts-expect-error untyped Fable output
+import { browserHttpTransport } from '../app/output/Byok.js';
+import {
+  cancel,
+  createCancellationToken,
+  startWithContinuations,
+  // @ts-expect-error untyped Fable output
+} from '../app/output/fable_modules/fable-library-js.5.0.0/Async.js';
+import {
+  HttpRequestModule_post,
+  // @ts-expect-error untyped Fable output
+} from '../app/output/fable_modules/Fuaran.UI.AiWire.0.122.0/IHttpTransport.fs.js';
+// @ts-expect-error untyped Fable output
+import { empty } from '../app/output/fable_modules/fable-library-js.5.0.0/List.js';
 import {
   agenticRequestBodyFlat,
   parseAgenticResponseFlat,
@@ -241,5 +255,69 @@ describe('estimateCostUsdFlat (the agent-mode cost readout)', () => {
     const [first] = defaultModelIdsFlat();
     expect(estimateCostUsdFlat(first, 0, 0)).toBe(0);
     expect(estimateCostUsdFlat('some-unknown-model', 1_000, 1_000)).toBe(-1);
+  });
+});
+
+describe('Phase 3036 — Anthropic cache-token accounting and browserHttpTransport AbortSignal', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('anthropicUsage folds cache_creation_input_tokens and cache_read_input_tokens into InTokens', () => {
+    const cachedReply = JSON.stringify({
+      content: [{ type: 'text', text: 'cached turn' }],
+      stop_reason: 'end_turn',
+      usage: {
+        input_tokens: 12,
+        cache_creation_input_tokens: 150,
+        cache_read_input_tokens: 400,
+        output_tokens: 7,
+      },
+    });
+    const parsed = parseAgenticResponseFlat('anthropic', cachedReply);
+    expect(parsed.InTokens).toBe(562);
+    expect(parsed.OutTokens).toBe(7);
+  });
+
+  it('browserHttpTransport wires an AbortSignal into fetch and aborts when the Async token cancels', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    globalThis.fetch = ((_url: unknown, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        if (capturedSignal?.aborted) {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+          return;
+        }
+        capturedSignal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      });
+    }) as typeof fetch;
+
+    const cts = createCancellationToken(false);
+    const req = HttpRequestModule_post('https://api.anthropic.com/v1/messages', empty(), '{}');
+    let cancelled = false;
+
+    const settled = new Promise<void>((resolve) => {
+      startWithContinuations(
+        browserHttpTransport.Send(req),
+        () => resolve(),
+        () => resolve(),
+        () => {
+          cancelled = true;
+          resolve();
+        },
+        cts,
+      );
+    });
+
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+    cancel(cts);
+    expect(capturedSignal?.aborted).toBe(true);
+    await settled;
+    expect(cancelled).toBe(true);
   });
 });

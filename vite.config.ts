@@ -340,12 +340,9 @@ export default defineConfig({
     strictPort: true,
     fs: {
       // The parity pane inlines wire-format-fixtures corpus files via `?raw`
-      // (src/hosts/parityFixtures.ts). At build time they are bundled; in dev
-      // they are served from the sibling checkout outside this repo root, which
-      // Vite's fs guard denies by default. Allowing the parent covers the
-      // corpus + the linked fuaran-ts dist — the same sibling-checkout posture
-      // the @fuaran-ui link bridge and the fable-host ProjectReference assume.
-      allow: ['.', '..'],
+      // (src/hosts/parityFixtures.ts). Scope outside-root dev reads strictly
+      // to the public corpus and TS package directories, never the parent root.
+      allow: ['.', '../wire-format-fixtures', '../fuaran-ts/packages'],
     },
   },
   preview: {

@@ -750,14 +750,14 @@ let pages: Page list =
       "Lift a dataframe pipeline into an id-addressed PipelineTree: edit steps by structural ops, watch the static schema walk refuse a broken reorder as UnknownColumn before evaluation, diff branches with PipelineTree.derive, and replay the SHA-256 OpStream from empty."
       (child (ChildManifest.usingHost "git-for-pipelines" []) (fun () -> importValueDynamic GitForPipelines.childBody))
 
-    // ── 6. Visualisation, geometry & 3D (6) ──────────────────────────────────
+    // ── 6. Visualisation, geometry & 3D (8) ──────────────────────────────────
     page
       "chart-as-data"
       "Chart-as-data"
       Pillar.Visual
       gCharts
       false
-      "A chart is usually an opaque PNG. Here it is data – rendered as inline SVG with no charting library, and so notarisable, diffable, portable, and interactive."
+      "A chart is usually an opaque PNG. Here an editable DataFrame drives composed dual-axis Actual/Comparison/Forecast bars + a Secondary margin-% line, 100%-share stacks, and FactField provenance on a SHA-256 op-stream."
       (child (ChildManifest.usingHost "chart-as-data" []) (fun () -> importValueDynamic Charts.childBody))
     page
       "drag-the-curve"
@@ -773,7 +773,7 @@ let pages: Page list =
       Pillar.Visual
       gCharts
       false
-      "All six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — over one clean-grid dataset with zero charting libraries: toggle stacking, sort order, temporal ISO-date scales, legend edges, and binned diverging/sequential heatmap ramps live."
+      "All thirteen pure-SVG ChartKinds — Bar, Line, Area, Scatter, Pie, Donut, Histogram, BoxPlot, RangeBar, Treemap, Sankey, Choropleth, and Heatmap — with FitData/Log10 scales, EndsWithSeries labels, and live ChartLayoutDiagnostics."
       (child (ChildManifest.usingHost "chart-atlas" []) (fun () -> importValueDynamic ChartAtlas.childBody))
     page
       "geometry"

@@ -1,8 +1,8 @@
 module Fuaran.Showcase.Charts
 
 // ============================================================================
-//  Chart-as-data – a LIVE dataframe that is data, not a PNG. Pillar: "the app
-//  is a value".
+//  Chart-as-data – a LIVE dataframe that is data, not a PNG. Pillar:
+//  Visualisation, geometry & 3D.
 //
 //  The whole page is data end-to-end, computed live in the browser:
 //
@@ -11,22 +11,17 @@ module Fuaran.Showcase.Charts
 //      one dispatches a real `Action`, so the grid IS the app's data surface.
 //    • The chart's `Source` is a `Binding.Transform` – an embedded
 //      `Fuaran.Core.DataSource` + a declarative pipeline (the real dataframe
-//      algebra) that RIDES THE WIRE. The renderer evaluates it client-side with
-//      the shipped `Fuaran.Compute.DataFrame` reference evaluator (Fable → JS), so
-//      the figure's *data derivation* is itself canonical wire data – no server,
-//      no charting library. Toggle the "variance" derived column and the pipeline
-//      grows a step; the chart re-plots it live.
-//    • Every edit is folded into a real hash-chained op-stream (the shipped
-//      `HashChain.computeHash`): an append-only provenance log of the typed
-//      operations between chart versions – the figure is notarised AND diffable,
-//      and the log proves it. The chain is an unkeyed digest, so it detects
-//      corruption and casual alteration; it is not tamper evidence, and the
-//      honesty panel says so.
-//
-//  Nothing here needs a server. The wire drawer shows the genuine canonical JSON
-//  – the chart node now carries its source table AND its transform pipeline, so
-//  "your figure is data" is literal: the data, its derivation, and the picture
-//  are one portable value that renders byte-identically on every host.
+//      algebra) that RIDES THE WIRE. Switch into 0.125.0 Composed Dual-Axis
+//      mode (`ChartSpec.Series`) to combine `Actual` revenue bars, `Comparison`
+//      target bars, derived `+8%` `Forecast` outlook bars, and a `Secondary`
+//      right-axis `Line` plotting derived `margin_pct` (`Y2Title`, `Y2Format`),
+//      with per-row `FactField` provenance ids and `Exportable` CSV/SVG output.
+//    • Toggle `Normalized` 100%-share stacks on `Bar` or `Area`: when negative
+//      `variance` is included (`Q3` revenue < target), `Fuaran.UI.Charts`
+//      refuses negative shares aloud rather than silently clamping them.
+//    • Every edit and spec transition is folded into a real hash-chained
+//      op-stream (`TreeOpDiff` + `HashChain.computeHash`): an append-only
+//      provenance log of the typed operations between chart versions.
 // ============================================================================
 
 open Fuaran.Core
@@ -43,14 +38,13 @@ module Diff = Fuaran.UI.OpStream.Replay.TreeOpDiff
 
 // ─── The page messages + the editable source rows ───────────────────────────
 
-/// What the page's controls dispatch. `SetCell` is the editable DataGrid's one
-/// message – a single cell edit, addressed by quarter + column; the pure
-/// `update` folds each into the model, which re-derives the whole page (grid,
-/// transform, chart, op-stream).
 [<RequireQualifiedAccess>]
 type private Msg =
   | SetCell of quarter: string * col: string * value: float
   | SetKind of ChartKind
+  | SetComposed of bool
+  | SetNormalized of bool
+  | SetExportable of bool
   | SetRevenue of bool
   | SetTarget of bool
   | SetVariance of bool
@@ -58,20 +52,25 @@ type private Msg =
 
 type private Row =
   { Quarter: string
+    FactId: string
     Revenue: float
     Target: float }
 
 let private initialRows: Row list =
   [ { Quarter = "Q1"
+      FactId = "sales-q1"
       Revenue = 120.0
       Target = 100.0 }
     { Quarter = "Q2"
+      FactId = "sales-q2"
       Revenue = 150.0
       Target = 140.0 }
     { Quarter = "Q3"
+      FactId = "sales-q3"
       Revenue = 90.0
       Target = 130.0 }
     { Quarter = "Q4"
+      FactId = "sales-q4"
       Revenue = 175.0
       Target = 160.0 } ]
 
@@ -83,67 +82,147 @@ let private sourceTable (rows: Row list) : Table =
 
   { Schema =
       [ Field.create "quarter" StringType
+        Field.create "fact_id" StringType
         Field.create "revenue" FloatType
         Field.create "target" FloatType ]
     Columns =
-      [ column Fuaran.Core.Column.ofStrs "quarter" (fun r -> r.Quarter)
-        column Fuaran.Core.Column.ofFloats "revenue" (fun r -> r.Revenue)
-        column Fuaran.Core.Column.ofFloats "target" (fun r -> r.Target) ] }
+      [ column Fuaran.Core.Column.ofStrs "quarter" _.Quarter
+        column Fuaran.Core.Column.ofStrs "fact_id" _.FactId
+        column Fuaran.Core.Column.ofFloats "revenue" _.Revenue
+        column Fuaran.Core.Column.ofFloats "target" _.Target ] }
 
-// ─── The declarative transform (the real dataframe algebra, on the wire) ─────
+// ─── Declarative transforms (the real dataframe algebra, on the wire) ────────
 
-/// variance = revenue − target – a derived column expressed as data (a
-/// `ColExpr`), not code. When plotted, the pipeline carries this step.
+/// variance = revenue − target
 let private varianceExpr: ColExpr = Binary(Sub, Col "revenue", Col "target")
 
-/// The pipeline: a single toggleable `Derive` step. Empty ⇒ the chart plots the
-/// raw source columns; on ⇒ `variance` becomes a plottable series computed by
-/// the evaluator at render time. A param-free pipeline is byte-identical to the
-/// no-op shape, so an unused transform costs nothing on the wire.
-let private buildPipeline (variance: bool) : Fuaran.Compute.Transform list =
+/// outlook = revenue * 1.08 (projected next-year run rate)
+let private outlookExpr: ColExpr =
+  Binary(Mul, Col "revenue", ColExpr.Lit(Float 1.08))
+
+/// margin_pct = (revenue − target) / target (plotted on Secondary right axis)
+let private marginPctExpr: ColExpr = Binary(Div, varianceExpr, Col "target")
+
+let private buildPipeline (variance: bool) (composed: bool) : Fuaran.Compute.Transform list =
   [ if variance then
-      Derive("variance", varianceExpr) ]
+      Derive("variance", varianceExpr)
+    if composed then
+      Derive("outlook", outlookExpr)
+      Derive("margin_pct", marginPctExpr) ]
 
-/// The chart title, derived from the selected series – e.g. all →
-/// "Quarterly Revenue vs Target vs Variance"; revenue only → "Quarterly Revenue".
-let private titleFor (yFields: string list) : string =
-  let cap (s: string) =
-    if s = "" then
-      s
-    else
-      string (System.Char.ToUpper s.[0]) + s.Substring 1
+let private titleFor (composed: bool) (normalized: bool) (yFields: string list) : string =
+  if composed then
+    "Quarterly Actual, Comparison & Forecast + Margin % (Dual Axis)"
+  else
+    let cap (s: string) =
+      if s = "" then
+        s
+      else
+        string (System.Char.ToUpper s.[0]) + s.Substring 1
 
-  match yFields |> List.map cap with
-  | [] -> ""
-  | names -> "Quarterly " + String.concat " vs " names
+    let suffix = if normalized then " (100% Share)" else ""
+
+    match yFields |> List.map cap with
+    | [] -> ""
+    | names -> "Quarterly " + String.concat " vs " names + suffix
+
+let private seriesSpec
+  (field: string)
+  (label: string)
+  (kind: ChartSeriesKind)
+  (role: ChartSeriesRole)
+  (axis: ChartSeriesAxis)
+  : ChartSeriesSpec =
+  { Field = field
+    Label = Some(TextSource.Literal label)
+    Kind = Some kind
+    Axis = Some axis
+    StackGroup = None
+    Interval = None
+    Role = Some role
+    FactField = None }
 
 /// The semantic `Chart` node. `Source` is a `Binding.Transform` – the embedded
 /// source table + the declarative pipeline travel with the node, and the
 /// renderer evaluates them client-side (Chart → rows → lowered Drawing → inline
-/// SVG). No pre-computed rows, no charting library. The visible title rides the
-/// wire (`ChartSpec.Title`) and lowers to a bigger, emphasised SVG label.
-let private chartNode (kind: ChartKind) (yFields: string list) (variance: bool) (rows: Row list) : Node<Msg> =
-  Fuaran.chart
-    "sales-chart"
-    { Defaults.chart<Msg> with
-        Kind = kind
-        Source =
-          Binding.Transform(TransformSource.Data(DataSource.Embedded(sourceTable rows)), buildPipeline variance, None)
-        XField = "quarter"
-        YFields = yFields
-        Title = Some(TextSource.Literal(titleFor yFields)) }
+/// SVG).
+let private chartNode
+  (kind: ChartKind)
+  (composed: bool)
+  (normalized: bool)
+  (exportable: bool)
+  (yFields: string list)
+  (variance: bool)
+  (rows: Row list)
+  : Node<Msg> =
+  let source =
+    Binding.Transform(
+      TransformSource.Data(DataSource.Embedded(sourceTable rows)),
+      buildPipeline variance composed,
+      None
+    )
 
-/// The editable source DataFrame as a first-party Fuaran `DataGrid` node: quarter
-/// read-only, revenue + target as typed `Column.editable` cells that dispatch a
-/// `SetCell` on change. The grid is data too – both panes are Fuaran nodes.
+  if composed then
+    Fuaran.chart
+      "sales-chart"
+      { Defaults.chart<Msg> with
+          Kind = ChartKind.Bar
+          Source = source
+          XField = "quarter"
+          YFields = []
+          FactField = Some "fact_id"
+          Exportable = exportable
+          YTitle = Some(TextSource.Literal "Revenue ($k)")
+          Y2Title = Some(TextSource.Literal "Margin vs target")
+          Y2Format = Some(Format.Percent(Some 1))
+          Series =
+            Some
+              [ seriesSpec
+                  "revenue"
+                  "Revenue (actual)"
+                  ChartSeriesKind.Bar
+                  ChartSeriesRole.Actual
+                  ChartSeriesAxis.Primary
+                seriesSpec
+                  "target"
+                  "Target (comparison)"
+                  ChartSeriesKind.Bar
+                  ChartSeriesRole.Comparison
+                  ChartSeriesAxis.Primary
+                seriesSpec
+                  "outlook"
+                  "Outlook (+8% forecast)"
+                  ChartSeriesKind.Bar
+                  ChartSeriesRole.Forecast
+                  ChartSeriesAxis.Primary
+                seriesSpec
+                  "margin_pct"
+                  "Margin % (right axis)"
+                  ChartSeriesKind.Line
+                  ChartSeriesRole.Actual
+                  ChartSeriesAxis.Secondary ]
+          Title = Some(TextSource.Literal(titleFor true false yFields)) }
+  else
+    let canNormalize = normalized && (kind = ChartKind.Bar || kind = ChartKind.Area)
+
+    Fuaran.chart
+      "sales-chart"
+      { Defaults.chart<Msg> with
+          Kind = kind
+          Source = source
+          XField = "quarter"
+          YFields = yFields
+          FactField = Some "fact_id"
+          Stacked = canNormalize
+          Normalized = canNormalize
+          Exportable = exportable
+          Title = Some(TextSource.Literal(titleFor false canNormalize yFields)) }
+
 let private cellNum (v: CellValue) : float =
   match v with
   | CellValue.Numeric n -> n
   | _ -> 0.0
 
-// fuaran#665 — column accessors and handlers read the projected wire `Row`
-// (Map<string, obj>) by field name; the typed record survives only at the
-// Source seam, projected through the REQUIRED `toRow` below.
 let private rowText (field: string) (r: Map<string, obj>) : string =
   defaultArg (Map.tryFind field r |> Option.map string) ""
 
@@ -155,13 +234,19 @@ let private rowFloat (field: string) (r: Map<string, obj>) : float =
 let private sourceGrid (rows: Row list) : Node<Msg> =
   Fuaran.grid
     "sales-source"
-    (fun (r: Row) -> Map.ofList [ "quarter", box r.Quarter; "revenue", box r.Revenue; "target", box r.Target ])
+    (fun (r: Row) ->
+      Map.ofList
+        [ "quarter", box r.Quarter
+          "fact_id", box r.FactId
+          "revenue", box r.Revenue
+          "target", box r.Target ])
     { Defaults.grid<Row, Msg> with
         Source = Binding.Static(Some(Seq.ofList rows))
         RowKey = rowText "quarter"
         Editable = true
         Columns =
           [ Column.text "quarter" (rowText "quarter")
+            Column.text "fact_id" (rowText "fact_id")
             Column.numeric "revenue" (rowFloat "revenue")
             |> Column.editable (fun r v -> Action.dispatch (Msg.SetCell(rowText "quarter" r, "revenue", cellNum v)))
             Column.numeric "target" (rowFloat "target")
@@ -169,8 +254,6 @@ let private sourceGrid (rows: Row list) : Node<Msg> =
 
 // ─── op-stream rendering (the hash-chained provenance of the edits) ──────────
 
-/// The bare op-kind name (the typed operation's constructor), used to summarise
-/// an edit's batch of ops honestly without surfacing each facet delta.
 let private opKind (op: TreeOp<Msg>) : string =
   match op with
   | TreeOp.UpdateProp _ -> "UpdateProp"
@@ -191,7 +274,6 @@ let private opKind (op: TreeOp<Msg>) : string =
 let private shortHash (h: string) : string =
   if h.Length > 12 then h.Substring(0, 12) + "…" else h
 
-/// One entry of the hash-chained op-stream we accumulate as edits happen.
 type private ChainEntry =
   { Seq: int
     Summary: string
@@ -200,25 +282,26 @@ type private ChainEntry =
 
 // ─── The page ────────────────────────────────────────────────────────────────
 
-/// What the chart was last plotted from: the controls and rows that build it.
-/// The next edit is diffed against the tree these rebuild.
 type private Plotted =
   { Kind: ChartKind
+    Composed: bool
+    Normalized: bool
+    Exportable: bool
     YFields: string list
     Variance: bool
     Rows: Row list }
 
 type private Model =
-  {
-    Rows: Row list
+  { Rows: Row list
     Kind: ChartKind
+    Composed: bool
+    Normalized: bool
+    Exportable: bool
     ShowRevenue: bool
     ShowTarget: bool
     ShowVariance: bool
-    /// The hash-chained op-stream, oldest first.
     Chain: ChainEntry list
-    Plotted: Plotted option
-  }
+    Plotted: Plotted option }
 
 let private yFieldsOf (model: Model) : string list =
   [ if model.ShowRevenue then
@@ -229,30 +312,31 @@ let private yFieldsOf (model: Model) : string list =
       "variance" ]
 
 let private treeOf (p: Plotted) : Node<Msg> =
-  chartNode p.Kind p.YFields p.Variance p.Rows
+  chartNode p.Kind p.Composed p.Normalized p.Exportable p.YFields p.Variance p.Rows
 
-/// The chart this model plots, if it plots any series. `ShowVariance` drives
-/// BOTH the pipeline's Derive step and the plotted series, so the two never
-/// disagree.
 let private plottedOf (model: Model) : Plotted option =
-  match yFieldsOf model with
-  | [] -> None
-  | fields ->
-    Some(
-      { Kind = model.Kind
-        YFields = fields
+  if model.Composed then
+    Some
+      { Kind = ChartKind.Bar
+        Composed = true
+        Normalized = false
+        Exportable = model.Exportable
+        YFields = []
         Variance = model.ShowVariance
         Rows = model.Rows }
-      : Plotted
-    )
+  else
+    match yFieldsOf model with
+    | [] -> None
+    | fields ->
+      Some
+        { Kind = model.Kind
+          Composed = false
+          Normalized = model.Normalized
+          Exportable = model.Exportable
+          YFields = fields
+          Variance = model.ShowVariance
+          Rows = model.Rows }
 
-/// Derive the real structural tree-diff between the previously plotted chart
-/// and the new one, and FOLD the whole batch into ONE hash-chained op-stream
-/// entry – a chain-linked provenance record of the edit (the shipped
-/// `HashChain.computeHash`, running under Fable in the browser). One edit ⇒
-/// one chained entry, hashing the batched typed ops; the summary names the op
-/// kinds honestly rather than surfacing each facet delta. With no series
-/// plotted nothing is recorded, and the next plot is diffed against the last.
 let private notarise (model: Model) : Model =
   match plottedOf model with
   | None -> model
@@ -276,8 +360,6 @@ let private notarise (model: Model) : Model =
             | Some e -> e.Hash, e.Seq + 1
             | None -> "", 1
 
-          // Hash the edit's batch as one op (a real `TreeOp.Batch`), so one
-          // edit is one notarised, chained entry.
           let batchOp =
             match ops with
             | [ single ] -> single
@@ -309,6 +391,9 @@ let private init (_flags: string) : Model * Step<Msg, NoEffect> list =
   let model =
     { Rows = initialRows
       Kind = ChartKind.Bar
+      Composed = false
+      Normalized = false
+      Exportable = true
       ShowRevenue = true
       ShowTarget = true
       ShowVariance = false
@@ -332,12 +417,22 @@ let private update (msg: Msg) (model: Model) : Model * Step<Msg, NoEffect> list 
     | Msg.SetCell(q, col, v) ->
       { model with
           Rows = model.Rows |> List.map (setCell q col v) }
-    | Msg.SetKind k -> { model with Kind = k }
+    | Msg.SetKind k ->
+      { model with
+          Kind = k
+          Composed = false }
+    | Msg.SetComposed on -> { model with Composed = on }
+    | Msg.SetNormalized on ->
+      { model with
+          Normalized = on
+          Composed = false }
+    | Msg.SetExportable on -> { model with Exportable = on }
     | Msg.SetRevenue on -> { model with ShowRevenue = on }
     | Msg.SetTarget on -> { model with ShowTarget = on }
     | Msg.SetVariance on -> { model with ShowVariance = on }
     | Msg.AllSeries ->
       { model with
+          Composed = false
           ShowRevenue = true
           ShowTarget = true
           ShowVariance = true }
@@ -366,26 +461,31 @@ let private seriesField (id: string) (label: string) (on: bool) (set: bool -> Ms
 
 let private pageView (model: Model) : Node<Msg> =
   let yFields = yFieldsOf model
-  let hasSeries = not (List.isEmpty yFields)
+  let hasSeries = model.Composed || not (List.isEmpty yFields)
 
-  // The chart artefact + its canonical wire + content hash. All pure functions
-  // of the controls + the editable data – the figure (and its derivation) IS
-  // these bytes.
-  let tree = chartNode model.Kind yFields model.ShowVariance model.Rows
+  let tree =
+    chartNode model.Kind model.Composed model.Normalized model.Exportable yFields model.ShowVariance model.Rows
+
   let wire = CanonicalJson.encodeNode tree
   let hash = Fuaran.Core.Hash.sha256Hex wire
 
-  // ── controls ──
-  let kindButton (k: ChartKind) (id: string) (label: string) : Node<Msg> =
+  let modeButton (active: bool) (id: string) (label: string) (msg: Msg) : Node<Msg> =
     let spec =
       { Defaults.button with
           Label = TextSource.Literal label
-          OnClick = Action.dispatch (Msg.SetKind k) }
+          OnClick = Action.dispatch msg }
 
-    if model.Kind = k then
+    if active then
       Fuaran.primaryButton id spec
     else
       Fuaran.secondaryButton id spec
+
+  let hasNegativeVariance =
+    not model.Composed
+    && model.Normalized
+    && (model.Kind = ChartKind.Bar || model.Kind = ChartKind.Area)
+    && model.ShowVariance
+    && (model.Rows |> List.exists (fun r -> r.Revenue - r.Target < 0.0))
 
   let controls =
     column
@@ -397,8 +497,26 @@ let private pageView (model: Model) : Node<Msg> =
               Role = BoxRole.Group
               Children =
                 [ caption "ch-kinds-label" "Chart"
-                  kindButton ChartKind.Bar "ch-kind-bar" "Bar"
-                  kindButton ChartKind.Line "ch-kind-line" "Line" ] }
+                  modeButton
+                    (not model.Composed && model.Kind = ChartKind.Bar)
+                    "ch-kind-bar"
+                    "Bar"
+                    (Msg.SetKind ChartKind.Bar)
+                  modeButton
+                    (not model.Composed && model.Kind = ChartKind.Line)
+                    "ch-kind-line"
+                    "Line"
+                    (Msg.SetKind ChartKind.Line)
+                  modeButton
+                    (not model.Composed && model.Kind = ChartKind.Area)
+                    "ch-kind-area"
+                    "Area"
+                    (Msg.SetKind ChartKind.Area)
+                  modeButton
+                    model.Composed
+                    "ch-kind-composed"
+                    "Composed dual-axis (Series)"
+                    (Msg.SetComposed(not model.Composed)) ] }
         |> Node.withExtraAttribute "data-ch-row" "true"
         Fuaran.form
           "ch-series"
@@ -406,22 +524,44 @@ let private pageView (model: Model) : Node<Msg> =
               SubmitLabel = TextSource.Literal "Plot every series"
               OnSubmit = Action.dispatch Msg.AllSeries
               Fields =
-                [ seriesField "ch-series-revenue" "revenue" model.ShowRevenue Msg.SetRevenue
-                  seriesField "ch-series-target" "target" model.ShowTarget Msg.SetTarget
-                  seriesField "ch-series-variance" "variance (derived)" model.ShowVariance Msg.SetVariance ] } ]
+                [ seriesField "ch-series-revenue" "revenue (actual)" model.ShowRevenue Msg.SetRevenue
+                  seriesField "ch-series-target" "target (comparison)" model.ShowTarget Msg.SetTarget
+                  seriesField
+                    "ch-series-variance"
+                    "variance (derived: revenue − target)"
+                    model.ShowVariance
+                    Msg.SetVariance
+                  seriesField
+                    "ch-series-normalized"
+                    "100% normalized share stack (Bar / Area)"
+                    model.Normalized
+                    Msg.SetNormalized
+                  seriesField "ch-series-exportable" "CSV / SVG export menu" model.Exportable Msg.SetExportable ] } ]
 
-  // The renderer resolves the Chart's Binding.Transform (evaluating the
-  // dataframe pipeline in-browser), then lowers Chart → Drawing → SVG.
+  let refusalHint =
+    if hasNegativeVariance then
+      [ Fuaran.callout
+          "ch-neg-shares-note"
+          { Defaults.callout with
+              Heading = Some(TextSource.Literal "Honest refusal: 100%-share stacks refuse negative values")
+              Body =
+                TextSource.Literal
+                  "With variance plotted and Q3 revenue below target (90 − 130 = −40), Normalized = true triggers ChartRefusal.NegativeShares on the SVG surface rather than fabricating percentages. Edit Q3 revenue to 130 or higher in the DataGrid on the left to watch the refusal clear live." }
+        |> Node.withTone ToneVariant.Warning ]
+    else
+      []
+
   let chartStage =
     Fuaran.box
       "ch-stage"
       { Defaults.box with
-          Layout = LayoutMode.Flex(Orientation.Vertical, false, None)
+          Layout = LayoutMode.Flex(Orientation.Vertical, false, Some 8)
           Children =
-            [ if hasSeries then
-                tree
-              else
-                caption "ch-stage-empty" "Select at least one series to plot." ] }
+            ([ if hasSeries then
+                 tree
+               else
+                 caption "ch-stage-empty" "Select at least one series to plot." ]
+             @ refusalHint) }
     |> Node.withExtraAttribute "data-ch-stage" "true"
 
   let split =
@@ -450,10 +590,9 @@ let private pageView (model: Model) : Node<Msg> =
               Value = TextSource.Literal(if hasSeries then shortHash hash else "–") }
         caption
           "ch-notarise-note"
-          "The wire now carries the source table AND its transform pipeline – edit a cell and the hash changes, because the figure's data and its derivation are content-addressed." ]
+          "The wire carries the source table, its FactField provenance ids, its transform pipeline, and any composed ChartSpec.Series roles – edit a cell or switch dual-axis composition and the hash and op-stream follow." ]
     |> Node.withSurface SurfaceRole.Sunken
 
-  // ── the hash-chained op-stream (the provenance of every edit) ──
   let opStream =
     [ if not (List.isEmpty model.Chain) then
         Exhibit.panelTree
@@ -475,19 +614,19 @@ let private pageView (model: Model) : Node<Msg> =
     "Chart-as-data"
     (Exhibit.ledeTree
       "px-lede-ch"
-      "A figure is usually a PNG – an opaque pixel dump. Here an editable dataframe is authored as a Fuaran chart whose data-binding is a transform pipeline on the wire, computed live in the browser and rendered as inline SVG with no charting library. Edit a cell: the figure, its hash, and its op-stream all follow.")
+      "A figure is usually a PNG – an opaque pixel dump. Here an editable dataframe is authored as a Fuaran chart whose data-binding is a transform pipeline on the wire, computed live in the browser and rendered as inline SVG with no charting library. Switch into composed dual-axis Series mode (Actual, Comparison, and Forecast bars beside a Secondary-axis margin-% line) or 100%-share stacks, edit any cell, and watch the figure, its SHA-256 hash, and its op-stream follow.")
     ([ split; notarised ]
      @ opStream
      @ [ Exhibit.wireDrawerTree
            "ch-wire"
-           "The chart's wire JSON – the data, its transform pipeline, and the figure are one value; paste it into any Fuaran host"
+           "The chart's wire JSON – the data, its transform pipeline, composed Series roles, and the figure are one value; paste it into any Fuaran host"
            wire ])
     (Exhibit.honestyMarkdownTree
       "px-honesty-ch"
       "A live dataframe that is data"
-      [ "The source table is an editable, first-party Fuaran data grid – edit any revenue or target cell and it dispatches a typed action. The grid is a node, not hand-rolled HTML."
-        "The chart binds its data with a declarative transform pipeline that rides the wire. The renderer runs the real Fuaran dataframe evaluator in your browser (compiled to JavaScript), computes the rows – including the derived variance column when toggled – and renders them as inline SVG. No server, no charting library, no pre-baked numbers."
-        "Every edit is folded into a hash-chained op-stream: each entry links to the previous by hash, so a corrupted or altered entry breaks the chain. The chain is an unkeyed digest, which makes it corruption detection rather than tamper evidence – anyone who can write the store can recompute the hashes that follow their edit, and catching that needs signing, a separate seam that is not shipped. The figure is notarised (the content hash) and diffable (the typed ops) – and portable, because the same wire renders byte-for-byte on the TypeScript and Python hosts, server-side and headless."
+      [ "The source table is an editable, first-party Fuaran data grid – edit any revenue or target cell and it dispatches a typed action. Each row also carries a `fact_id` column wired to `ChartSpec.FactField` so every mark knows the fact it draws."
+        "The chart binds its data with a declarative transform pipeline that rides the wire. In Composed Dual-Axis mode (`ChartSpec.Series`), the pipeline derives `outlook` (`Forecast` role) and `margin_pct` (`Secondary` axis with `Format.Percent`), combining bars and a right-axis line in one declarative spec. In Normalized 100%-share mode, plotting negative `variance` triggers `ChartRefusal.NegativeShares` honestly rather than fabricating shares."
+        "Every edit is folded into a hash-chained op-stream via `TreeOpDiff`: each entry links to the previous by hash, so a corrupted or altered entry breaks the chain. The chain is an unkeyed digest (corruption detection rather than signed tamper evidence). The figure is notarised, diffable, and portable across the .NET, TypeScript, and Python hosts."
         "Author it from a notebook: the same shape a [pandas DataFrame](#/demo/pandas) emits – a table becomes a live, computed chart-as-data, not a rasterised PNG." ])
 
 let private componentSpec: Component<string, Model, Msg, NoEffect, NoResource, TreeView<Msg>> =

@@ -31,7 +31,7 @@ describe('Showcase gallery — six-pillar information architecture', () => {
     expect(Pillars.pillarBySlug('nonexistent')).toBeUndefined();
   });
 
-  it('registers all 64 exhibits across the six pillars with unique ids and one featured exhibit per pillar', () => {
+  it('registers all 67 exhibits across the six pillars with unique ids and one featured exhibit per pillar', () => {
     const src = readFileSync(join(repoRoot, 'app/showcase/Registry.fs'), 'utf8');
     const entryRe =
       /^\s*page\s*\n\s*"([^"]+)"\s*\n\s*"[^"]+"\s*\n\s*Pillar\.(\w+)\s*\n\s*(?:None|g\w+)\s*\n\s*(true|false)/gm;
@@ -45,8 +45,8 @@ describe('Showcase gallery — six-pillar information architecture', () => {
       }
     }
 
-    expect(entries.length).toBe(64);
-    expect(new Set(entries.map((e) => e.id)).size).toBe(64);
+    expect(entries.length).toBe(67);
+    expect(new Set(entries.map((e) => e.id)).size).toBe(67);
 
     const byPillar = new Map<string, typeof entries>();
     for (const e of entries) {
@@ -81,6 +81,9 @@ describe('Showcase gallery — six-pillar information architecture', () => {
     expect(pillarOf('git-for-pipelines')).toBe('Compute');
     expect(pillarOf('chart-atlas')).toBe('Visual');
     expect(pillarOf('chart-as-data')).toBe('Visual');
+    expect(pillarOf('chart-handles')).toBe('Visual');
+    expect(pillarOf('chart-explorer')).toBe('Visual');
+    expect(pillarOf('charts-3d')).toBe('Visual');
     expect(pillarOf('drag-the-curve')).toBe('Visual');
     expect(pillarOf('geometry')).toBe('Visual');
     expect(pillarOf('viewport-3d')).toBe('Visual');

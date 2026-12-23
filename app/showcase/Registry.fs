@@ -164,6 +164,9 @@ let private typedQuestionManifest: ChildManifest =
 let private blindSurveyorManifest: ChildManifest =
   pageManifest "blind-surveyor" [ pageKind "blind-surveyor/measure" Shape.Call false [ "measured" ] ]
 
+let private storedPageManifest: ChildManifest =
+  pageManifest "stored-page" [ pageKind "stored-page/verify" Shape.Call false [ "verified" ] ]
+
 let private bouncerManifest: ChildManifest =
   pageManifest "bouncer" [ pageKind "bouncer/read-sandbox" Shape.Call false [ "read" ] ]
 
@@ -368,6 +371,14 @@ let pages: Page list =
       false
       "Two grids exchange rows because they name the same channel; a third, identical and adjacent, cannot — because adjacency is layout and the permission is a name. And the rows are yours to take away."
       (child (ChildManifest.usingHost "roster" []) (fun () -> importValueDynamic Roster.childBody))
+    page
+      "stored-page"
+      "The Stored Page"
+      Pillar.Value
+      None
+      false
+      "A stored PageDocument rendered from a synthetic in-browser resolver: change selectors to re-resolve only the dependents, read the recomputed demanded document and refusal block, and verify the ECDSA P-256 signature in the browser."
+      (child storedPageManifest (fun () -> importValueDynamic StoredPage.childBody))
 
     // ── 2. One wire, many worlds (7) ─────────────────────────────────────────
     page

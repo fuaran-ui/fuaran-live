@@ -79,6 +79,16 @@ let private showValue (value: obj) : string = jsNative
 [<Emit("(function(ev){ var stop = ev && ev.currentTarget; for (var el = ev && ev.target; el && el !== stop; el = el.parentElement) { var id = el.getAttribute ? el.getAttribute('data-fuaran-node-id') : null; if (id !== null) return id; } return null; })($0)")>]
 let private nodeIdBelow (ev: obj) : string = jsNative
 
+/// Whether a click's target lies inside a native `<select>` element: opening a
+/// dropdown fires `click` before `change`, and a `Select` accepts only `change`.
+[<Emit("(function(ev){ var t = ev && ev.target; return !!(t && t.closest && t.closest('select')); })($0)")>]
+let private isSelectTarget (ev: obj) : bool = jsNative
+
+/// The string value carried by a `change` event's target (`<select>`, `<input>`,
+/// `<textarea>`), or `null` when the target carries no string `value`.
+[<Emit("(function(ev){ var t = ev && ev.target; return (t && typeof t.value === 'string') ? t.value : null; })($0)")>]
+let private changeValue (ev: obj) : string = jsNative
+
 // ─── the host's declared posture ─────────────────────────────────────────────
 
 /// The effect arms this host PERFORMS. Everything the closed `ClientEffect`
@@ -206,13 +216,13 @@ let start (onDenied: EffectDenial -> unit) (tree: Node<obj>) : State =
     Seq = 0
     LastOps = lastOps }
 
-/// Step the program with one interaction and record what happened.
-let step (state: State) (nodeId: string) (event: string) : State =
+/// Step the program with one interaction and payload, and record what happened.
+let stepWithPayload (state: State) (nodeId: string) (event: string) (payload: Map<string, LiveValue>) : State =
   let ev: LiveEvent =
     { ConnId = "client-only"
       NodeId = nodeId
       Event = event
-      Payload = Map.empty
+      Payload = payload
       LastSeq = 0 }
 
   // A refused step never reaches `OnApply`, so the cell is cleared first rather
@@ -236,15 +246,41 @@ let step (state: State) (nodeId: string) (event: string) : State =
       Steps = record :: state.Steps
       Seq = seq }
 
+/// Step the program with one interaction and record what happened.
+let step (state: State) (nodeId: string) (event: string) : State =
+  stepWithPayload state nodeId event Map.empty
+
+/// Step the program with one control change and its chosen value.
+let stepChange (state: State) (nodeId: string) (chosen: string option) : State =
+  let value =
+    match chosen with
+    | Some v -> LiveValue.Str v
+    | None -> LiveValue.Null
+
+  stepWithPayload state nodeId "change" (Map.ofList [ "value", value ])
+
 
 // ─── the panes ───────────────────────────────────────────────────────────────
 
 /// The node a click on the running app belongs to, if any. Read off the browser
 /// event by the page's listener on the element that holds the app.
 let interaction (browserEvent: obj) : string option =
+  if isSelectTarget browserEvent then
+    None
+  else
+    match nodeIdBelow browserEvent with
+    | null -> None
+    | nodeId -> Some nodeId
+
+/// The node and chosen value a `change` event on the running app belongs to, if any.
+let changeInteraction (browserEvent: obj) : (string * string option) option =
   match nodeIdBelow browserEvent with
   | null -> None
-  | nodeId -> Some nodeId
+  | nodeId ->
+    match changeValue browserEvent with
+    | null -> None
+    | "" -> Some(nodeId, None)
+    | v -> Some(nodeId, Some v)
 
 /// The state scope the running app is drawn in, apart from the page's own.
 let private scopeId = "fuaran-live-run"
@@ -264,6 +300,11 @@ let resetScope () : unit = StateStore.resetScope scopeId
 /// click through the page's listener (`interaction`), so there is one answer to
 /// "what did that click do".
 let draw (state: State) : RenderedElement =
+  // Clear any renderer write-back that landed in the run scope during a control
+  // event so the bounded program's own `Store.State` is the single source of
+  // truth (a refused or no-op step never leaves a stale value shadowing it).
+  resetScope ()
+
   let sources =
     { BindingResolver.empty with
         State = state.Program.Store.State }

@@ -26,8 +26,10 @@
 import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error untyped Fable output
-import { start, step, consoleDenialSink } from '../app/output/RunMode.js';
+import * as RunMode from '../app/output/RunMode.js';
 import { decodeNode } from './tierOutput.js';
+
+const { start, step, stepChange, interaction, changeInteraction, consoleDenialSink } = RunMode;
 
 // A counter, expressed the way an emitter would express one: a button whose
 // click is a bounded `SetState`, and a Markdown whose text is BOUND to that
@@ -152,5 +154,68 @@ describe('Phase 761 – default-deny is demonstrated, not merely claimed', () =>
     // A refusal record outlives the session; the route came off the wire.
     expect(denial).not.toContain('example.com');
     expect(denial).not.toContain('/elsewhere');
+  });
+});
+
+const selectWire = JSON.stringify({
+  id: 'root',
+  kind: {
+    $type: 'Box',
+    children: [
+      {
+        id: 'region',
+        kind: {
+          $type: 'Select',
+          label: 'Region',
+          source: {
+            $type: 'Static',
+            value: [
+              { label: 'All regions', value: 'All' },
+              { label: 'North', value: 'North' },
+            ],
+          },
+          value: { $type: 'State', defaultValue: 'All', key: 'explorer.region' },
+        },
+      },
+    ],
+    layout: { $type: 'Flex', direction: 'Vertical', wrap: false },
+    role: 'Dashboard',
+  },
+});
+
+const decodedSelect = () => {
+  const r = decodeNode(selectWire);
+  expect(r.tag, 'the select wire must decode through the real strict decoder').toBe(0);
+  return r.fields[0].fields[0];
+};
+
+describe('Phase 3241 – Run mode forwards Select change events with their chosen value', () => {
+  it('stepChange carries the chosen value through G1 bounds checking', () => {
+    const s0 = start(consoleDenialSink, decodedSelect());
+    const admitted = stepChange(s0, 'region', 'North');
+    expect(latest(admitted).Rejected).toBeUndefined();
+
+    const rejected = stepChange(s0, 'region', 'East');
+    expect(latest(rejected).Rejected).toBeDefined();
+  });
+
+  it('changeInteraction reads the node id and value; click interaction ignores native selects', () => {
+    const host = {
+      getAttribute: (name: string) => (name === 'data-fuaran-node-id' ? 'region' : null),
+      parentElement: null,
+    };
+    const selectTarget = {
+      value: 'North',
+      getAttribute: () => null,
+      parentElement: host,
+      closest: (sel: string) => (sel === 'select' ? {} : null),
+    };
+    const ev = { currentTarget: {}, target: selectTarget };
+
+    expect(interaction(ev)).toBeUndefined();
+    expect(changeInteraction(ev)).toEqual(['region', 'North']);
+
+    const clearedEv = { currentTarget: {}, target: { ...selectTarget, value: '' } };
+    expect(changeInteraction(clearedEv)).toEqual(['region', undefined]);
   });
 });

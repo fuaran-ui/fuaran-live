@@ -90,7 +90,8 @@ let private matches (column: string) : Transform =
 /// The param that reads one field of the row a chart published.
 let private selected (chartId: string) (field: string) : TransformParam =
   { Name = field
-    From = (binding.selectionField chartId field None: Binding<JVal>) }
+    From = (binding.selectionField chartId field None: Binding<JVal>)
+    Field = None }
 
 let private totalsBy (keys: string list) : Transform =
   GroupBy(

@@ -308,6 +308,13 @@ let kindSlug (kind: ChartKind) : string =
   | ChartKind.Scatter -> "scatter"
   | ChartKind.Pie -> "pie"
   | ChartKind.Heatmap -> "heatmap"
+  | ChartKind.Donut -> "donut"
+  | ChartKind.Histogram -> "histogram"
+  | ChartKind.BoxPlot -> "boxplot"
+  | ChartKind.RangeBar -> "rangebar"
+  | ChartKind.Treemap -> "treemap"
+  | ChartKind.Sankey -> "sankey"
+  | ChartKind.Choropleth -> "choropleth"
 
 let kindLabel (kind: ChartKind) : string =
   match kind with
@@ -317,6 +324,13 @@ let kindLabel (kind: ChartKind) : string =
   | ChartKind.Scatter -> "Scatter"
   | ChartKind.Pie -> "Pie"
   | ChartKind.Heatmap -> "Heatmap"
+  | ChartKind.Donut -> "Donut"
+  | ChartKind.Histogram -> "Histogram"
+  | ChartKind.BoxPlot -> "BoxPlot"
+  | ChartKind.RangeBar -> "RangeBar"
+  | ChartKind.Treemap -> "Treemap"
+  | ChartKind.Sankey -> "Sankey"
+  | ChartKind.Choropleth -> "Choropleth"
 
 let kindNote (kind: ChartKind) : string =
   match kind with
@@ -331,6 +345,14 @@ let kindNote (kind: ChartKind) : string =
     "Single-series polar share over total monthly generation, honouring declarative row sort and legend edge."
   | ChartKind.Heatmap ->
     "Binned 2D region × month surplus grid: Coast/Mar is absent (null outline), Midlands/May is withheld by gate."
+  | ChartKind.Donut -> "Polar share ring with configurable inner radius and optional centre total label."
+  | ChartKind.Histogram -> "Pre-binned continuous intervals over equal-width [from, to) buckets."
+  | ChartKind.BoxPlot -> "Five-number summary boxes and whiskers per group with explicit outlier points."
+  | ChartKind.RangeBar -> "Start-to-end spans along numerical, calendar-date, or UTC-instant lanes."
+  | ChartKind.Treemap -> "Area-proportional tiles arranged in at most one grouping level."
+  | ChartKind.Sankey -> "Directed acyclic node-to-node flows weighted by conserved quantity."
+  | ChartKind.Choropleth ->
+    "Region polygons shaded by sequential or diverging binned scale with absent/withheld states."
 
 let private sortOption (order: SortOrder) : ChartSort option =
   match order with
@@ -502,6 +524,15 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
               )
             )
           Subtitle = Some(TextSource.Literal "Coast/Mar absent (null); Midlands/May withheld by gate") }
+
+    | _ ->
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.Donut
+          Source = telemetrySource
+          XField = "month"
+          YFields = [ "total" ]
+          LegendPosition = legend
+          Title = Some(TextSource.Literal(kindLabel kind)) }
 
   Fuaran.chart id spec
 
@@ -729,6 +760,7 @@ let private capabilityTable (state: AtlasState) : Node<Msg> =
     | ChartLegendPosition.Top -> "Top band"
     | ChartLegendPosition.Bottom -> "Bottom band"
     | ChartLegendPosition.None -> "Hidden"
+    | ChartLegendPosition.EndsWithSeries -> "Ends with series"
 
   let rows =
     [ [ "Bar"

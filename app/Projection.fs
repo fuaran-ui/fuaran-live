@@ -1356,6 +1356,9 @@ and private tsBindingParams (v: JsonValue) : string =
          + tsBinding Opq.Scalar (fieldReq "from" p)
          + ", name: "
          + qs (strOf "name" p)
+         + (match optStr "field" p with
+            | Some f -> ", field: " + qs f
+            | None -> "")
          + " }")
        |> String.concat ", ")
     + "]"
@@ -2009,7 +2012,122 @@ let private tsChartAnnotation (v: JsonValue) : string =
   match dollarType v with
   | Some "EventMarker" -> tsInline ([ "kind", qs "EventMarker"; "at", annX (fieldReq "at" v) ] @ label)
   | Some "RangeBand" -> tsInline ([ "kind", qs "RangeBand"; "range", range (fieldReq "range" v) ] @ label)
+  | Some "ReferenceLineX" -> tsInline ([ "kind", qs "ReferenceLineX"; "value", numLit (numOf "value" v) ] @ label)
   | _ -> tsInline ([ "kind", qs "ReferenceLine"; "value", numLit (numOf "value" v) ] @ label)
+
+let private tsChartScale (v: JsonValue) : string =
+  let optFloat name =
+    match optNum name v with
+    | Some n -> [ name, numLit n ]
+    | None -> []
+
+  match dollarType v with
+  | Some "Diverging" ->
+    tsInline (
+      [ "kind", qs "Diverging" ]
+      @ optFloat "midpoint"
+      @ optFloat "min"
+      @ optFloat "max"
+    )
+  | _ -> tsInline ([ "kind", qs "Sequential" ] @ optFloat "min" @ optFloat "max")
+
+let private tsChartYScale (v: JsonValue) : string =
+  match dollarType v with
+  | Some "SymLog" -> tsInline [ "kind", qs "SymLog"; "linearThreshold", numLit (numOf "linearThreshold" v) ]
+  | Some other -> tsInline [ "kind", qs other ]
+  | None -> "{ kind: 'IncludeZero' }"
+
+let private tsChartInterval (v: JsonValue) : string =
+  tsInline [ "low", qs (strOf "low" v); "high", qs (strOf "high" v) ]
+
+let private tsChartSort (v: JsonValue) : string =
+  tsInline [ "field", qs (strOf "field" v); "direction", qs (strOf "direction" v) ]
+
+let private tsChartSeriesSpec (v: JsonValue) : string =
+  tsInline (
+    [ "field", qs (strOf "field" v) ]
+    @ (match JsonValue.tryField "label" v with
+       | Some l -> [ "label", tsTextSourceLit l ]
+       | None -> [])
+    @ (match optStr "kind" v with
+       | Some s -> [ "kind", qs s ]
+       | None -> [])
+    @ (match optStr "axis" v with
+       | Some s -> [ "axis", qs s ]
+       | None -> [])
+    @ (match optStr "stackGroup" v with
+       | Some s -> [ "stackGroup", qs s ]
+       | None -> [])
+    @ (match JsonValue.tryField "interval" v with
+       | Some iv -> [ "interval", tsChartInterval iv ]
+       | None -> [])
+    @ (match optStr "role" v with
+       | Some s -> [ "role", qs s ]
+       | None -> [])
+    @ (match optStr "factField" v with
+       | Some s -> [ "factField", qs s ]
+       | None -> [])
+  )
+
+let private tsChartHandleMove (v: JsonValue) : string =
+  match dollarType v with
+  | Some "ReferenceLineX" ->
+    tsInline
+      [ "kind", qs "ReferenceLineX"
+        "max", numLit (numOf "max" v)
+        "min", numLit (numOf "min" v)
+        "value", numLit (numOf "value" v) ]
+  | Some "EventMarker" ->
+    tsInline
+      [ "kind", qs "EventMarker"
+        "at", qs (strOf "at" v)
+        "max", qs (strOf "max" v)
+        "min", qs (strOf "min" v) ]
+  | Some "Point" ->
+    tsInline
+      [ "kind", qs "Point"
+        "max", numLit (numOf "max" v)
+        "min", numLit (numOf "min" v)
+        "series", qs (strOf "series" v)
+        "x", qs (strOf "x" v) ]
+  | _ ->
+    tsInline
+      [ "kind", qs "ReferenceLine"
+        "max", numLit (numOf "max" v)
+        "min", numLit (numOf "min" v)
+        "value", numLit (numOf "value" v) ]
+
+let private tsChartHandle (v: JsonValue) : string =
+  tsInline (
+    [ "label", tsTextSourceLit (fieldReq "label" v)
+      "moves", tsChartHandleMove (fieldReq "moves" v)
+      "stateKey", qs (strOf "stateKey" v) ]
+    @ (match optNum "step" v with
+       | Some s -> [ "step", numLit s ]
+       | None -> [])
+  )
+
+let private tsChartRegion (v: JsonValue) : string =
+  let rings =
+    arrOf "outline" v
+    |> List.map (fun ring ->
+      match ring with
+      | JArray xs ->
+        "["
+        + (xs |> List.choose JsonValue.asFloat |> List.map numLit |> String.concat ", ")
+        + "]"
+      | _ -> "[]")
+    |> String.concat ", "
+
+  tsInline (
+    [ "key", qs (strOf "key" v); "outline", "[" + rings + "]" ]
+    @ (match JsonValue.tryField "label" v with
+       | Some l -> [ "label", tsTextSourceLit l ]
+       | None -> [])
+    @ (match JsonValue.tryField "labelAt" v with
+       | Some pt -> [ "labelAt", tsInline [ "x", numLit (numOf "x" pt); "y", numLit (numOf "y" pt) ] ]
+       | None -> [])
+  )
 
 /// A `Media` timed-text track (Phase 1114). `default` is omitted-when-false, so
 /// it rides only where the wire asserts it; the ctor coerces `label` from the
@@ -2292,6 +2410,12 @@ let rec private tsDrawingConv (key: string) (v: JsonValue) : string =
   | JNumber n -> numLit n
   | JString s -> qs s
   | JArray xs -> "[" + (xs |> List.map (tsDrawingConv "") |> String.concat ", ") + "]"
+  | JObject _ when
+    key = "kind"
+    && dollarType v = Some "Instant"
+    && (JsonValue.tryField "zoned" v).IsNone
+    ->
+    "{ kind: 'Instant', zoned: false }"
   | JObject ms ->
     "{ "
     + (ms
@@ -3425,6 +3549,94 @@ and private tsKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
          | Some(JArray anns) ->
            [ "annotations", "[" + (anns |> List.map tsChartAnnotation |> String.concat ", ") + "]" ]
          | _ -> [])
+      @ (match JsonValue.tryField "scale" k with
+         | Some sc -> [ "scale", tsChartScale sc ]
+         | None -> [])
+      @ (match optStr "withheldField" k with
+         | Some s -> [ "withheldField", qs s ]
+         | None -> [])
+      @ (match JsonValue.tryField "interval" k with
+         | Some iv -> [ "interval", tsChartInterval iv ]
+         | None -> [])
+      @ (match optStr "sizeField" k with
+         | Some s -> [ "sizeField", qs s ]
+         | None -> [])
+      @ (match JsonValue.tryField "sortBy" k with
+         | Some sb -> [ "sortBy", tsChartSort sb ]
+         | None -> [])
+      @ (match optStr "pathField" k with
+         | Some s -> [ "pathField", qs s ]
+         | None -> [])
+      @ (match optStr "orientation" k with
+         | Some s -> [ "orientation", qs s ]
+         | None -> [])
+      @ (match optStr "facetField" k with
+         | Some s -> [ "facetField", qs s ]
+         | None -> [])
+      @ (if boolOf "exportable" k then
+           [ "exportable", "true" ]
+         else
+           [])
+      @ (match JsonValue.tryField "series" k with
+         | Some(JArray ss) -> [ "series", "[" + (ss |> List.map tsChartSeriesSpec |> String.concat ", ") + "]" ]
+         | _ -> [])
+      @ (if boolOf "normalized" k then
+           [ "normalized", "true" ]
+         else
+           [])
+      @ (match JsonValue.tryField "y2Title" k with
+         | Some t -> [ "y2Title", tsTextSourceLit t ]
+         | None -> [])
+      @ (match JsonValue.tryField "y2Format" k with
+         | Some f -> [ "y2Format", tsFormatIntent f ]
+         | None -> [])
+      @ (match optStr "factField" k with
+         | Some s -> [ "factField", qs s ]
+         | None -> [])
+      @ (match JsonValue.tryField "yScale" k with
+         | Some ys -> [ "yScale", tsChartYScale ys ]
+         | None -> [])
+      @ (match JsonValue.tryField "y2Scale" k with
+         | Some ys -> [ "y2Scale", tsChartYScale ys ]
+         | None -> [])
+      @ (match optStr "curve" k with
+         | Some s -> [ "curve", qs s ]
+         | None -> [])
+      @ (if boolOf "markers" k then [ "markers", "true" ] else [])
+      @ (match optNum "innerRadius" k with
+         | Some n -> [ "innerRadius", numLit n ]
+         | None -> [])
+      @ (match JsonValue.tryField "centreLabel" k with
+         | Some t -> [ "centreLabel", tsTextSourceLit t ]
+         | None -> [])
+      @ (match optStr "binEndField" k with
+         | Some s -> [ "binEndField", qs s ]
+         | None -> [])
+      @ (match optStr "viewportStateKey" k with
+         | Some s -> [ "viewportStateKey", qs s ]
+         | None -> [])
+      @ (match optStr "brushStateKey" k with
+         | Some s -> [ "brushStateKey", qs s ]
+         | None -> [])
+      @ (if boolOf "showNavigator" k then
+           [ "showNavigator", "true" ]
+         else
+           [])
+      @ (match arrOf "handles" k with
+         | [] -> []
+         | hs -> [ "handles", "[" + (hs |> List.map tsChartHandle |> String.concat ", ") + "]" ])
+      @ (match optStr "outlierField" k with
+         | Some s -> [ "outlierField", qs s ]
+         | None -> [])
+      @ (match optStr "groupField" k with
+         | Some s -> [ "groupField", qs s ]
+         | None -> [])
+      @ (match arrOf "regions" k with
+         | [] -> []
+         | rs -> [ "regions", "[" + (rs |> List.map tsChartRegion |> String.concat ", ") + "]" ])
+      @ (match JsonValue.tryField "onPointClick" k with
+         | Some _ -> [ "onPointClick", "() => action.chain([])" ]
+         | None -> [])
 
     if List.isEmpty extras then
       Some ctorExpr
@@ -4132,6 +4344,9 @@ let rec private pyBinding (opq: Opq) (v: JsonValue) : string =
              + pq (strOf "name" p)
              + ", "
              + pyBinding Opq.Scalar (fieldReq "from" p)
+             + (match optStr "field" p with
+                | Some f -> ", " + pq f
+                | None -> "")
              + ")")
          ))
     + ")"
@@ -4752,7 +4967,128 @@ let private pyChartAnnotation (v: JsonValue) : string =
     "t.RangeBand("
     + String.concat ", " (pyAnnotationRange (fieldReq "range" v) :: label)
     + ")"
+  | Some "ReferenceLineX" ->
+    "t.ReferenceLineX("
+    + String.concat ", " (pyNum (numOf "value" v) :: label)
+    + ")"
   | _ -> "t.ReferenceLine(" + String.concat ", " (pyNum (numOf "value" v) :: label) + ")"
+
+let private pyChartScale (v: JsonValue) : string =
+  let optFloat name =
+    match optNum name v with
+    | Some n -> [ name, pyNum n ]
+    | None -> []
+
+  match dollarType v with
+  | Some "Diverging" -> pyCall "t.DivergingScale" [] (optFloat "midpoint" @ optFloat "min" @ optFloat "max")
+  | _ -> pyCall "t.SequentialScale" [] (optFloat "min" @ optFloat "max")
+
+let private pyChartYScale (v: JsonValue) : string =
+  match dollarType v with
+  | Some "FitData" -> "t.FitDataScale()"
+  | Some "Log10" -> "t.Log10Scale()"
+  | Some "SymLog" -> "t.SymLogScale(" + pyNum (numOf "linearThreshold" v) + ")"
+  | Some "Temporal" -> "t.TemporalScale()"
+  | Some "Instant" -> "t.InstantScale()"
+  | _ -> "t.IncludeZeroScale()"
+
+let private pyChartInterval (v: JsonValue) : string =
+  "t.ChartInterval(" + pq (strOf "low" v) + ", " + pq (strOf "high" v) + ")"
+
+let private pyChartSort (v: JsonValue) : string =
+  "t.ChartSort(" + pq (strOf "field" v) + ", " + pq (strOf "direction" v) + ")"
+
+let private pyChartSeriesSpec (v: JsonValue) : string =
+  pyCall
+    "t.ChartSeriesSpec"
+    [ pq (strOf "field" v) ]
+    ((match JsonValue.tryField "label" v with
+      | Some l -> [ "label", pyTextSource l ]
+      | None -> [])
+     @ (match optStr "kind" v with
+        | Some s -> [ "kind", pq s ]
+        | None -> [])
+     @ (match optStr "axis" v with
+        | Some s -> [ "axis", pq s ]
+        | None -> [])
+     @ (match optStr "stackGroup" v with
+        | Some s -> [ "stackGroup", pq s ]
+        | None -> [])
+     @ (match JsonValue.tryField "interval" v with
+        | Some iv -> [ "interval", pyChartInterval iv ]
+        | None -> [])
+     @ (match optStr "role" v with
+        | Some s -> [ "role", pq s ]
+        | None -> [])
+     @ (match optStr "factField" v with
+        | Some s -> [ "factField", pq s ]
+        | None -> []))
+
+let private pyChartHandleMove (v: JsonValue) : string =
+  match dollarType v with
+  | Some "ReferenceLineX" ->
+    "t.MoveReferenceLineX("
+    + pyNum (numOf "value" v)
+    + ", "
+    + pyNum (numOf "min" v)
+    + ", "
+    + pyNum (numOf "max" v)
+    + ")"
+  | Some "EventMarker" ->
+    "t.MoveEventMarker("
+    + pq (strOf "at" v)
+    + ", "
+    + pq (strOf "min" v)
+    + ", "
+    + pq (strOf "max" v)
+    + ")"
+  | Some "Point" ->
+    "t.MovePoint("
+    + pq (strOf "series" v)
+    + ", "
+    + pq (strOf "x" v)
+    + ", "
+    + pyNum (numOf "min" v)
+    + ", "
+    + pyNum (numOf "max" v)
+    + ")"
+  | _ ->
+    "t.MoveReferenceLine("
+    + pyNum (numOf "value" v)
+    + ", "
+    + pyNum (numOf "min" v)
+    + ", "
+    + pyNum (numOf "max" v)
+    + ")"
+
+let private pyChartHandle (v: JsonValue) : string =
+  pyCall
+    "t.ChartHandle"
+    [ pyTextInput (fieldReq "label" v)
+      pyChartHandleMove (fieldReq "moves" v)
+      pq (strOf "stateKey" v) ]
+    (match optNum "step" v with
+     | Some s -> [ "step", pyNum s ]
+     | None -> [])
+
+let private pyChartRegion (v: JsonValue) : string =
+  let rings =
+    arrOf "outline" v
+    |> List.map (fun ring ->
+      match ring with
+      | JArray xs -> pyList (xs |> List.choose JsonValue.asFloat |> List.map pyNum)
+      | _ -> "[]")
+    |> pyList
+
+  pyCall
+    "t.ChartRegion"
+    [ pq (strOf "key" v); rings ]
+    ((match JsonValue.tryField "label" v with
+      | Some l -> [ "label", pyTextInput l ]
+      | None -> [])
+     @ (match JsonValue.tryField "labelAt" v with
+        | Some pt -> [ "labelAt", "(" + pyNum (numOf "x" pt) + ", " + pyNum (numOf "y" pt) + ")" ]
+        | None -> []))
 
 let private pyGridColumn (v: JsonValue) : string =
   pyCall
@@ -4889,6 +5225,14 @@ let private pyDrawStyle (v: JsonValue) : string =
      @ strSlot "emphasis"
      @ strSlot "fontFamily"
      @ strSlot "markId"
+     @ strSlot "factId"
+     @ (match arrOf "strokeDash" v with
+        | [] -> []
+        | xs ->
+          [ "strokeDash",
+            "("
+            + (xs |> List.choose JsonValue.asFloat |> List.map pyNum |> String.concat ", ")
+            + (if List.length xs = 1 then ",)" else ")") ])
      @ numSlot "rotation"
      @ (match JsonValue.tryField "tip" v with
         | Some tip -> [ "tip", pyTextSource tip ]
@@ -4992,6 +5336,31 @@ let private pyDrawingManipulation (v: JsonValue) : string =
      @ optAxis "zoom"
      @ (if boolOf "reset" v then [ "reset", "True" ] else []))
 
+let private pyDrawingScaleKind (v: JsonValue) : string =
+  match dollarType v with
+  | Some "Log10" -> "t.Log10DrawingScale()"
+  | Some "SymLog" -> "t.SymLogDrawingScale(" + pyNum (numOf "linearThreshold" v) + ")"
+  | Some "Day" -> "t.DayDrawingScale()"
+  | Some "Instant" ->
+    if boolOf "zoned" v then
+      "t.InstantDrawingScale(zoned=True)"
+    else
+      "t.InstantDrawingScale()"
+  | _ -> "t.LinearDrawingScale()"
+
+let private pyDrawingScale (v: JsonValue) : string =
+  "t.DrawingScale("
+  + pyDrawingScaleKind (fieldReq "kind" v)
+  + ", "
+  + pyFloatOf "placeFrom" v
+  + ", "
+  + pyFloatOf "placeTo" v
+  + ", "
+  + pyFloatOf "valueFrom" v
+  + ", "
+  + pyFloatOf "valueTo" v
+  + ")"
+
 let private pyDrawingHandle (v: JsonValue) : string =
   let optFloat name =
     match JsonValue.tryField name v with
@@ -5001,6 +5370,11 @@ let private pyDrawingHandle (v: JsonValue) : string =
   let optBounds name =
     match JsonValue.tryField name v with
     | Some b -> [ name, "(" + pyNum (numOf "min" b) + ", " + pyNum (numOf "max" b) + ")" ]
+    | None -> []
+
+  let optScale name =
+    match JsonValue.tryField name v with
+    | Some sc -> [ name, pyDrawingScale sc ]
     | None -> []
 
   pyCall
@@ -5013,7 +5387,9 @@ let private pyDrawingHandle (v: JsonValue) : string =
      @ optBounds "xBounds"
      @ optBounds "yBounds"
      @ optFloat "step"
-     @ optFloat "hitRadius")
+     @ optFloat "hitRadius"
+     @ optScale "xScale"
+     @ optScale "yScale")
 
 /// A `Mount`'s guest channel (Phase 1596) — `message_shape` rides only on the
 /// two-way form the wire spells it on.
@@ -5898,7 +6274,93 @@ and private pyKindCtor (depth: int) (kindType: string) (id: string) (k: JsonValu
           | None -> [])
        @ (match JsonValue.tryField "annotations" k with
           | Some(JArray ans) -> [ "annotations", pyList (ans |> List.map pyChartAnnotation) ]
-          | _ -> []))
+          | _ -> [])
+       @ (match JsonValue.tryField "scale" k with
+          | Some sc -> [ "scale", pyChartScale sc ]
+          | None -> [])
+       @ (match optStr "withheldField" k with
+          | Some s -> [ "withheldField", pq s ]
+          | None -> [])
+       @ (match JsonValue.tryField "interval" k with
+          | Some iv -> [ "interval", pyChartInterval iv ]
+          | None -> [])
+       @ (match optStr "sizeField" k with
+          | Some s -> [ "sizeField", pq s ]
+          | None -> [])
+       @ (match JsonValue.tryField "sortBy" k with
+          | Some sb -> [ "sortBy", pyChartSort sb ]
+          | None -> [])
+       @ (match optStr "pathField" k with
+          | Some s -> [ "pathField", pq s ]
+          | None -> [])
+       @ (match optStr "orientation" k with
+          | Some s -> [ "orientation", pq s ]
+          | None -> [])
+       @ (match optStr "facetField" k with
+          | Some s -> [ "facetField", pq s ]
+          | None -> [])
+       @ (if boolOf "exportable" k then
+            [ "exportable", "True" ]
+          else
+            [])
+       @ pyHandler "onPointClick" "on_point_click" k
+       @ (match JsonValue.tryField "series" k with
+          | Some(JArray ss) -> [ "series", pyList (ss |> List.map pyChartSeriesSpec) ]
+          | _ -> [])
+       @ (if boolOf "normalized" k then
+            [ "normalized", "True" ]
+          else
+            [])
+       @ (match JsonValue.tryField "y2Title" k with
+          | Some t -> [ "y2Title", pyTextInput t ]
+          | None -> [])
+       @ (match JsonValue.tryField "y2Format" k with
+          | Some f -> [ "y2Format", pyFormatIntent f ]
+          | None -> [])
+       @ (match optStr "factField" k with
+          | Some s -> [ "factField", pq s ]
+          | None -> [])
+       @ (match JsonValue.tryField "yScale" k with
+          | Some ys -> [ "yScale", pyChartYScale ys ]
+          | None -> [])
+       @ (match JsonValue.tryField "y2Scale" k with
+          | Some ys -> [ "y2Scale", pyChartYScale ys ]
+          | None -> [])
+       @ (match optStr "curve" k with
+          | Some s -> [ "curve", pq s ]
+          | None -> [])
+       @ (if boolOf "markers" k then [ "markers", "True" ] else [])
+       @ (match optNum "innerRadius" k with
+          | Some n -> [ "innerRadius", pyNum n ]
+          | None -> [])
+       @ (match JsonValue.tryField "centreLabel" k with
+          | Some t -> [ "centreLabel", pyTextInput t ]
+          | None -> [])
+       @ (match optStr "binEndField" k with
+          | Some s -> [ "binEndField", pq s ]
+          | None -> [])
+       @ (match optStr "outlierField" k with
+          | Some s -> [ "outlierField", pq s ]
+          | None -> [])
+       @ (match optStr "groupField" k with
+          | Some s -> [ "groupField", pq s ]
+          | None -> [])
+       @ (match optStr "viewportStateKey" k with
+          | Some s -> [ "viewportStateKey", pq s ]
+          | None -> [])
+       @ (match optStr "brushStateKey" k with
+          | Some s -> [ "brushStateKey", pq s ]
+          | None -> [])
+       @ (if boolOf "showNavigator" k then
+            [ "showNavigator", "True" ]
+          else
+            [])
+       @ (match arrOf "handles" k with
+          | [] -> []
+          | hs -> [ "handles", pyList (hs |> List.map pyChartHandle) ])
+       @ (match arrOf "regions" k with
+          | [] -> []
+          | rs -> [ "regions", pyList (rs |> List.map pyChartRegion) ]))
   | "Table" ->
     let rows =
       arrOf "rows" k
@@ -6434,8 +6896,52 @@ let private fsRecordTable: (string * string * string list) list =
        "SizeField|sizeField|?|s"
        "SortBy|sortBy|?|R:ChartSort"
        "PathField|pathField|?|s"
+       "Orientation|orientation|=Orientation.Vertical|E:Orientation"
+       "FacetField|facetField|?|s"
+       "Exportable|exportable|=false|b"
+       "Series|series|?|L<R:ChartSeriesSpec>"
+       "Normalized|normalized|=false|b"
+       "Y2Title|y2Title|?|U:TextSource"
+       "Y2Format|y2Format|?|U:Format"
+       "FactField|factField|?|s"
+       "YScale|yScale|?|U:ChartYScale"
+       "Y2Scale|y2Scale|?|U:ChartYScale"
+       "Curve|curve|?|E:CurveMethod"
+       "Markers|markers|=false|b"
+       "InnerRadius|innerRadius|?|f"
+       "CentreLabel|centreLabel|?|U:TextSource"
+       "BinEndField|binEndField|?|s"
+       "ViewportStateKey|viewportStateKey|?|s"
+       "BrushStateKey|brushStateKey|?|s"
+       "ShowNavigator|showNavigator|=false|b"
+       "Handles|handles|=[]|L<R:ChartHandle>"
+       "OutlierField|outlierField|?|s"
+       "GroupField|groupField|?|s"
+       "Regions|regions|=[]|L<R:ChartRegion>"
        "OnPointClick|onPointClick|?|C" ])
+    ("ChartHandle",
+     "",
+     [ "Label|label|!|U:TextSource"
+       "Moves|moves|!|U:ChartHandleMove"
+       "StateKey|stateKey|!|s"
+       "Step|step|?|f" ])
     ("ChartInterval", "", [ "Low|low|!|s"; "High|high|!|s" ])
+    ("ChartRegion",
+     "",
+     [ "Key|key|!|s"
+       "Outline|outline|!|L<L<f>>"
+       "Label|label|?|U:TextSource"
+       "LabelAt|labelAt|?|R:DrawPoint" ])
+    ("ChartSeriesSpec",
+     "",
+     [ "Field|field|!|s"
+       "Label|label|?|U:TextSource"
+       "Kind|kind|?|E:ChartSeriesKind"
+       "Axis|axis|?|E:ChartSeriesAxis"
+       "StackGroup|stackGroup|?|s"
+       "Interval|interval|?|R:ChartInterval"
+       "Role|role|?|E:ChartSeriesRole"
+       "FactField|factField|?|s" ])
     ("ChartSort", "", [ "Field|field|!|s"; "Direction|direction|!|E:SortDirection" ])
     ("CodeBlockSpec",
      "CodeBlock",
@@ -6506,6 +7012,7 @@ let private fsRecordTable: (string * string * string list) list =
     ("DrawStyle",
      "",
      [ "Emphasis|emphasis|?|E:Emphasis"
+       "FactId|factId|?|s"
        "Fill|fill|?|B<s>"
        "FontFamily|fontFamily|?|s"
        "FontSize|fontSize|?|f"
@@ -6513,6 +7020,7 @@ let private fsRecordTable: (string * string * string list) list =
        "Opacity|opacity|?|B<f>"
        "Rotation|rotation|?|f"
        "Stroke|stroke|?|B<s>"
+       "StrokeDash|strokeDash|?|L<f>"
        "StrokeWidth|strokeWidth|?|B<f>"
        "TextAnchor|textAnchor|?|E:TextAnchor"
        "Tip|tip|?|U:TextSource" ])
@@ -6532,9 +7040,11 @@ let private fsRecordTable: (string * string * string list) list =
        "Step|step|?|f"
        "X|x|?|f"
        "XBounds|xBounds|?|R:RangePair"
+       "XScale|xScale|?|R:DrawingScale"
        "XStateKey|xStateKey|?|s"
        "Y|y|?|f"
        "YBounds|yBounds|?|R:RangePair"
+       "YScale|yScale|?|R:DrawingScale"
        "YStateKey|yStateKey|?|s" ])
     ("DrawingManipulation",
      "",
@@ -6544,6 +7054,13 @@ let private fsRecordTable: (string * string * string list) list =
        "X|x|?|R:DrawingAxisBinding"
        "Y|y|?|R:DrawingAxisBinding"
        "Zoom|zoom|?|R:DrawingAxisBinding" ])
+    ("DrawingScale",
+     "",
+     [ "Kind|kind|!|U:DrawingScaleKind"
+       "PlaceFrom|placeFrom|!|f"
+       "PlaceTo|placeTo|!|f"
+       "ValueFrom|valueFrom|!|f"
+       "ValueTo|valueTo|!|f" ])
     ("DrawingSpec",
      "Drawing",
      [ "Description|description|?|U:TextSource"
@@ -6807,7 +7324,7 @@ let private fsRecordTable: (string * string * string list) list =
        "Label|label|!|U:TextSource"
        "Src|src|!|B<s>"
        "SrcLang|srcLang|!|s" ])
-    ("TransformParam", "", [ "From|from|!|B<j>"; "Name|name|!|s" ])
+    ("TransformParam", "", [ "From|from|!|B<j>"; "Name|name|!|s"; "Field|field|?|s" ])
     ("TreeItem",
      "",
      [ "Children|children|=[]|L<R:TreeItem>"
@@ -6899,8 +7416,18 @@ let private fsUnionTable: (string * string * string list) list =
     ("ChartAnnotationX", "Category", [ "key|key|!|s" ])
     ("ChartAnnotationX", "Date", [ "iso|iso|!|s" ])
     ("ChartAnnotation", "ReferenceLineX", [ "value|value|!|f"; "label|label|?|U:TextSource" ])
+    ("ChartHandleMove", "ReferenceLine", [ "max|max|!|f"; "min|min|!|f"; "value|value|!|f" ])
+    ("ChartHandleMove", "ReferenceLineX", [ "max|max|!|f"; "min|min|!|f"; "value|value|!|f" ])
+    ("ChartHandleMove", "EventMarker", [ "at|at|!|s"; "max|max|!|s"; "min|min|!|s" ])
+    ("ChartHandleMove", "Point", [ "max|max|!|f"; "min|min|!|f"; "series|series|!|s"; "x|x|!|s" ])
     ("ChartScale", "Sequential", [ "min|min|?|f"; "max|max|?|f" ])
     ("ChartScale", "Diverging", [ "midpoint|midpoint|?|f"; "min|min|?|f"; "max|max|?|f" ])
+    ("ChartYScale", "IncludeZero", [])
+    ("ChartYScale", "FitData", [])
+    ("ChartYScale", "Log10", [])
+    ("ChartYScale", "SymLog", [ "linearThreshold|linearThreshold|!|f" ])
+    ("ChartYScale", "Temporal", [])
+    ("ChartYScale", "Instant", [])
     ("ColumnWidth", "Auto", [])
     ("ColumnWidth", "Fixed", [ "pixels|pixels|!|i" ])
     ("ColumnWidth", "Flex", [ "weight|weight|!|f" ])
@@ -6913,6 +7440,11 @@ let private fsUnionTable: (string * string * string list) list =
        "to|to|!|R:DrawPoint" ])
     ("CurveCommand", "QuadraticTo", [ "control|control|!|R:DrawPoint"; "to|to|!|R:DrawPoint" ])
     ("CurveCommand", "Close", [])
+    ("DrawingScaleKind", "Linear", [])
+    ("DrawingScaleKind", "Log10", [])
+    ("DrawingScaleKind", "SymLog", [ "linearThreshold|linearThreshold|!|f" ])
+    ("DrawingScaleKind", "Day", [])
+    ("DrawingScaleKind", "Instant", [ "zoned|zoned|=false|b" ])
     ("FormFieldKind", "Text", [ "value|value|?|BS<j>"; "onChange|onChange|?|C" ])
     ("FormFieldKind", "Number", [ "value|value|?|BS<j>"; "onChange|onChange|?|C" ])
     ("FormFieldKind", "Checkbox", [ "value|value|?|BS<j>"; "onChange|onChange|?|C" ])
@@ -7071,9 +7603,12 @@ let private fsEnumTable: string list =
     "CaptureSource|Camera,Microphone"
     "ChannelDirection|OutOnly,TwoWay"
     "ChartDataLabels|Off,Ends"
-    "ChartKind|Line,Bar,Area,Pie,Scatter,Heatmap"
-    "ChartLegendPosition|Top,Right,Bottom,None"
-    "ChartXScale|Category,Temporal"
+    "ChartKind|Line,Bar,Area,Pie,Scatter,Heatmap,Donut,Histogram,BoxPlot,RangeBar,Treemap,Sankey,Choropleth"
+    "ChartLegendPosition|Top,Right,Bottom,None,EndsWithSeries"
+    "ChartSeriesAxis|Primary,Secondary"
+    "ChartSeriesKind|Bar,Line,Area"
+    "ChartSeriesRole|Actual,Forecast,Comparison"
+    "ChartXScale|Category,Temporal,Instant"
     "CompareOp|Eq=eq,Neq=neq,Lt=lt,Lte=lte,Gt=gt,Gte=gte"
     "CurveMethod|Linear=linear,Step=step,MonotoneCubic=monotoneCubic"
     "DateStyle|Short,Medium,Long,Full"

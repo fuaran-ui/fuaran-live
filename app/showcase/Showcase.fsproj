@@ -191,6 +191,9 @@
          near-plane clipping, painter's sorting, and DrawingManipulation wiring.
          Fable-source-packed; member of the published language tier. -->
     <PackageReference Include="Fuaran.UI.Drawing3D" Version="$(FuaranUIVersion)" />
+    <!-- Three-axis response surfaces, point clouds, and signed-distance grid
+         slices lowered onto Drawing3D and 2D chart scales (Phase 3131). -->
+    <PackageReference Include="Fuaran.UI.Charts3D" Version="$(FuaranUIVersion)" />
     <!-- Ops & Program packages for the Repair Bench (JsonDecode.repair) and
          Bounded Programs as Data exhibits. Fable-source-packed; tier members. -->
     <PackageReference Include="Fuaran.UI.Ops" Version="$(FuaranUIVersion)" />

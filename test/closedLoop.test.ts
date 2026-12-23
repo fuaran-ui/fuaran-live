@@ -140,8 +140,9 @@ describe('the system prompt teaches the canonical flat wire format', () => {
         /"\$type":\s*"(EditNode|UpdateProp|ReplaceBinding|UpdateStyle|UpdateState|InsertChild|RemoveNode|MoveNode|ReorderChildren|Batch)"/.test(
           block.slice(0, 200),
         );
-      // A fragment may be a standalone value OR a field-in-context snippet
-      // (`"value": { … }`), which parses only when brace-wrapped.
+      // A fragment may be a standalone value, a single field-in-context snippet
+      // (`"value": { … }`), or a multi-snippet teaching table where each top-level
+      // balanced entry (with optional trailing `// role` note) is brace-wrapped.
       let parsed: unknown;
       try {
         parsed = JSON.parse(block);
@@ -149,7 +150,60 @@ describe('the system prompt teaches the canonical flat wire format', () => {
         try {
           parsed = JSON.parse(`{${block}}`);
         } catch {
-          expect.fail(`example is not valid JSON (bare or brace-wrapped):\n${block}`);
+          const stripComment = (line: string): string => {
+            let inStr = false;
+            let esc = false;
+            for (let i = 0; i < line.length; i += 1) {
+              const ch = line[i];
+              if (esc) {
+                esc = false;
+              } else if (ch === '\\' && inStr) {
+                esc = true;
+              } else if (ch === '"') {
+                inStr = !inStr;
+              } else if (!inStr && ch === '/' && line[i + 1] === '/') {
+                return line.slice(0, i).trim();
+              }
+            }
+            return line.trim();
+          };
+          const stripped = block
+            .split('\n')
+            .map(stripComment)
+            .filter((line) => line.length > 0);
+          const chunks: string[] = [];
+          let current: string[] = [];
+          let depth = 0;
+          for (const line of stripped) {
+            current.push(line);
+            let inStr = false;
+            let esc = false;
+            for (const ch of line) {
+              if (esc) {
+                esc = false;
+              } else if (ch === '\\' && inStr) {
+                esc = true;
+              } else if (ch === '"') {
+                inStr = !inStr;
+              } else if (!inStr && (ch === '{' || ch === '[')) {
+                depth += 1;
+              } else if (!inStr && (ch === '}' || ch === ']')) {
+                depth -= 1;
+              }
+            }
+            if (depth === 0 && !line.endsWith(',')) {
+              chunks.push(current.join('\n'));
+              current = [];
+            }
+          }
+          if (current.length > 0 || chunks.length < 2) {
+            expect.fail(`example is not valid JSON (bare or brace-wrapped):\n${block}`);
+          }
+          try {
+            parsed = chunks.map((chunk) => JSON.parse(`{${chunk}}`));
+          } catch {
+            expect.fail(`example is not valid JSON (bare or brace-wrapped):\n${block}`);
+          }
         }
       }
       const isNode =

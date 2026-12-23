@@ -1,19 +1,21 @@
 module Fuaran.Showcase.ChartAtlas
 
 // ============================================================================
-//  The Chart Atlas — all six pure-SVG `ChartKind` variants (`Bar`, `Line`,
-//  `Area`, `Scatter`, `Pie`, and `Heatmap`) over one coherent clean-grid
-//  telemetry dataset, authored as 100% pure `Fuaran.UI` nodes.
+//  The Chart Atlas — all thirteen pure-SVG `ChartKind` variants (`Bar`, `Line`,
+//  `Area`, `Scatter`, `Pie`, `Donut`, `Histogram`, `BoxPlot`, `RangeBar`,
+//  `Treemap`, `Sankey`, `Choropleth`, and `Heatmap`) over coherent clean-grid
+//  datasets, authored as 100% pure `Fuaran.UI` nodes.
 //
 //  Every figure lowers deterministically through `Fuaran.UI.Charts` into a
 //  canonical `DrawingSpec` and renders as inline SVG with zero third-party
 //  charting libraries and zero network egress. Interactive toggles update the
-//  declarative `ChartSpec` values (stacking, row sort order, temporal vs
-//  category/numeric X scale, legend placement, data labels, and sequential vs
-//  diverging heatmap scale). With labels on, a stacked bar writes each stack's
-//  total at its cap, a grouped bar every cap value or (when the widest will not
-//  fit its slot) none, a line or an area each series' last value beside its end
-//  point, and a heatmap each cell's value.
+//  declarative `ChartSpec` values (stacking, orientation, row sort order,
+//  temporal vs category/numeric X scale, value-axis scale `IncludeZero` /
+//  `FitData` / `Log10`, `CurveMethod` + `Markers`, legend placement including
+//  `EndsWithSeries`, data labels, CSV/SVG `Exportable`, and sequential vs
+//  diverging colour ramps), while a live `Charts.tryLowerWithDiagnostics`
+//  panel measures every figure's plot-area share, label rung, and legibility
+//  findings in the browser.
 // ============================================================================
 
 open Fuaran.Core
@@ -27,7 +29,7 @@ module Charts = Fuaran.UI.Charts
 module Palette = Fuaran.UI.ChartPalette
 module CJson = Fuaran.UI.OpStream.Abstractions.CanonicalJson
 
-// ─── Shared clean-grid telemetry dataset ─────────────────────────────────────
+// ─── 1. Shared clean-grid H1 telemetry dataset (Bar, Line, Area, Scatter, Pie, Donut) ───
 
 type TelemetryRow =
   { Month: string
@@ -122,7 +124,126 @@ let telemetrySource: Binding<Map<string, obj> seq> =
     None
   )
 
-// ─── 2D regional surplus matrix slice for Heatmap ────────────────────────────
+// ─── 2. Pre-binned hourly wind output frequency dataset (Histogram) ──────────
+
+let windHistogramRows: Map<string, obj> list =
+  [ 0.0, 50.0, 310.0
+    50.0, 100.0, 640.0
+    100.0, 150.0, 1180.0
+    150.0, 200.0, 1420.0
+    200.0, 250.0, 580.0
+    250.0, 300.0, 210.0 ]
+  |> List.map (fun (lo, hi, hours) -> Map.ofList [ "from", box lo; "to", box hi; "hours", box hours ])
+
+let windHistogramSource: Binding<Map<string, obj> seq> =
+  Binding.Static(Some(Seq.ofList windHistogramRows))
+
+// ─── 3. Regional five-number hourly output summaries + outliers (BoxPlot) ────
+
+let regionalBoxPlotRows: Map<string, obj> list =
+  let boxRow (region: string) (lo: float, q1: float, med: float, q3: float, hi: float) (outlier: float option) =
+    [ yield "region", box region
+      yield "low", box lo
+      yield "q1", box q1
+      yield "median", box med
+      yield "q3", box q3
+      yield "high", box hi
+      match outlier with
+      | Some o -> yield "outlier", box o
+      | None -> () ]
+    |> Map.ofList
+
+  [ boxRow "North" (42.0, 96.0, 134.0, 178.0, 218.0) (Some 246.0)
+    boxRow "Highlands" (58.0, 118.0, 162.0, 208.0, 244.0) (Some 272.0)
+    Map.ofList [ "region", box "Highlands"; "outlier", box 289.0 ]
+    boxRow "Coast" (28.0, 74.0, 112.0, 154.0, 196.0) None
+    boxRow "Midlands" (22.0, 52.0, 84.0, 122.0, 168.0) (Some 198.0) ]
+
+let regionalBoxPlotSource: Binding<Map<string, obj> seq> =
+  Binding.Static(Some(Seq.ofList regionalBoxPlotRows))
+
+// ─── 4. Clean-grid maintenance schedule spans (RangeBar) ─────────────────────
+
+let maintenanceRangeRows: Map<string, obj> list =
+  [ "North Array", "2026-01-12", "2026-02-06"
+    "North Array", "2026-05-08", "2026-05-27"
+    "Highlands Hydro", "2026-02-14", "2026-03-22"
+    "East Interconnector", "2026-03-04", "2026-04-16"
+    "Coast Battery", "2026-04-20", "2026-06-10" ]
+  |> List.map (fun (asset, startIso, endIso) ->
+    Map.ofList [ "asset", box asset; "start", box startIso; "finish", box endIso ])
+
+let maintenanceRangeSource: Binding<Map<string, obj> seq> =
+  Binding.Static(Some(Seq.ofList maintenanceRangeRows))
+
+// ─── 5. Clean-grid installed capacity breakdown (Treemap) ────────────────────
+
+let capacityTreemapRows: Map<string, obj> list =
+  [ "Offshore Wind", "Wind", 240.0
+    "Onshore Wind", "Wind", 155.0
+    "Utility Solar", "Solar", 165.0
+    "Rooftop Solar", "Solar", 95.0
+    "Pumped Hydro", "Hydro", 130.0
+    "Run-of-River", "Hydro", 85.0 ]
+  |> List.map (fun (plant, sector, mw) -> Map.ofList [ "plant", box plant; "sector", box sector; "mw", box mw ])
+
+let capacityTreemapSource: Binding<Map<string, obj> seq> =
+  Binding.Static(Some(Seq.ofList capacityTreemapRows))
+
+// ─── 6. Directed acyclic generation-to-demand energy balance (Sankey) ────────
+
+let energySankeyRows: Map<string, obj> list =
+  [ "Wind", "Grid Hub", 420.0
+    "Solar", "Grid Hub", 285.0
+    "Hydro", "Grid Hub", 215.0
+    "Grid Hub", "Industry", 410.0
+    "Grid Hub", "Homes", 330.0
+    "Grid Hub", "Storage", 180.0 ]
+  |> List.map (fun (src, dst, gwh) -> Map.ofList [ "from", box src; "to", box dst; "gwh", box gwh ])
+
+let energySankeySource: Binding<Map<string, obj> seq> =
+  Binding.Static(Some(Seq.ofList energySankeyRows))
+
+// ─── 7. Six-ward regional surplus map with island, lake hole & gate (Choropleth) ───
+
+/// Six projected grid wards (y running down):
+/// - `Highlands` carries a second disjoint ring (offshore island).
+/// - `Midlands` carries an interior ring (reservoir hole) and `Withheld = true`
+///   (sentinel `7731.9` must never enter the colour scale or rendered SVG).
+/// - `Valleys` is omitted from the rows (absent ward, rendered uncoloured).
+let wardRegions: ChartRegion list =
+  [ Fuaran.region "North" [ [ 0.0; 0.0; 100.0; 0.0; 100.0; 95.0; 0.0; 95.0 ] ]
+    |> Fuaran.regionLabel "North" (50.0, 48.0)
+    Fuaran.region
+      "Highlands"
+      [ [ 100.0; 0.0; 200.0; 0.0; 200.0; 95.0; 100.0; 95.0 ]
+        [ 212.0; 10.0; 248.0; 10.0; 248.0; 38.0; 212.0; 38.0 ] ]
+    |> Fuaran.regionLabel "Highlands" (150.0, 48.0)
+    Fuaran.region "Coast" [ [ 200.0; 46.0; 290.0; 46.0; 290.0; 120.0; 200.0; 120.0 ] ]
+    |> Fuaran.regionLabel "Coast" (245.0, 83.0)
+    Fuaran.region "Valleys" [ [ 0.0; 95.0; 100.0; 95.0; 100.0; 190.0; 0.0; 190.0 ] ]
+    |> Fuaran.regionLabel "Valleys" (50.0, 142.0)
+    Fuaran.region
+      "Midlands"
+      [ [ 100.0; 95.0; 200.0; 95.0; 200.0; 190.0; 100.0; 190.0 ]
+        [ 136.0; 128.0; 164.0; 128.0; 164.0; 156.0; 136.0; 156.0 ] ]
+    |> Fuaran.regionLabel "Midlands" (150.0, 112.0)
+    Fuaran.region "Estuary" [ [ 200.0; 120.0; 290.0; 120.0; 290.0; 190.0; 200.0; 190.0 ] ]
+    |> Fuaran.regionLabel "Estuary" (245.0, 155.0) ]
+
+let wardChoroplethRows: Map<string, obj> list =
+  [ "North", 26.0, false
+    "Highlands", 41.0, false
+    "Coast", -14.0, false
+    "Midlands", 7731.9, true
+    "Estuary", 18.0, false ]
+  |> List.map (fun (ward, surplus, withheld) ->
+    Map.ofList [ "ward", box ward; "surplus", box surplus; "withheld", box withheld ])
+
+let wardChoroplethSource: Binding<Map<string, obj> seq> =
+  Binding.Static(Some(Seq.ofList wardChoroplethRows))
+
+// ─── 8. 2D regional surplus matrix slice for Heatmap ─────────────────────────
 
 type SurplusCell =
   { Month: string
@@ -255,7 +376,7 @@ let surplusMatrixSource: Binding<Map<string, obj> seq> =
 
 [<RequireQualifiedAccess>]
 type AtlasFocus =
-  | AllSix
+  | AllThirteen
   | Single of ChartKind
 
 [<RequireQualifiedAccess>]
@@ -274,23 +395,39 @@ type HeatmapScaleMode =
   | Sequential
   | Diverging
 
+[<RequireQualifiedAccess>]
+type ValueScaleMode =
+  | IncludeZero
+  | FitData
+  | Log10
+
 type AtlasState =
   { Focus: AtlasFocus
     Stacked: bool
+    Orientation: Orientation
     Sort: SortOrder
     Legend: ChartLegendPosition
     XMode: XAxisMode
+    ValueScale: ValueScaleMode
+    Curve: CurveMethod
+    Markers: bool
     DataLabels: ChartDataLabels
-    HeatmapScale: HeatmapScaleMode }
+    HeatmapScale: HeatmapScaleMode
+    Exportable: bool }
 
 let defaultState: AtlasState =
-  { Focus = AtlasFocus.AllSix
+  { Focus = AtlasFocus.AllThirteen
     Stacked = true
+    Orientation = Orientation.Vertical
     Sort = SortOrder.SourceOrder
     Legend = ChartLegendPosition.Right
     XMode = XAxisMode.CategoryOrNumeric
+    ValueScale = ValueScaleMode.IncludeZero
+    Curve = CurveMethod.Linear
+    Markers = false
     DataLabels = ChartDataLabels.Off
-    HeatmapScale = HeatmapScaleMode.Diverging }
+    HeatmapScale = HeatmapScaleMode.Diverging
+    Exportable = false }
 
 let allKinds: ChartKind list =
   [ ChartKind.Bar
@@ -298,6 +435,13 @@ let allKinds: ChartKind list =
     ChartKind.Area
     ChartKind.Scatter
     ChartKind.Pie
+    ChartKind.Donut
+    ChartKind.Histogram
+    ChartKind.BoxPlot
+    ChartKind.RangeBar
+    ChartKind.Treemap
+    ChartKind.Sankey
+    ChartKind.Choropleth
     ChartKind.Heatmap ]
 
 let kindSlug (kind: ChartKind) : string =
@@ -307,6 +451,13 @@ let kindSlug (kind: ChartKind) : string =
   | ChartKind.Area -> "area"
   | ChartKind.Scatter -> "scatter"
   | ChartKind.Pie -> "pie"
+  | ChartKind.Donut -> "donut"
+  | ChartKind.Histogram -> "histogram"
+  | ChartKind.BoxPlot -> "boxplot"
+  | ChartKind.RangeBar -> "rangebar"
+  | ChartKind.Treemap -> "treemap"
+  | ChartKind.Sankey -> "sankey"
+  | ChartKind.Choropleth -> "choropleth"
   | ChartKind.Heatmap -> "heatmap"
 
 let kindLabel (kind: ChartKind) : string =
@@ -316,19 +467,41 @@ let kindLabel (kind: ChartKind) : string =
   | ChartKind.Area -> "Area"
   | ChartKind.Scatter -> "Scatter"
   | ChartKind.Pie -> "Pie"
+  | ChartKind.Donut -> "Donut"
+  | ChartKind.Histogram -> "Histogram"
+  | ChartKind.BoxPlot -> "BoxPlot"
+  | ChartKind.RangeBar -> "RangeBar"
+  | ChartKind.Treemap -> "Treemap"
+  | ChartKind.Sankey -> "Sankey"
+  | ChartKind.Choropleth -> "Choropleth"
   | ChartKind.Heatmap -> "Heatmap"
 
 let kindNote (kind: ChartKind) : string =
   match kind with
-  | ChartKind.Bar -> "Grouped or stacked monthly mix with a 240 GWh reference line and declarative row sort."
+  | ChartKind.Bar ->
+    "Grouped or stacked monthly mix (vertical or horizontal) with a 240 GWh reference line and declarative row sort."
   | ChartKind.Line ->
-    "Multi-series trajectory switching cleanly between categorical months and a continuous ISO-date temporal axis."
+    "Multi-series trajectory with categorical or ISO-date temporal X, linear or monotone-cubic curves, markers, and IncludeZero/FitData/Log10 Y scale."
   | ChartKind.Area ->
-    "Translucent area bands with full-contrast series edges, toggling stacked cumulative supply vs overlaid bands."
+    "Translucent area bands with full-contrast series edges, toggling stacked cumulative supply vs overlaid curves and inline EndsWithSeries labels."
   | ChartKind.Scatter ->
-    "Numeric demand vs output (or dated temporal X) with bubble area encoding installed capacity (MW)."
+    "Numeric demand vs output (or dated temporal X) with bubble area encoding installed capacity (MW) and configurable value-axis scale."
   | ChartKind.Pie ->
     "Single-series polar share over total monthly generation, honouring declarative row sort and legend edge."
+  | ChartKind.Donut ->
+    "Polar share ring with InnerRadius = 0.65 and CentreLabel = 'H1 GWh', writing the formatted total inside the ring."
+  | ChartKind.Histogram ->
+    "Pre-binned continuous hourly wind-output intervals [from, to) via BinEndField = 'to' with a vertical ReferenceLineX goal at 160 MW."
+  | ChartKind.BoxPlot ->
+    "Five-number hourly output summaries (low, q1, median, q3, high) per region with OutlierField = 'outlier' and vertical/horizontal orientation."
+  | ChartKind.RangeBar ->
+    "Turbine and interconnector maintenance windows on a ChartYScale.Temporal span axis, packing multiple spans per asset lane."
+  | ChartKind.Treemap ->
+    "Area-proportional installed-capacity tiles grouped by clean-energy sector via GroupField = 'sector'."
+  | ChartKind.Sankey ->
+    "Directed acyclic energy-balance ribbons from Wind, Solar, and Hydro through Grid Hub to Industry, Homes, and Storage."
+  | ChartKind.Choropleth ->
+    "Six projected regional wards with Highlands island ring, Midlands reservoir hole + WithheldField gate, and Valleys absent-ward outline."
   | ChartKind.Heatmap ->
     "Binned 2D region × month surplus grid: Coast/Mar is absent (null outline), Midlands/May is withheld by gate."
 
@@ -349,12 +522,38 @@ let private dataLabelsOption (labels: ChartDataLabels) : ChartDataLabels option 
   | ChartDataLabels.Off -> None
   | ChartDataLabels.Ends -> Some ChartDataLabels.Ends
 
+let private valueScaleOption (mode: ValueScaleMode) : ChartYScale option =
+  match mode with
+  | ValueScaleMode.IncludeZero -> None
+  | ValueScaleMode.FitData -> Some ChartYScale.FitData
+  | ValueScaleMode.Log10 -> Some ChartYScale.Log10
+
+let private curveOption (curve: CurveMethod) : CurveMethod option =
+  match curve with
+  | CurveMethod.Linear -> None
+  | other -> Some other
+
+let private rampScale (mode: HeatmapScaleMode) : ChartScale =
+  match mode with
+  | HeatmapScaleMode.Sequential -> ChartScale.Sequential(None, None)
+  | HeatmapScaleMode.Diverging -> ChartScale.Diverging(Some 0.0, None, None)
+
 /// Construct a validated, self-contained `Chart` node for `kind` under `state`.
 let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
   let id = "ca-chart-" + kindSlug kind
   let temporal = state.XMode = XAxisMode.Temporal
   let labels = dataLabelsOption state.DataLabels
-  let legend = Some state.Legend
+  let lineLegend = Some state.Legend
+
+  // `EndsWithSeries` is admitted only on single-panel Line/Area charts (FUARAN172);
+  // multi-series/slice kinds fall back to `Right`, and `ChartMarks` kinds omit `LegendPosition`.
+  let nonLineLegend =
+    match state.Legend with
+    | ChartLegendPosition.EndsWithSeries -> Some ChartLegendPosition.Right
+    | other -> Some other
+
+  let yScale = valueScaleOption state.ValueScale
+  let curve = curveOption state.Curve
 
   let spec: ChartSpec<'msg> =
     match kind with
@@ -365,9 +564,11 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           XField = "month"
           YFields = [ "wind"; "solar"; "hydro" ]
           Stacked = state.Stacked
+          Orientation = state.Orientation
           SortBy = sortOption state.Sort
-          LegendPosition = legend
+          LegendPosition = nonLineLegend
           DataLabels = labels
+          Exportable = state.Exportable
           XTitle = Some(TextSource.Literal "Month")
           YTitle = Some(TextSource.Literal "Generation (GWh)")
           Title =
@@ -390,9 +591,13 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           YFields = [ "wind"; "solar"; "hydro" ]
           Stacked = false
           XScale = if temporal then Some ChartXScale.Temporal else None
+          YScale = yScale
+          Curve = curve
+          Markers = state.Markers
           SortBy = if temporal then None else sortOption state.Sort
-          LegendPosition = legend
+          LegendPosition = lineLegend
           DataLabels = labels
+          Exportable = state.Exportable
           XTitle = if temporal then None else Some(TextSource.Literal "Month")
           YTitle = Some(TextSource.Literal "Generation (GWh)")
           Title =
@@ -414,9 +619,12 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           YFields = [ "wind"; "solar"; "hydro" ]
           Stacked = state.Stacked
           XScale = if temporal then Some ChartXScale.Temporal else None
+          Curve = curve
+          Markers = state.Markers
           SortBy = if temporal then None else sortOption state.Sort
-          LegendPosition = legend
+          LegendPosition = lineLegend
           DataLabels = labels
+          Exportable = state.Exportable
           XTitle = if temporal then None else Some(TextSource.Literal "Month")
           YTitle = Some(TextSource.Literal "Generation (GWh)")
           Title =
@@ -438,10 +646,12 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           YFields = [ "wind"; "solar" ]
           Stacked = false
           XScale = if temporal then Some ChartXScale.Temporal else None
+          YScale = yScale
           SizeField = Some "capacity"
           SortBy = None
-          LegendPosition = legend
+          LegendPosition = nonLineLegend
           DataLabels = None
+          Exportable = state.Exportable
           XTitle =
             if temporal then
               None
@@ -468,16 +678,120 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           Stacked = false
           XScale = None
           SortBy = sortOption state.Sort
-          LegendPosition = legend
+          LegendPosition = nonLineLegend
           DataLabels = None
+          Exportable = state.Exportable
           Title = Some(TextSource.Literal "Pie · Half-Year Output Share")
           Subtitle = Some(TextSource.Literal "Total clean generation by month (GWh)") }
 
+    | ChartKind.Donut ->
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.Donut
+          Source = telemetrySource
+          XField = "month"
+          YFields = [ "total" ]
+          InnerRadius = Some 0.65
+          CentreLabel = Some(TextSource.Literal "H1 GWh")
+          SortBy = sortOption state.Sort
+          LegendPosition = nonLineLegend
+          DataLabels = labels
+          Exportable = state.Exportable
+          Title = Some(TextSource.Literal "Donut · Half-Year Output Ring")
+          Subtitle = Some(TextSource.Literal "InnerRadius 0.65 with formatted total in the ring") }
+
+    | ChartKind.Histogram ->
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.Histogram
+          Source = windHistogramSource
+          XField = "from"
+          BinEndField = Some "to"
+          YFields = [ "hours" ]
+          LegendPosition = nonLineLegend
+          DataLabels = labels
+          Exportable = state.Exportable
+          XTitle = Some(TextSource.Literal "Hourly wind output bin (MW)")
+          YTitle = Some(TextSource.Literal "Hours in H1")
+          Title = Some(TextSource.Literal "Histogram · Wind Output Distribution")
+          Subtitle = Some(TextSource.Literal "Equal-width [from, to) MW bins with 160 MW firm goal")
+          Annotations = Some [ ChartAnnotation.ReferenceLineX(160.0, Some(TextSource.Literal "Goal")) ] }
+
+    | ChartKind.BoxPlot ->
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.BoxPlot
+          Source = regionalBoxPlotSource
+          XField = "region"
+          YFields = [ "low"; "q1"; "median"; "q3"; "high" ]
+          OutlierField = Some "outlier"
+          Orientation = state.Orientation
+          YScale = yScale
+          Exportable = state.Exportable
+          XTitle = Some(TextSource.Literal "Region")
+          YTitle = Some(TextSource.Literal "Hourly output (MW)")
+          Title = Some(TextSource.Literal "BoxPlot · Regional Output Spread")
+          Subtitle = Some(TextSource.Literal "Five-number quartiles per region plus storm-peak outliers") }
+
+    | ChartKind.RangeBar ->
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.RangeBar
+          Source = maintenanceRangeSource
+          XField = "asset"
+          YFields = [ "start"; "finish" ]
+          YScale = Some ChartYScale.Temporal
+          Orientation = state.Orientation
+          Exportable = state.Exportable
+          XTitle = Some(TextSource.Literal "Grid asset")
+          YTitle = Some(TextSource.Literal "Outage window (2026)")
+          Title = Some(TextSource.Literal "RangeBar · Maintenance Windows")
+          Subtitle = Some(TextSource.Literal "Temporal spans per asset lane (North Array carries two windows)") }
+
+    | ChartKind.Treemap ->
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.Treemap
+          Source = capacityTreemapSource
+          XField = "plant"
+          YFields = [ "mw" ]
+          GroupField = Some "sector"
+          DataLabels = labels
+          Exportable = state.Exportable
+          Title = Some(TextSource.Literal "Treemap · Installed Clean Capacity")
+          Subtitle = Some(TextSource.Literal "Area-proportional MW tiles grouped by sector") }
+
+    | ChartKind.Sankey ->
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.Sankey
+          Source = energySankeySource
+          XField = "from"
+          YFields = [ "to"; "gwh" ]
+          DataLabels = labels
+          Exportable = state.Exportable
+          Title = Some(TextSource.Literal "Sankey · Clean-Grid Energy Flows")
+          Subtitle = Some(TextSource.Literal "Acyclic H1 GWh balance from sources through Grid Hub to demand") }
+
+    | ChartKind.Choropleth ->
+      let scale = rampScale state.HeatmapScale
+
+      { Defaults.chart<'msg> with
+          Kind = ChartKind.Choropleth
+          Source = wardChoroplethSource
+          XField = "ward"
+          YFields = [ "surplus" ]
+          Regions = wardRegions
+          Scale = Some scale
+          WithheldField = Some "withheld"
+          DataLabels = labels
+          Exportable = state.Exportable
+          Title =
+            Some(
+              TextSource.Literal(
+                match state.HeatmapScale with
+                | HeatmapScaleMode.Sequential -> "Choropleth · Ward Surplus Map (Sequential)"
+                | HeatmapScaleMode.Diverging -> "Choropleth · Ward Surplus Map (Diverging)"
+              )
+            )
+          Subtitle = Some(TextSource.Literal "Highlands island ring; Midlands lake hole & withheld; Valleys absent") }
+
     | ChartKind.Heatmap ->
-      let scale =
-        match state.HeatmapScale with
-        | HeatmapScaleMode.Sequential -> ChartScale.Sequential(None, None)
-        | HeatmapScaleMode.Diverging -> ChartScale.Diverging(Some 0.0, None, None)
+      let scale = rampScale state.HeatmapScale
 
       { Defaults.chart<'msg> with
           Kind = ChartKind.Heatmap
@@ -489,8 +803,9 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           SortBy = None
           Scale = Some scale
           WithheldField = Some "withheld"
-          LegendPosition = legend
+          LegendPosition = nonLineLegend
           DataLabels = labels
+          Exportable = state.Exportable
           XTitle = Some(TextSource.Literal "Month")
           YTitle = Some(TextSource.Literal "Region")
           Title =
@@ -504,6 +819,54 @@ let buildChartNode (state: AtlasState) (kind: ChartKind) : Node<'msg> =
           Subtitle = Some(TextSource.Literal "Coast/Mar absent (null); Midlands/May withheld by gate") }
 
   Fuaran.chart id spec
+
+// ─── Layout diagnostics measurement (Charts.tryLowerWithDiagnostics) ─────────
+
+type KindDiagnosticsSummary =
+  { Kind: ChartKind
+    PlotAreaFraction: float
+    XLabelRung: string
+    LegendPlacement: string
+    Compromises: int
+    FindingCodes: string list }
+
+let private placementText (pos: ChartLegendPosition) : string =
+  match pos with
+  | ChartLegendPosition.Right -> "Right"
+  | ChartLegendPosition.Top -> "Top"
+  | ChartLegendPosition.Bottom -> "Bottom"
+  | ChartLegendPosition.None -> "None"
+  | ChartLegendPosition.EndsWithSeries -> "EndsWithSeries"
+
+let measureDiagnostics (state: AtlasState) (kind: ChartKind) : Result<KindDiagnosticsSummary, string> =
+  let node: Node<obj> = buildChartNode state kind
+
+  match node.Kind with
+  | NodeKind.Chart spec ->
+    match fst (BindingResolver.resolveRowsWithFields BindingResolver.empty spec.Source) with
+    | BindingResolver.Resolved rows ->
+      match
+        Charts.tryLowerWithDiagnostics Charts.ChartLimits.defaults Charts.ChartStyle.defaults spec (Seq.toList rows)
+      with
+      | Ok(_, diag) ->
+        let compromises =
+          diag.TruncatedCategoryLabels
+          + diag.TruncatedTickLabels
+          + diag.TruncatedLegendLabels
+          + diag.SuppressedDataLabels
+          + diag.SuppressedAnnotationLabels
+          + diag.HiddenLegendEntries
+
+        Ok
+          { Kind = kind
+            PlotAreaFraction = diag.PlotAreaFraction
+            XLabelRung = diag.XLabelRung
+            LegendPlacement = placementText diag.LegendPlacement
+            Compromises = compromises
+            FindingCodes = diag.Findings |> List.map _.Code }
+      | Error refusal -> Error(Charts.describeRefusal refusal)
+    | _ -> Error "source not resolved"
+  | _ -> Error "not a Chart node"
 
 // ─── Pure Fuaran.UI layout helpers ───────────────────────────────────────────
 
@@ -565,7 +928,7 @@ let private uiTable (id: string) (headers: string list) (rows: string list list)
         Headers = headers |> List.map TextSource.Literal
         Rows = rows |> List.map (List.map TextSource.Literal) }
 
-/// Build either the full 2-column 6-chart atlas grid or a single focused chart card.
+/// Build either the responsive 13-chart atlas grid or a single focused chart card.
 let buildAtlasTree (state: AtlasState) : Node<'msg> =
   let cardFor (kind: ChartKind) =
     let slug = kindSlug kind
@@ -576,11 +939,11 @@ let buildAtlasTree (state: AtlasState) : Node<'msg> =
       [ buildChartNode state kind; Fuaran.text ("ca-note-" + slug) (kindNote kind) ]
 
   match state.Focus with
-  | AtlasFocus.AllSix ->
+  | AtlasFocus.AllThirteen ->
     Fuaran.box
       "ca-atlas-grid"
       { Defaults.box<'msg> with
-          Layout = LayoutMode.Grid(2, None, Some 16)
+          Layout = LayoutMode.Grid(2, Some "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", Some 16)
           Role = BoxRole.Group
           Children = allKinds |> List.map cardFor }
   | AtlasFocus.Single kind -> cardFor kind
@@ -591,11 +954,16 @@ let buildAtlasTree (state: AtlasState) : Node<'msg> =
 type private Msg =
   | SetFocus of AtlasFocus
   | SetStacked of bool
+  | SetOrientation of Orientation
   | SetSort of SortOrder
   | SetXMode of XAxisMode
+  | SetValueScale of ValueScaleMode
+  | SetCurve of CurveMethod
+  | SetMarkers of bool
   | SetLegend of ChartLegendPosition
   | SetDataLabels of ChartDataLabels
   | SetHeatmapScale of HeatmapScaleMode
+  | SetExportable of bool
   | Reset
 
 let private paletteFindings: Palette.PaletteFinding list =
@@ -610,7 +978,11 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
     controlGroup
       "ca-focus-row"
       "Focus"
-      (uiButton "ca-focus-all" "Show all six" (state.Focus = AtlasFocus.AllSix) (Msg.SetFocus AtlasFocus.AllSix)
+      (uiButton
+        "ca-focus-all"
+        "All 13 kinds"
+        (state.Focus = AtlasFocus.AllThirteen)
+        (Msg.SetFocus AtlasFocus.AllThirteen)
        :: (allKinds
            |> List.map (fun k ->
              uiButton
@@ -628,6 +1000,19 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
           "Bar / Area"
           [ uiButton "ca-stack-on" "Stacked" state.Stacked (Msg.SetStacked true)
             uiButton "ca-stack-off" "Unstacked" (not state.Stacked) (Msg.SetStacked false) ]
+        controlGroup
+          "ca-orient-group"
+          "Orientation"
+          [ uiButton
+              "ca-orient-v"
+              "Vertical"
+              (state.Orientation = Orientation.Vertical)
+              (Msg.SetOrientation Orientation.Vertical)
+            uiButton
+              "ca-orient-h"
+              "Horizontal"
+              (state.Orientation = Orientation.Horizontal)
+              (Msg.SetOrientation Orientation.Horizontal) ]
         controlGroup
           "ca-sort-group"
           "Sort"
@@ -648,6 +1033,39 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
               (state.XMode = XAxisMode.Temporal)
               (Msg.SetXMode XAxisMode.Temporal) ] ]
 
+  let scaleAndCurveRow =
+    uiRow
+      "ca-scale-curve-row"
+      14
+      [ controlGroup
+          "ca-yscale-group"
+          "Y scale (Line / Scatter / BoxPlot)"
+          [ uiButton
+              "ca-y-zero"
+              "IncludeZero"
+              (state.ValueScale = ValueScaleMode.IncludeZero)
+              (Msg.SetValueScale ValueScaleMode.IncludeZero)
+            uiButton
+              "ca-y-fit"
+              "FitData"
+              (state.ValueScale = ValueScaleMode.FitData)
+              (Msg.SetValueScale ValueScaleMode.FitData)
+            uiButton
+              "ca-y-log"
+              "Log10"
+              (state.ValueScale = ValueScaleMode.Log10)
+              (Msg.SetValueScale ValueScaleMode.Log10) ]
+        controlGroup
+          "ca-curve-group"
+          "Line / Area curve"
+          [ uiButton "ca-curve-lin" "Linear" (state.Curve = CurveMethod.Linear) (Msg.SetCurve CurveMethod.Linear)
+            uiButton
+              "ca-curve-cubic"
+              "MonotoneCubic"
+              (state.Curve = CurveMethod.MonotoneCubic)
+              (Msg.SetCurve CurveMethod.MonotoneCubic)
+            uiButton "ca-markers" "Markers" state.Markers (Msg.SetMarkers(not state.Markers)) ] ]
+
   let chromeRow =
     uiRow
       "ca-chrome-row"
@@ -667,6 +1085,11 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
               (state.Legend = ChartLegendPosition.Bottom)
               (Msg.SetLegend ChartLegendPosition.Bottom)
             uiButton
+              "ca-leg-ends"
+              "EndsWithSeries"
+              (state.Legend = ChartLegendPosition.EndsWithSeries)
+              (Msg.SetLegend ChartLegendPosition.EndsWithSeries)
+            uiButton
               "ca-leg-none"
               "None"
               (state.Legend = ChartLegendPosition.None)
@@ -682,7 +1105,7 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
               (Msg.SetDataLabels ChartDataLabels.Ends) ]
         controlGroup
           "ca-ramp-group"
-          "Heatmap scale"
+          "Map / Heatmap ramp"
           [ uiButton
               "ca-ramp-div"
               "Diverging (0)"
@@ -693,6 +1116,10 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
               "Sequential"
               (state.HeatmapScale = HeatmapScaleMode.Sequential)
               (Msg.SetHeatmapScale HeatmapScaleMode.Sequential) ]
+        controlGroup
+          "ca-export-group"
+          "Export"
+          [ uiButton "ca-export-toggle" "CSV / SVG menu" state.Exportable (Msg.SetExportable(not state.Exportable)) ]
         Fuaran.tertiaryButton
           "ca-reset"
           { Defaults.button<Msg> with
@@ -707,77 +1134,46 @@ let private controlsTree (state: AtlasState) : Node<Msg> =
               Heading = Some(TextSource.Literal "Temporal X scale orders by date")
               Body =
                 TextSource.Literal
-                  "On Line and Area, switching to Temporal binds the DateType column and clears SortBy automatically (Bar and Pie stay categorical and keep the active sort)." }
+                  "On Line and Area, switching to Temporal binds the DateType column and clears SortBy automatically (Bar, Pie, and Donut stay categorical and keep the active sort)." }
         |> Node.withTone ToneVariant.Info ]
     else
       []
 
-  uiStack "ca-controls-root" 10 ([ focusRow; encodingRow; chromeRow ] @ temporalNote)
+  uiStack "ca-controls-root" 10 ([ focusRow; encodingRow; scaleAndCurveRow; chromeRow ] @ temporalNote)
 
-let private capabilityTable (state: AtlasState) : Node<Msg> =
-  let temporal = state.XMode = XAxisMode.Temporal
-
-  let sortText =
-    match state.Sort with
-    | SortOrder.SourceOrder -> "Source order"
-    | SortOrder.TotalDesc -> "total desc"
-    | SortOrder.TotalAsc -> "total asc"
-
-  let legendText =
-    match state.Legend with
-    | ChartLegendPosition.Right -> "Right column"
-    | ChartLegendPosition.Top -> "Top band"
-    | ChartLegendPosition.Bottom -> "Bottom band"
-    | ChartLegendPosition.None -> "Hidden"
+let private diagnosticsTable (state: AtlasState) : Node<Msg> =
+  let visibleKinds =
+    match state.Focus with
+    | AtlasFocus.AllThirteen -> allKinds
+    | AtlasFocus.Single k -> [ k ]
 
   let rows =
-    [ [ "Bar"
-        "month (category)"
-        "wind, solar, hydro"
-        (if state.Stacked then "Stacked" else "Grouped")
-        sortText
-        "ReferenceLine @ 240; " + legendText ]
-      [ "Line"
-        (if temporal then "date (Temporal)" else "month (category)")
-        "wind, solar, hydro"
-        "Unstacked"
-        (if temporal then "Date order" else sortText)
-        legendText ]
-      [ "Area"
-        (if temporal then "date (Temporal)" else "month (category)")
-        "wind, solar, hydro"
-        (if state.Stacked then "Stacked" else "Overlaid")
-        (if temporal then "Date order" else sortText)
-        legendText ]
-      [ "Scatter"
-        (if temporal then "date (Temporal)" else "demand (numeric)")
-        "wind, solar"
-        "Unstacked"
-        "Continuous X"
-        "SizeField = capacity; " + legendText ]
-      [ "Pie"
-        "month (polar slices)"
-        "total (single series)"
-        "Unstacked"
-        sortText
-        legendText ]
-      [ "Heatmap"
-        "month × region (2D grid)"
-        "region, surplus"
-        "Binned ramp"
-        "Grid order"
-        (match state.HeatmapScale with
-         | HeatmapScaleMode.Diverging -> "Diverging (mid 0); null + withheld"
-         | HeatmapScaleMode.Sequential -> "Sequential; null + withheld") ] ]
+    visibleKinds
+    |> List.map (fun k ->
+      match measureDiagnostics state k with
+      | Ok d ->
+        let findingsText =
+          if List.isEmpty d.FindingCodes then
+            "0 findings (clean)"
+          else
+            String.concat ", " d.FindingCodes
+
+        [ kindLabel k
+          sprintf "%.1f%%" (d.PlotAreaFraction * 100.0)
+          d.XLabelRung
+          d.LegendPlacement
+          string d.Compromises
+          findingsText ]
+      | Error err -> [ kindLabel k; "–"; "–"; "–"; "–"; "Refused: " + err ])
 
   uiTable
-    "ca-capability-table"
+    "ca-diagnostics-table"
     [ "ChartKind"
-      "X axis"
-      "Y fields"
-      "Stacking"
-      "Row order"
-      "Active channels" ]
+      "Plot share"
+      "X-label rung"
+      "Legend placed"
+      "Cut / hidden"
+      "Legibility findings" ]
     rows
 
 let private harmonyTree () : Node<Msg> =
@@ -801,7 +1197,7 @@ let private harmonyTree () : Node<Msg> =
         uiFact "ca-fact-series" "Categorical series" (sprintf "%d CVD-validated hex slots" style.Palette.Length) true
         uiFact
           "ca-fact-ramps"
-          "Heatmap ramps"
+          "Colour ramps"
           (sprintf "%d sequential · %d diverging bins" style.SequentialRamp.Length style.DivergingRamp.Length)
           false
         uiFact "ca-fact-chrome" "Chrome ink" (sprintf "%s (surface-relative light & dark)" style.Ink) false ]
@@ -831,11 +1227,16 @@ let private update (msg: Msg) (state: AtlasState) : AtlasState * Step<Msg, NoEff
   match msg with
   | Msg.SetFocus focus -> { state with Focus = focus }, []
   | Msg.SetStacked stacked -> { state with Stacked = stacked }, []
+  | Msg.SetOrientation o -> { state with Orientation = o }, []
   | Msg.SetSort sort -> { state with Sort = sort }, []
   | Msg.SetXMode mode -> { state with XMode = mode }, []
+  | Msg.SetValueScale vs -> { state with ValueScale = vs }, []
+  | Msg.SetCurve c -> { state with Curve = c }, []
+  | Msg.SetMarkers m -> { state with Markers = m }, []
   | Msg.SetLegend legend -> { state with Legend = legend }, []
   | Msg.SetDataLabels labels -> { state with DataLabels = labels }, []
   | Msg.SetHeatmapScale scale -> { state with HeatmapScale = scale }, []
+  | Msg.SetExportable ex -> { state with Exportable = ex }, []
   | Msg.Reset -> defaultState, []
 
 let private pageView (state: AtlasState) : Node<Msg> =
@@ -843,17 +1244,15 @@ let private pageView (state: AtlasState) : Node<Msg> =
 
   let wireTargetNode, wireLabel =
     match state.Focus with
-    | AtlasFocus.AllSix -> atlasNode, "Canonical wire JSON — all six Chart nodes with embedded typed tables"
+    | AtlasFocus.AllThirteen -> atlasNode, "Canonical wire JSON — all thirteen Chart nodes with embedded data"
     | AtlasFocus.Single kind ->
       buildChartNode state kind,
-      sprintf "Canonical wire JSON — focused %s ChartSpec with embedded typed table" (kindLabel kind)
+      sprintf "Canonical wire JSON — focused %s ChartSpec with embedded data" (kindLabel kind)
 
   Exhibit.shellTree
     "chart-atlas"
     "The Chart Atlas"
-    "Six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — driven by one shared clean-grid telemetry dataset with zero third-party charting libraries. Switch focus, stacking, declarative sort order, temporal ISO-date scales, legend edges, data labels (a stacked bar's totals, a line's or an area's end values, a heatmap's cells), and heatmap ramps while inspecting the compact canonical wire behind every figure."
-    // The controls are a full-width band over the atlas, so the six charts keep
-    // the whole width of the page; the matrix and the gates read beside each other below.
+    "All thirteen pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, Donut, Histogram, BoxPlot, RangeBar, Treemap, Sankey, Choropleth, and Heatmap — driven by clean-grid datasets with zero third-party charting libraries. Switch focus, stacking, orientation, declarative sort order, temporal ISO-date scales, FitData/Log10 value axes, monotone-cubic curves, inline EndsWithSeries labels, CSV/SVG export, and Choropleth/Heatmap ramps while inspecting live ChartLayoutDiagnostics and the compact canonical wire behind every figure."
     [ ExhibitPatterns.region
         "ca-controls-panel"
         "Declarative chart controls"
@@ -864,33 +1263,33 @@ let private pageView (state: AtlasState) : Node<Msg> =
         (ExhibitPatterns.region
           "ca-atlas-panel"
           (match state.Focus with
-           | AtlasFocus.AllSix -> "All six pure-SVG ChartKinds over one shared dataset"
+           | AtlasFocus.AllThirteen -> "All thirteen pure-SVG ChartKinds over clean-grid datasets"
            | AtlasFocus.Single kind -> sprintf "Focused view — %s chart" (kindLabel kind))
-          "Each chart binds the embedded Fuaran.Core.Table directly on the wire, lowers deterministically to a DrawingSpec, and renders as inline SVG."
+          "Each chart carries its data on the wire, lowers deterministically to a DrawingSpec, and renders as inline SVG with accessible data tables."
           [ atlasNode ])
         [ ExhibitPatterns.region
-            "ca-matrix-panel"
-            "Active ChartSpec channel matrix"
-            "How the current toggles map onto each ChartKind while satisfying every PreEmitValidate rule."
-            [ capabilityTable state ]
+            "ca-diagnostics-panel"
+            "Live ChartLayoutDiagnostics inspector"
+            "Measured in one pass by Charts.tryLowerWithDiagnostics: plot-area share, X-label tilt rung, resolved legend placement, and any legibility findings."
+            [ diagnosticsTable state ]
           ExhibitPatterns.region
             "ca-harmony-panel"
             "Theme-token colour harmony & ramp gates"
-            "Series colours and heatmap ramps are literal hex validated at install by Fuaran.UI.ChartPalette, while axes, gridlines, and labels ink from currentColor."
+            "Series colours and Choropleth/Heatmap ramps are literal hex validated at install by Fuaran.UI.ChartPalette, while axes, gridlines, and labels ink from currentColor."
             [ harmonyTree () ] ]
       Exhibit.wireDrawerTree "ca-wire" wireLabel (CJson.encodeNode wireTargetNode) ]
     [ Exhibit.Claim.Verified
-        "All six ChartKind variants (Bar, Line, Area, Scatter, Pie, Heatmap) lower through Fuaran.UI.Charts and render as inline SVG via Fuaran.UI.Renderer with zero third-party charting libraries and zero network egress."
+        "All thirteen ChartKind variants (Bar, Line, Area, Scatter, Pie, Donut, Histogram, BoxPlot, RangeBar, Treemap, Sankey, Choropleth, and Heatmap) lower through Fuaran.UI.Charts and render as inline SVG via Fuaran.UI.Renderer with zero third-party charting libraries and zero network egress."
       Exhibit.Claim.Verified
-        "The H1 telemetry table (carrying a typed DateType column) rides the wire inside Binding.Transform, and the 2D regional surplus matrix rides as canonical Binding.Static rows with an omitted absent cell (Coast/Mar) and a boolean WithheldField gate (Midlands/May); all six charts pass PreEmitValidate.validate cleanly."
+        "Both Heatmap (Coast/Mar absent, Midlands/May withheld) and Choropleth (Highlands island ring, Midlands lake hole + WithheldField gate, Valleys absent ward) strip withheld values before scale binning so sentinel numbers never reach the SVG or colour key."
       Exhibit.Claim.Verified
-        "Every control button, badge, fact readout, capability table, and chart card on this page is rendered as a typed Fuaran.UI node — toggling stacking, sort order, temporal X scale, legend placement, endpoint data labels, and heatmap scale rewrites the declarative ChartSpec values."
+        "Charts.tryLowerWithDiagnostics measures every visible chart's plot-area fraction, X-label rung, legend placement, and legibility findings live from the exact lowering pass that produced the SVG."
       Exhibit.Claim.Verified
-        "Theme-token colour harmony is measured live by Fuaran.UI.ChartPalette.validate (OKLCH lightness band, chroma floor, and protan/deutan ΔE across light and dark surfaces) and ChartStyle.rampFindings (OKLab step separation and AA label contrast on both heatmap ramps)."
+        "Theme-token colour harmony is measured live by Fuaran.UI.ChartPalette.validate (OKLCH lightness band, chroma floor, and protan/deutan ΔE across light and dark surfaces) and ChartStyle.rampFindings (OKLab step separation and AA label contrast on both ramps)."
       Exhibit.Claim.Limit
         "Charts here render with the corpus-pinned ChartStyle.defaults rather than installing a custom runtime brand palette; live theme-palette installation and refusal diagnostics are demonstrated in Bring Your Own Tokens."
       Exhibit.Claim.Limit
-        "Cross-filtering clicks between charts are not wired in this atlas; declarative chart-to-chart selection filtering is demonstrated in Linked Brushing." ]
+        "Interactive chart handles and viewport/brush zooming have dedicated exhibits in Visualisation (Draggable Chart Handles and Zoom, Brush & High-Density Canvas)." ]
 
 let private componentSpec: Component<string, AtlasState, Msg, NoEffect, NoResource, TreeView<Msg>> =
   Component.plain init update (fun _ -> Map.empty) (fun state -> TreeView.ofTree (pageView state))

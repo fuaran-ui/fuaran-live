@@ -111,7 +111,8 @@ let private response (m: CurveMethod) (column: string) : ColExpr =
 
 let private parameters: TransformParam list =
   [ { Name = ResponseKey
-      From = responseValue } ]
+      From = responseValue
+      Field = None } ]
 
 /// Each bed scored: its yield a square metre read off the curve, times its area.
 let scoring (m: CurveMethod) : Transform list =

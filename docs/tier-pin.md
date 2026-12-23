@@ -506,6 +506,25 @@ the contract compiled against did not move at the switch.
   nuspecs keep `Fuaran.Core.*` at `0.48.0` and `Fuaran.Program.Runtime` at
   `0.20.0`, and declare `Fuaran.Compute.*` at `0.54.0` with the mathematics at
   `0.55.0`, which is what the showcase already pinned.
+- **v0.125.0** (2026-12-23, Phase 3131) — crosses `0.123.0`, `0.124.0` and
+  `0.125.0` together with the `@fuaran-ui/*` v0.38.0 npm family (`renderer`
+  0.33.1, `charts` 0.18.1, `ops` 0.35.3, `schema` 0.32.0, `ui` 0.30.3,
+  `op-stream` 0.12.6, `ai-tools` 0.14.7) and `fuaran-ui` 0.15.1 on PyPI. Taken
+  for the charting wave (Phases 2768, 2843, 3124–3131, 3232, 3255): seven new
+  `ChartKind`s (`Donut`, `Histogram`, `BoxPlot`, `RangeBar`, `Treemap`,
+  `Sankey`, `Choropleth`), `ChartSpec.Series` composed multi-series / dual-axis /
+  normalized stacks / forecast roles, `ChartXScale.Instant` and `ChartYScale`
+  (`IncludeZero`, `FitData`, `Log10`, `SymLog`, `Temporal`, `Instant`),
+  `ChartLegendPosition.EndsWithSeries`, `ChartSpec.Handles` direct manipulation,
+  `ViewportStateKey` / `BrushStateKey` / `ShowNavigator`, `TransformParam.Field`,
+  `Transform.Lttb` / `EnvelopeBin`, `<canvas>` high-density mark rendering, the
+  declarative `Select` `Action.SetState` resolution in Run mode, and the new
+  Fable-source-packed `Fuaran.UI.Charts3D` package. Every full-literal
+  `TransformParam` construction gains `Field = None`, `app/Projection.fs` learns
+  the widened chart, drawing-scale and transform-parameter contracts across all
+  three conformance arms, and the `0.125.0` nuspecs raise `FuaranComputeVersion`
+  `0.54.0 → 0.55.0` and `FuaranComputeMathVersion` `0.55.0 → 0.57.0` while
+  holding `Fuaran.Core.*` at `0.48.0` and `Fuaran.Program.Runtime` at `0.20.0`.
 
 ## The package pins — the same release, by package
 
@@ -732,6 +751,18 @@ restore-graph suite, so a raise is one act with both costs: the source migration
   and the registry-evidence block move in lockstep. No source change: the first
   compile after the raise again skipped on cached options, and a `--noCache`
   compile of both projects was clean.
+- **0.122.0 → 0.125.0** (Phase 3131) — moves `FuaranUIVersion` to `0.125.0`,
+  `FuaranComputeVersion` `0.54.0 → 0.55.0`, and `FuaranComputeMathVersion`
+  `0.55.0 → 0.57.0` to match the `0.125.0` nuspecs (`FuaranCoreVersion` `0.48.0`,
+  `FuaranProgramVersion` `0.20.0`, `FuaranMvuVersion` `0.5.1` and
+  `FuaranComputeGeometricAlgebraVersion` `0.55.0` hold). Adds `Fuaran.UI.Charts3D`
+  (`FuaranUIVersion`) to `app/showcase/Showcase.fsproj` and `ALLOWED_PACKAGE_IDS`.
+  Moves `@fuaran-ui/*` to v0.38.0 (`renderer` `^0.33.1`, `charts` `^0.18.1`,
+  `ops` `^0.35.3`, `schema` `^0.32.0`, `ui` `^0.30.3`, `op-stream` `^0.12.6`,
+  `ai-tools` `^0.14.7`) and the CI Python conformance pin to `fuaran-ui==0.15.1`.
+  The four playground workflow `ref:`s, `scripts/fable-app.mjs`,
+  `test/tierOutput.ts`, `test/byokWire.test.ts` and the registry-evidence block
+  move in lockstep.
 - **The ceiling that twice held the family back is gone.** Before the loop's
   0.6.0 split, the tier widened a member of `Action` and the loop — a separate
   producer — still constructed the narrower form in its own Fable-packed

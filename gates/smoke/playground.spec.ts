@@ -469,7 +469,7 @@ test('Run mode runs the emission: one interaction steps it, Inspect returns', as
   expect(errors).toEqual([]);
 });
 
-test('Run mode: the Sales explorer Region select does not yet take a pick', async ({ page }) => {
+test('Run mode: the Sales explorer Region select takes a pick', async ({ page }) => {
   const errors = watch(page);
   await page.goto('/index.html');
   await loadExample(page, 'Sales explorer');
@@ -480,17 +480,9 @@ test('Run mode: the Sales explorer Region select does not yet take a pick', asyn
   await expect(region).toHaveValue('All');
   await region.selectOption('North');
   await expect(pane).toContainText('1 · change on ex-explorer-region');
-  // FINDING (awaiting Fuaran.UI 0.125.0 pin raise): Run mode forwards the Select
-  // `change` event with its chosen value, and `0.122.0` keeps `Select.Value` as a
-  // State binding (`UiWitness.resolveOwnFields`), but `0.122.0`'s
-  // `Validation.resolveAction` (in `Fuaran.UI.ServerDriven`) still returns `None`
-  // when `OnChange` is absent — so `Program.handleEvent` no-ops, the store stays
-  // empty, and `ex-explorer-total` stays at `176800.00`. Once `fuaran-live` pins
-  // `Fuaran.UI` `0.125.0` (which resolves a declarative State-bound `Select` to
-  // `Action.SetState`), these two lines redden: flip them to `'North'` and
-  // `'54050.00'` (not `'176800.00'`) and drop "does not yet" from the test name.
-  await expect(region).toHaveValue('All');
-  await expect(pane).toContainText('176800.00');
+  await expect(region).toHaveValue('North');
+  await expect(pane).not.toContainText('176800.00');
+  await expect(pane).toContainText('54050.00');
   expect(errors).toEqual([]);
 });
 

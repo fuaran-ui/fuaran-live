@@ -208,7 +208,12 @@ let private total (id: string) (side: ScenarioSide) : Result<Node<obj>, string> 
             Binding.Transform(
               TransformSource.Data source,
               pipeline,
-              Some [ for name, from in side.Parameters -> ({ Name = name; From = from }: TransformParam) ]
+              Some
+                [ for name, from in side.Parameters ->
+                    ({ Name = name
+                       From = from
+                       Field = None }
+                    : TransformParam) ]
             )
           Format = gbp })
 

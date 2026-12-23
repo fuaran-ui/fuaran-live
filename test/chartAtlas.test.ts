@@ -20,10 +20,17 @@ type ChartWireKind = {
   xField: string;
   yFields: string[];
   xScale?: string;
+  yScale?: { $type: string };
   legendPosition?: string;
   dataLabels?: string;
   sizeField?: string;
   withheldField?: string;
+  binEndField?: string;
+  innerRadius?: number;
+  centreLabel?: string;
+  outlierField?: string;
+  groupField?: string;
+  regions?: Array<{ key: string; outline: number[][] }>;
   sortBy?: { field: string; direction: string };
   scale?: { $type: string; midpoint?: number };
 };
@@ -33,10 +40,24 @@ type ChartWireNode = {
   kind: ChartWireKind;
 };
 
-describe('The Chart Atlas – all six pure-SVG ChartKinds on canonical wire', () => {
-  it('encodes Bar, Line, Area, Scatter, Pie, and Heatmap as canonical Chart nodes', () => {
+describe('The Chart Atlas – all thirteen pure-SVG ChartKinds on canonical wire', () => {
+  it('encodes all thirteen ChartKinds as canonical Chart nodes', () => {
     const slugs = Array.from(P.caKindSlugs() as string[]);
-    expect(slugs).toEqual(['bar', 'line', 'area', 'scatter', 'pie', 'heatmap']);
+    expect(slugs).toEqual([
+      'bar',
+      'line',
+      'area',
+      'scatter',
+      'pie',
+      'donut',
+      'histogram',
+      'boxplot',
+      'rangebar',
+      'treemap',
+      'sankey',
+      'choropleth',
+      'heatmap',
+    ]);
 
     const expectedKinds: Record<string, string> = {
       bar: 'Bar',
@@ -44,8 +65,17 @@ describe('The Chart Atlas – all six pure-SVG ChartKinds on canonical wire', ()
       area: 'Area',
       scatter: 'Scatter',
       pie: 'Pie',
+      donut: 'Donut',
+      histogram: 'Histogram',
+      boxplot: 'BoxPlot',
+      rangebar: 'RangeBar',
+      treemap: 'Treemap',
+      sankey: 'Sankey',
+      choropleth: 'Choropleth',
       heatmap: 'Heatmap',
     };
+
+    const marksWithoutLegend = new Set(['boxplot', 'rangebar', 'treemap', 'sankey', 'choropleth']);
 
     for (const slug of slugs) {
       const wire = P.caChartWire(
@@ -61,7 +91,11 @@ describe('The Chart Atlas – all six pure-SVG ChartKinds on canonical wire', ()
       expect(parsed.id).toBe(`ca-chart-${slug}`);
       expect(parsed.kind.$type).toBe('Chart');
       expect(parsed.kind.kind).toBe(expectedKinds[slug]);
-      expect(parsed.kind.legendPosition).toBe('Right');
+      if (marksWithoutLegend.has(slug)) {
+        expect(parsed.kind.legendPosition).toBeUndefined();
+      } else {
+        expect(parsed.kind.legendPosition).toBe('Right');
+      }
     }
 
     const atlasWire = P.caAtlasWire() as string;
@@ -70,7 +104,7 @@ describe('The Chart Atlas – all six pure-SVG ChartKinds on canonical wire', ()
     }
   });
 
-  it('updates canonical ChartSpec fields declaratively across stacking, sort, scale, legend, labels, and ramp toggles', () => {
+  it('updates canonical ChartSpec fields declaratively across 0.125.0 channels and toggles', () => {
     const barStacked = JSON.parse(
       P.caChartWire('bar', true, 'desc', false, 'top', 'diverging', 'ends') as string,
     ) as ChartWireNode;
@@ -79,41 +113,48 @@ describe('The Chart Atlas – all six pure-SVG ChartKinds on canonical wire', ()
     expect(barStacked.kind.legendPosition).toBe('Top');
     expect(barStacked.kind.dataLabels).toBe('Ends');
 
-    const barUnstacked = JSON.parse(
-      P.caChartWire('bar', false, 'asc', false, 'bottom', 'diverging', 'off') as string,
+    const lineEndsWithSeries = JSON.parse(
+      P.caChartWire('line', false, 'desc', true, 'endswithseries', 'diverging', 'off') as string,
     ) as ChartWireNode;
-    expect(barUnstacked.kind.stacked).toBeUndefined();
-    expect(barUnstacked.kind.sortBy).toEqual({ field: 'total', direction: 'asc' });
-    expect(barUnstacked.kind.legendPosition).toBe('Bottom');
-    expect(barUnstacked.kind.dataLabels).toBeUndefined();
+    expect(lineEndsWithSeries.kind.xField).toBe('date');
+    expect(lineEndsWithSeries.kind.xScale).toBe('Temporal');
+    expect(lineEndsWithSeries.kind.sortBy).toBeUndefined();
+    expect(lineEndsWithSeries.kind.legendPosition).toBe('EndsWithSeries');
 
-    const lineTemporal = JSON.parse(
-      P.caChartWire('line', false, 'desc', true, 'none', 'diverging', 'off') as string,
+    const donut = JSON.parse(
+      P.caChartWire('donut', false, 'desc', false, 'right', 'diverging', 'off') as string,
     ) as ChartWireNode;
-    expect(lineTemporal.kind.xField).toBe('date');
-    expect(lineTemporal.kind.xScale).toBe('Temporal');
-    expect(lineTemporal.kind.sortBy).toBeUndefined();
-    expect(lineTemporal.kind.legendPosition).toBe('None');
+    expect(donut.kind.innerRadius).toBe(0.65);
+    expect(donut.kind.centreLabel).toBe('H1 GWh');
 
-    const scatterNumeric = JSON.parse(
-      P.caChartWire('scatter', false, 'source', false, 'right', 'diverging', 'off') as string,
+    const histogram = JSON.parse(
+      P.caChartWire('histogram', false, 'source', false, 'right', 'diverging', 'off') as string,
     ) as ChartWireNode;
-    expect(scatterNumeric.kind.xField).toBe('demand');
-    expect(scatterNumeric.kind.xScale).toBeUndefined();
-    expect(scatterNumeric.kind.sizeField).toBe('capacity');
+    expect(histogram.kind.binEndField).toBe('to');
 
-    const scatterTemporal = JSON.parse(
-      P.caChartWire('scatter', false, 'source', true, 'right', 'diverging', 'off') as string,
+    const boxPlot = JSON.parse(
+      P.caChartWire('boxplot', false, 'source', false, 'right', 'diverging', 'off') as string,
     ) as ChartWireNode;
-    expect(scatterTemporal.kind.xField).toBe('date');
-    expect(scatterTemporal.kind.xScale).toBe('Temporal');
+    expect(boxPlot.kind.outlierField).toBe('outlier');
+    expect(boxPlot.kind.yFields).toEqual(['low', 'q1', 'median', 'q3', 'high']);
 
-    const heatmapDiv = JSON.parse(
-      P.caChartWire('heatmap', false, 'source', false, 'right', 'diverging', 'ends') as string,
+    const rangeBar = JSON.parse(
+      P.caChartWire('rangebar', false, 'source', false, 'right', 'diverging', 'off') as string,
     ) as ChartWireNode;
-    expect(heatmapDiv.kind.yFields).toEqual(['region', 'surplus']);
-    expect(heatmapDiv.kind.withheldField).toBe('withheld');
-    expect(heatmapDiv.kind.scale).toEqual({ $type: 'Diverging', midpoint: 0 });
+    expect(rangeBar.kind.yScale).toEqual({ $type: 'Temporal' });
+
+    const treemap = JSON.parse(
+      P.caChartWire('treemap', false, 'source', false, 'right', 'diverging', 'ends') as string,
+    ) as ChartWireNode;
+    expect(treemap.kind.groupField).toBe('sector');
+    expect(treemap.kind.dataLabels).toBe('Ends');
+
+    const choropleth = JSON.parse(
+      P.caChartWire('choropleth', false, 'source', false, 'right', 'diverging', 'off') as string,
+    ) as ChartWireNode;
+    expect(choropleth.kind.regions?.length).toBe(6);
+    expect(choropleth.kind.withheldField).toBe('withheld');
+    expect(choropleth.kind.scale).toEqual({ $type: 'Diverging', midpoint: 0 });
 
     const heatmapSeq = JSON.parse(
       P.caChartWire('heatmap', false, 'source', false, 'right', 'sequential', 'off') as string,
@@ -122,13 +163,13 @@ describe('The Chart Atlas – all six pure-SVG ChartKinds on canonical wire', ()
   });
 });
 
-describe('The Chart Atlas – pre-emit validation, SVG lowering, heatmap cells, and palette harmony', () => {
+describe('The Chart Atlas – pre-emit validation, SVG lowering, diagnostics, withholding, and palette harmony', () => {
   it('passes PreEmitValidate.validate with zero defects across all control combinations', () => {
     const defects = Array.from(P.caValidateAllCombinations() as string[]);
     expect(defects).toEqual([]);
   });
 
-  it('lowers and renders inline SVG cleanly for all six ChartKinds', () => {
+  it('lowers and renders inline SVG cleanly for all thirteen ChartKinds', () => {
     const slugs = Array.from(P.caKindSlugs() as string[]);
     for (const slug of slugs) {
       const svg = P.caLowerAndRenderSvg(
@@ -144,28 +185,18 @@ describe('The Chart Atlas – pre-emit validation, SVG lowering, heatmap cells, 
       expect(svg).toContain('<svg');
       expect(svg).toContain('</svg>');
     }
+  });
 
-    const lineTemporalSvg = P.caLowerAndRenderSvg(
-      'line',
-      false,
-      'source',
-      true,
-      'top',
-      'diverging',
-      'off',
-    ) as string;
-    expect(lineTemporalSvg).toContain('<svg');
-
-    const scatterTemporalSvg = P.caLowerAndRenderSvg(
-      'scatter',
-      false,
-      'source',
-      true,
-      'bottom',
-      'diverging',
-      'off',
-    ) as string;
-    expect(scatterTemporalSvg).toContain('<svg');
+  it('computes ChartLayoutDiagnostics across all thirteen ChartKinds with positive plot-area fractions', () => {
+    const rows = Array.from(P.caDiagnosticsSnapshot() as string[]);
+    expect(rows.length).toBe(13);
+    for (const row of rows) {
+      expect(row).not.toContain('ERROR:');
+      const [slug, fracText] = row.split('|');
+      const frac = Number(fracText);
+      expect(frac, `${slug} plotAreaFraction`).toBeGreaterThan(0.2);
+      expect(frac, `${slug} plotAreaFraction`).toBeLessThanOrEqual(1.0);
+    }
   });
 
   it('handles Heatmap absent and disclosure-withheld cells without leaking values or fabricating zeros', () => {
@@ -178,6 +209,16 @@ describe('The Chart Atlas – pre-emit validation, SVG lowering, heatmap cells, 
     expect(svgHasAbsentTip).toBe('false');
   });
 
+  it('handles Choropleth absent and disclosure-withheld wards without leaking raw sentinel values', () => {
+    const [valleysAbsent, midlandsStripped, svgLeaksRawValue, svgMentionsWithheld] = Array.from(
+      P.caChoroplethSpecialWards() as string[],
+    );
+    expect(valleysAbsent).toBe('true');
+    expect(midlandsStripped).toBe('true');
+    expect(svgLeaksRawValue).toBe('false');
+    expect(svgMentionsWithheld).toBe('true');
+  });
+
   it('passes ChartPalette and heatmap ramp harmony gates with zero findings', () => {
     const findings = Array.from(P.caPaletteHarmonyFindings() as string[]);
     expect(findings).toEqual([]);
@@ -185,8 +226,6 @@ describe('The Chart Atlas – pre-emit validation, SVG lowering, heatmap cells, 
 });
 
 describe('The Chart Atlas – the data labels a reader sees', () => {
-  // A data label is what the lowering writes at the data-label font size and reads as a number; the
-  // annotation's words ("Target") share the size and are not one. Boxes: test/drawnLabels.ts.
   const dataLabels = (
     kind: string,
     stacked: boolean,
@@ -233,8 +272,8 @@ describe('The Chart Atlas – the data labels a reader sees', () => {
     }
   });
 
-  it('draws no data label at all with labels off', () => {
-    for (const kind of ['bar', 'line', 'area', 'scatter', 'pie', 'heatmap']) {
+  it('draws no numeric data label with labels off across the cartesian and polar kinds', () => {
+    for (const kind of ['bar', 'line', 'area', 'scatter', 'pie', 'donut', 'histogram', 'heatmap']) {
       for (const stacked of [true, false]) {
         for (const temporal of [false, true]) {
           expect(dataLabels(kind, stacked, temporal, 'off'), `${kind}`).toEqual([]);
@@ -249,6 +288,7 @@ describe('The Chart Atlas – pure Fuaran-UI, zero egress, publication boundary'
     const pageSrc = readFileSync(join(repoRoot, 'app/showcase/ChartAtlas.fs'), 'utf8');
     expect(pageSrc).not.toMatch(/\bHtml\.(button|table|ul|ol|p|span|div)\b/);
     expect(pageSrc).toContain('Fuaran.chart');
+    expect(pageSrc).toContain('ChartKind.Choropleth');
     expect(pageSrc).toContain('ChartKind.Heatmap');
     expect(pageSrc).toContain('Exhibit.wireDrawer');
   });

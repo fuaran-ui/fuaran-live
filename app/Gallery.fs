@@ -272,7 +272,8 @@ let private regionScope: Fuaran.Compute.ColExpr =
 /// re-derive from the same slot on a change — one declaration, two subscribers.
 let private regionParam: TransformParam =
   { From = Binding.State("explorer.region", Some(Fuaran.Core.JStr "All"))
-    Name = "region" }
+    Name = "region"
+    Field = None }
 
 let private byProduct: Fuaran.Compute.Transform list =
   [ Fuaran.Compute.Filter regionScope

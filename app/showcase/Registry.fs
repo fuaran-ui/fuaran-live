@@ -750,14 +750,14 @@ let pages: Page list =
       "Lift a dataframe pipeline into an id-addressed PipelineTree: edit steps by structural ops, watch the static schema walk refuse a broken reorder as UnknownColumn before evaluation, diff branches with PipelineTree.derive, and replay the SHA-256 OpStream from empty."
       (child (ChildManifest.usingHost "git-for-pipelines" []) (fun () -> importValueDynamic GitForPipelines.childBody))
 
-    // ── 6. Visualisation, geometry & 3D (6) ──────────────────────────────────
+    // ── 6. Visualisation, geometry & 3D (11) ─────────────────────────────────
     page
       "chart-as-data"
       "Chart-as-data"
       Pillar.Visual
       gCharts
       false
-      "A chart is usually an opaque PNG. Here it is data – rendered as inline SVG with no charting library, and so notarisable, diffable, portable, and interactive."
+      "A chart is usually an opaque PNG. Here an editable DataFrame drives composed dual-axis Actual/Comparison/Forecast bars + a Secondary margin-% line, 100%-share stacks, and FactField provenance on a SHA-256 op-stream."
       (child (ChildManifest.usingHost "chart-as-data" []) (fun () -> importValueDynamic Charts.childBody))
     page
       "drag-the-curve"
@@ -773,8 +773,24 @@ let pages: Page list =
       Pillar.Visual
       gCharts
       false
-      "All six pure-SVG chart kinds — Bar, Line, Area, Scatter, Pie, and Heatmap — over one clean-grid dataset with zero charting libraries: toggle stacking, sort order, temporal ISO-date scales, legend edges, and binned diverging/sequential heatmap ramps live."
+      "All thirteen pure-SVG ChartKinds — Bar, Line, Area, Scatter, Pie, Donut, Histogram, BoxPlot, RangeBar, Treemap, Sankey, Choropleth, and Heatmap — with FitData/Log10 scales, EndsWithSeries labels, and live ChartLayoutDiagnostics."
       (child (ChildManifest.usingHost "chart-atlas" []) (fun () -> importValueDynamic ChartAtlas.childBody))
+    page
+      "chart-handles"
+      "Draggable Chart Handles"
+      Pillar.Visual
+      gCharts
+      false
+      "Drag Forecast bar caps, logarithmic SLA threshold lines, and dated cutover markers directly on the chart: ChartSpec.Handles writes plain numbers and ISO dates to StateStore in lockstep with paired sliders and Transform tables."
+      (child (ChildManifest.usingHost "chart-handles" []) (fun () -> importValueDynamic ChartHandles.childBody))
+    page
+      "chart-explorer"
+      "Zoom, Brush & High-Density Canvas"
+      Pillar.Visual
+      gCharts
+      false
+      "Share one '{ from, to }' key across a DateTimeRange picker and a ShowNavigator chart, cross-filter tables from BrushStateKey via paramField, and compare a 5,400-point Instant <canvas> stream against Lttb and EnvelopeBin."
+      (child (ChildManifest.usingHost "chart-explorer" []) (fun () -> importValueDynamic ChartExplorer.childBody))
     page
       "geometry"
       "Drag the Points"
@@ -814,7 +830,15 @@ let pages: Page list =
       gGeo3d
       false
       "Three 3D expanding spherical wavefronts: Sphere.meet yields the pairwise circle, Blade.meet yields the three-way point pair, and out-of-range signals classify cleanly as Imaginary with zero NaNs — dilated and rewound on a hash-chained GeometricAlgebraOps stream."
-      (child (cameraManifest "wavefront-trilateration") (fun () -> importValueDynamic WavefrontTrilateration.childBody)) ]
+      (child (cameraManifest "wavefront-trilateration") (fun () -> importValueDynamic WavefrontTrilateration.childBody))
+    page
+      "charts-3d"
+      "Three-Axis Charts"
+      Pillar.Visual
+      gGeo3d
+      false
+      "Response surfaces, 4D point clouds with floor stems, and signed-distance cross-sections with marched d = 0 zero-contours — lowered by Fuaran.UI.Charts3D into pure inline SVG Drawing nodes with orbit turning and zero WebGL."
+      (child (cameraManifest "charts-3d") (fun () -> importValueDynamic Charts3DPage.childBody)) ]
 
 let pagesInPillar (p: Pillar) : Page list =
   pages |> List.filter (fun d -> d.Pillar = p)

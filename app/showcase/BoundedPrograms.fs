@@ -70,7 +70,8 @@ let programBudget: InteractionBudget = { MaxActions = 8; MaxNodes = 64 }
 
 let private stateParam (paramName: string) (stateKey: string) : TransformParam =
   { Name = paramName
-    From = Binding.State(stateKey, None) }
+    From = Binding.State(stateKey, None)
+    Field = None }
 
 let private expr1 (paramName: string) (stateKey: string) (expr: ColExpr) : Binding<JVal> =
   Binding.Expr(expr, Some [ stateParam paramName stateKey ])

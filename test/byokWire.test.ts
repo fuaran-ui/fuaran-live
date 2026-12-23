@@ -24,7 +24,7 @@ import {
 import {
   HttpRequestModule_post,
   // @ts-expect-error untyped Fable output
-} from '../app/output/fable_modules/Fuaran.UI.AiWire.0.122.0/IHttpTransport.fs.js';
+} from '../app/output/fable_modules/Fuaran.UI.AiWire.0.125.0/IHttpTransport.fs.js';
 // @ts-expect-error untyped Fable output
 import { empty } from '../app/output/fable_modules/fable-library-js.5.0.0/List.js';
 import {
